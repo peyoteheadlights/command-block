@@ -162,20 +162,23 @@ def test_the_second_copy_folder_is_chosen_with_windows_own_picker(qapp, agent_ht
 
 
 def test_on_another_pc_the_second_copy_folder_is_chosen_on_the_servers_pc(qapp, agent_http):
+    from desktop.folders import FolderDialog
+
     window = open_window(qapp, agent_http)
-    window.agent.place = "100.64.0.7"  # a moderator's PC, reaching the agent over Tailscale
+    window.agent.place = "100.64.0.7"  # another PC, reaching the agent over Tailscale
     sign_in(qapp, window)
     wait_for(qapp, lambda: window.screen_name == "All servers" and "Survival" in shown_text(window))
     open_server(qapp, window, "Survival")
     page = open_page(qapp, window, "Backups")
-    wait_for(qapp, lambda: "choose it on that PC" in shown_text(page))
-    assert not page.choose.isVisibleTo(page)
+    wait_for(qapp, lambda: page.choose.isVisibleTo(page))
+    assert "choose it on that PC" not in shown_text(page)
+    page.choose.click()
+    wait_for(qapp, lambda: window.findChild(FolderDialog) is not None)
+    assert window.pc.picker_titles == [], "Windows' own box shows this PC's folders"
 
 
-def test_on_another_pc_an_agent_only_pc_says_to_use_the_phone_app(
-    qapp, agent_http, monkeypatch, tmp_path
-):
-    """An Agent only PC has no app to choose the folder in: say how instead."""
+def test_on_another_pc_an_agent_only_pc_is_chosen_here_too(qapp, agent_http, monkeypatch, tmp_path):
+    """An Agent only PC has no app on it, so the folder is chosen from here."""
     from agent import appinfo
 
     (tmp_path / appinfo.INSTALL_RECORD).write_text(
@@ -188,8 +191,8 @@ def test_on_another_pc_an_agent_only_pc_says_to_use_the_phone_app(
     wait_for(qapp, lambda: window.screen_name == "All servers" and window.agent_only)
     open_server(qapp, window, "Survival")
     page = open_page(qapp, window, "Backups")
-    wait_for(qapp, lambda: "in the Command Block phone app" in shown_text(page))
-    assert not page.choose.isVisibleTo(page)
+    wait_for(qapp, lambda: page.choose.isVisibleTo(page))
+    assert "in the Command Block phone app" not in shown_text(page)
 
 
 # ---------------------------------------------------------------- bringing a world in

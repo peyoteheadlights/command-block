@@ -2667,8 +2667,6 @@
 "desktop.backups.restore_all": ["Restore everything", "Restore whole backup"],
 "desktop.backups.world_done": ["The world was put back. Undo puts it back to how it was just now.", "World restored. Undo reverts it."],
 "desktop.backups.import_done": ["World brought in. Undo puts the old one back.", "World imported. Undo reverts it."],
-"desktop.backups.offsite_agent_only": ["{pc} has only the agent, without the Command Block app. Choose this folder in the Command Block phone app (Backups), which can look through {pc}'s folders.", "{pc} is an Agent only install. Pick the folder from a phone app (it browses {pc}'s folders), or re-run setup there with Full app."],
-"desktop.backups.offsite_elsewhere": ["This is a folder on the server's PC, so choose it on that PC.", "Set it from the agent's PC: it's a path on that PC."],
 "desktop.backups.drop": ["Or drag a world folder or .zip onto this window.", "Or drop a world folder, .zip or .mcworld on the window."],
 "desktop.backups.worlds_kind": ["Worlds", "World archives"],
 "desktop.backups.see": ["See backups", "Open Backups"],
