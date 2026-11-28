@@ -16,11 +16,12 @@ import urllib.request
 
 import pytest
 
-from agent import companion, downloadlink, modpackmake
+from agent import companion, downloadlink, modpackmake, upnp
 from agent.minecraft.properties import PropertiesFile
 
 from .test_curseforge import fabric, relay  # noqa: F401
 from .test_hangar_and_links import zip_of
+from .test_internet import FakeRouter
 from .test_modpack_make import PACK, FakeBot, api, make, server  # noqa: F401
 from .test_own_jars import moderator
 
@@ -302,3 +303,157 @@ def test_too_big_for_discord_the_bot_posts_the_link_instead(linked, monkeypatch)
     url = client.get(api(client, "download-link"), headers=headers).json()["modpack_url"]
     assert f"<{url}>" in body["content"]
     assert link.status_code == 200
+
+
+# ---------------------------------------------------------------- from the internet and playit.gg
+HOME = "127.0.0.2"  # this PC's home address, as the fake router sees it
+
+
+@pytest.fixture
+def outside(server, monkeypatch):
+    """The server without Tailscale, a fake router (agent/upnp.py) that
+    sends its port to HOME, and server.properties there."""
+    client, headers = server
+    fake = FakeRouter()
+
+    async def find():
+        return upnp.Router(fake, "192.168.1.1", "Home router")
+
+    monkeypatch.setattr(upnp, "find_router", find)
+    monkeypatch.setattr(upnp, "local_address_towards", lambda host: HOME)
+    props_file = client.app.state.core.mods.config.server_dir / "server.properties"
+    if not props_file.is_file():
+        props_file.write_text("motd=hi\n")
+    return client, headers, fake
+
+
+def internet_on(client, headers, on: bool):
+    answer = client.put(api(client, "internet"), json={"on": on}, headers=headers)
+    assert answer.status_code == 200, answer.text
+
+
+def playit_on(client, tunnels):
+    playit = client.app.state.core.playit
+    playit._save(on=True)
+    playit.last = {"phase": "running", "tunnels": tunnels}
+
+
+def local(link: str, host: str) -> str:
+    """The link, fetched on this PC (the fake public address isn't real)."""
+    rest = link.split("//", 1)[1].split("/", 1)[1]
+    port = link.split("//", 1)[1].split("/", 1)[0].rsplit(":", 1)[1]
+    return f"http://{host}:{port}/{rest}"
+
+
+def test_from_the_internet_the_link_has_its_own_router_port(outside):
+    client, headers, router = outside
+    internet_on(client, headers, True)
+    state = switch(client, headers, True).json()
+    assert state["route"] == "internet" and state["internet_problem"] is None
+    make(client, headers)
+    link = client.get(api(client, "download-link"), headers=headers).json()["modpack_url"]
+    port = client.app.state.core.download_link.port
+    assert link.startswith(f"http://1.2.3.4:{port}/")
+    assert router.mapped == {("TCP", port): HOME}
+    status, _, body = fetch(local(link, HOME))
+    assert status == 200 and body.startswith(b"PK")
+
+    internet_on(client, headers, False)
+    assert router.mapped == {}
+    state = client.get(api(client, "download-link"), headers=headers).json()
+    assert state["on"] and state["route"] is None and state["modpack_url"] is None
+    assert "internet" not in client.app.state.core.download_link.servers  # nothing listens there
+
+
+def test_an_address_the_internet_cant_reach_is_not_put_in_the_link(outside):
+    client, headers, router = outside
+    router.public = "100.70.1.2"  # the internet provider shares it between homes
+    internet_on(client, headers, True)
+    state = switch(client, headers, True).json()
+    assert state["route"] is None
+    assert "can't be reached from outside (shared)" in state["internet_problem"]
+    make(client, headers)
+    assert client.get(api(client, "download-link"), headers=headers).json()["modpack_url"] is None
+
+
+def test_a_token_only_works_on_the_internet_while_it_is_on_for_its_server(outside):
+    client, headers, _router = outside
+    internet_on(client, headers, True)
+    switch(client, headers, True)
+    make(client, headers)
+    link = client.get(api(client, "download-link"), headers=headers).json()["modpack_url"]
+    assert fetch(local(link, HOME))[0] == 200
+    ctx = next(iter(client.app.state.core.servers.values()))
+    ctx.config.set("server.internet", False)  # the listener is still there for a moment
+    assert fetch(local(link, HOME))[0] == 404
+
+
+def test_through_playit_the_link_waits_for_a_tunnel_then_uses_it(outside):
+    client, headers, _router = outside
+    playit_on(client, [])
+    state = switch(client, headers, True).json()
+    port = client.app.state.core.download_link.port
+    assert state["route"] is None and state["tunnel_port"] == port
+    make(client, headers)
+
+    # The owner made the tunnel; the address stands in for playit's own one.
+    playit_on(
+        client,
+        [
+            {
+                "address": f"127.0.0.1:{port}",
+                "destination": f"127.0.0.1:{port + 1}",
+                "disabled": False,
+            },
+            {"address": f"127.0.0.1:{port}", "destination": f"127.0.0.1:{port}", "disabled": False},
+        ],
+    )
+    state = switch(client, headers, True).json()
+    assert state["route"] == "playit" and state["tunnel_port"] is None
+    link = state["modpack_url"]
+    assert link.startswith(f"http://127.0.0.1:{port}/")
+    status, _, body = fetch(link)
+    assert status == 200 and body.startswith(b"PK")
+
+    # playit's program stopped: the tunnel is kept, so the link doesn't change.
+    client.app.state.core.playit.last = {"phase": "stopped", "tunnels": []}
+    assert switch(client, headers, True).json()["modpack_url"] == link
+
+
+def test_players_get_playits_link_before_the_internets(outside):
+    client, headers, _router = outside
+    internet_on(client, headers, True)
+    switch(client, headers, True)
+    port = client.app.state.core.download_link.port
+    playit_on(
+        client,
+        [
+            {
+                "address": f"play.example:{port}",
+                "destination": f"127.0.0.1:{port}",
+                "disabled": False,
+            }
+        ],
+    )
+    state = switch(client, headers, True).json()
+    assert state["route"] == "playit"
+    hub = client.app.state.core.download_link
+    assert hub.outside == {"playit": f"play.example:{port}", "internet": f"1.2.3.4:{port}"}
+
+
+def test_a_router_without_upnp_is_asked_once_not_on_every_look(outside, monkeypatch):
+    client, headers, _router = outside
+    asked = []
+
+    async def no_router():
+        asked.append(1)
+        raise upnp.UpnpError("no_router", "No router answered UPnP on the home network.")
+
+    monkeypatch.setattr(upnp, "find_router", no_router)
+    internet_on(client, headers, True)
+    playit_on(client, [])  # so the link can still turn on
+    state = switch(client, headers, True).json()
+    assert state["internet_problem"] == "No router answered UPnP on the home network."
+    switch(client, headers, True)
+    switch(client, headers, True)
+    assert len(asked) == 1

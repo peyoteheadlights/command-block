@@ -65,7 +65,7 @@ class LinkCard:
             line.addWidget(button)
         line.addStretch()
         layout.addLayout(line)
-        layout.addWidget(label(text("pack.tailscale_only"), "sub"))
+        layout.addWidget(label(text("pack.who_gets_it"), "sub"))
         self.frame.setVisible(False)
 
     def show(self, row: dict) -> None:
@@ -86,6 +86,12 @@ class LinkCard:
         elif on:
             url = data.get("modpack_url")
             lines.append(text("link.modpack", url=url) if url else text("link.no_modpack"))
+            if data.get("route"):
+                lines.append(text(f"link.via_{data['route']}"))
+            if data.get("internet_problem"):
+                lines.append(text("link.internet_problem", why=data["internet_problem"]))
+            if data.get("tunnel_port"):
+                lines.append(text("link.playit_tunnel", port=data["tunnel_port"]))
             lines.append(text("link.speed", speed=size(data.get("speed_cap_bytes"))))
             lines.append(text("link.new_hint"))
         elif data.get("why_not"):

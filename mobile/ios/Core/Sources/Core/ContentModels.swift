@@ -2183,19 +2183,25 @@ public struct ResourcePack: Decodable, Equatable, Sendable {
     }
 }
 
-/// The Download link card. `whyNot`: why it can't be turned on (no Tailscale yet).
+/// The Download link card. `whyNot`: why it can't be turned on (no way in yet).
+/// `route`: playit, internet or tailscale, the way the link friends get uses.
 public struct DownloadLink: Decodable, Equatable, Sendable {
     public var on: Bool
     public var whyNot: String?
     public var listening: Bool
+    public var route: String?
+    public var internetProblem: String?
+    public var tunnelPort: Int?
     public var modpackUrl: String?
     public var speedCapBytes: Int64
     public var resourcePack: ResourcePack?
     public var restartNeeded: Bool
 
     enum CodingKeys: String, CodingKey {
-        case on, listening
+        case on, listening, route
         case whyNot = "why_not"
+        case internetProblem = "internet_problem"
+        case tunnelPort = "tunnel_port"
         case modpackUrl = "modpack_url"
         case speedCapBytes = "speed_cap_bytes"
         case resourcePack = "resource_pack"
@@ -2207,6 +2213,9 @@ public struct DownloadLink: Decodable, Equatable, Sendable {
         on = c.value(.on, false)
         whyNot = c.maybe(.whyNot)
         listening = c.value(.listening, false)
+        route = c.maybe(.route)
+        internetProblem = c.maybe(.internetProblem)
+        tunnelPort = c.maybe(.tunnelPort)
         modpackUrl = c.maybe(.modpackUrl)
         speedCapBytes = c.value(.speedCapBytes, 0)
         resourcePack = c.maybe(.resourcePack)

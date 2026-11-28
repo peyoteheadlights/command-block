@@ -9,10 +9,22 @@ The download link lets friends fetch a server's newest made modpack
   * a tiny file server of its own, not the agent's API. It understands one
     kind of request, ``GET /<token>/<file>``, and can only send the two
     files that token stands for. No pages, no folders, nothing else
-  * it listens only on the Tailscale address, the way friends join today,
-    and only after the agent moved onto Tailscale (agent/tailscale_watch.py),
-    so no command runs to find the address. Opening it to the internet
-    comes with "Let friends join from the internet" (UPnP), later
+  * it listens only where friends can join from, one listener each, all
+    on the same port:
+      - the Tailscale address, after the agent moved onto Tailscale
+        (agent/tailscale_watch.py), so no command runs to find it
+      - the internet, when "Let friends join from the internet" is on for a
+        server with the link on: the link asks the router (UPnP) for its own
+        TCP port, separate from the game ports, and listens on the home
+        address the router sends it to. Only an internet address the router
+        reports as public goes in the link (house rule 1)
+      - playit.gg, when it's on: listens on 127.0.0.1, and goes in the link
+        once the owner made a TCP tunnel pointing at 127.0.0.1 and the
+        link's port. playit's agent connects from this PC, so every playit
+        friend counts as one address in the limits below
+    A token only works on the internet and playit listeners while that way
+    is on for its server. Players get one link: playit's, then the
+    internet's, then Tailscale's
   * limits like Join protection's: 2 downloads at once per address (IPv6
     counted per /64), 30 asks a minute per address, 8 downloads at once in
     all, 5 seconds to send the request, and a speed cap per download so a
@@ -29,6 +41,7 @@ Undo), and rewrites them when the link changes.
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import logging
 import re
@@ -41,7 +54,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
-from . import companion, gamesettings, modpackmake
+from . import companion, gamesettings, internet, modpackmake, upnp
 from .joinguard import address_key
 from .minecraft import properties
 from .modpack import ModpackError
@@ -55,6 +68,7 @@ log = logging.getLogger("msc.downloadlink")
 LINK = "download_link"  # per server: {"on": bool, "token": str}
 PACK = "resource_pack"  # per server: source, filename, url, sha1, size_bytes, required
 PORT = "download_link_port"  # agent-wide: the port, kept so links stay the same
+TUNNEL = "download_link_tunnel"  # agent-wide: playit's address for it, kept the same way
 FIRST_PORT = 25590
 PORTS_TRIED = 100
 PACK_FOLDER = "resource-packs"
@@ -80,9 +94,13 @@ HEADERS = (
     "Connection: close\r\n"
 )
 NO_TAILSCALE = (
-    "Friends reach the download link over Tailscale. Finish the Tailscale step in the "
-    "desktop app first."
+    "Friends reach the download link over Tailscale, playit.gg or the internet. Finish the "
+    'Tailscale step in the desktop app, or turn on playit.gg or "Let friends join from the '
+    'internet" first.'
 )
+ROUTES = ("playit", "internet", "tailscale")  # the first one there goes in the link
+LOOPBACK = "127.0.0.1"
+UPNP_NAME = "Command Block download link"
 
 
 # ---------------------------------------------------------------- per server
@@ -111,15 +129,18 @@ def _need_properties(ctx: ServerContext) -> None:
         raise ModpackError("server.properties isn't there yet. Start the server once.")
 
 
+def _route(ctx: ServerContext) -> str | None:
+    hub: LinkServer = ctx.core.download_link
+    return next((r for r in ROUTES if hub.reaches(ctx, r)), None)
+
+
 def url(ctx: ServerContext, name: str) -> str | None:
     """A file's address in the link, while the link is on and listening."""
     token = _link(ctx).get("token")
-    hub: LinkServer = ctx.core.download_link
-    if not _link(ctx).get("on") or not token or not hub.listening:
+    route = _route(ctx)
+    if not _link(ctx).get("on") or not token or route is None:
         return None
-    host = hub.host or ""
-    host = f"[{host}]" if ":" in host else host
-    return f"http://{host}:{hub.port}/{token}/{name}"
+    return f"http://{ctx.core.download_link.outside[route]}/{token}/{name}"
 
 
 def state(ctx: ServerContext) -> dict[str, Any]:
@@ -130,8 +151,15 @@ def state(ctx: ServerContext) -> dict[str, Any]:
     pack = _pack(ctx)
     return {
         "on": bool(link.get("on")),
-        "why_not": None if hub.address() else NO_TAILSCALE,
+        "why_not": None if hub.can_listen(ctx) else NO_TAILSCALE,
         "listening": hub.listening,
+        "route": _route(ctx) if link.get("on") else None,
+        # On for this server, but the router didn't give the link a port.
+        "internet_problem": hub.problem if link.get("on") and internet.is_on(ctx) else None,
+        # playit.gg is on, but has no tunnel for the link yet: the port to point one at.
+        "tunnel_port": hub.port
+        if link.get("on") and ctx.core.playit.on and not hub.reaches(ctx, "playit")
+        else None,
         "modpack_url": url(ctx, MODPACK_NAME) if modpackmake.made(ctx) else None,
         "speed_cap_bytes": SPEED_CAP,
         "resource_pack": {
@@ -176,7 +204,7 @@ async def set_on(ctx: ServerContext, on: bool, user: str = "system") -> dict[str
     """Turn the link on (a new token) or off (the token is forgotten)."""
     _java_only(ctx)
     hub: LinkServer = ctx.core.download_link
-    if on and not hub.address():
+    if on and not hub.can_listen(ctx):
         raise ModpackError(NO_TAILSCALE)
     was = _link(ctx)
     if bool(was.get("on")) == on:
@@ -186,9 +214,12 @@ async def set_on(ctx: ServerContext, on: bool, user: str = "system") -> dict[str
     await hub.ensure()
     if on and not hub.listening:
         ctx.db.set_setting(LINK, {})
+        await hub.ensure()
         raise ModpackError(
-            "The download link couldn't start: no free port between "
-            f"{FIRST_PORT} and {FIRST_PORT + PORTS_TRIED - 1} on the Tailscale address."
+            f"The download link couldn't start: {hub.problem}"
+            if hub.problem
+            else "The download link couldn't start: no free port between "
+            f"{FIRST_PORT} and {FIRST_PORT + PORTS_TRIED - 1}."
         )
     _audit(ctx, "download_link_on" if on else "download_link_off", user)
     await _write_pack(ctx, user)
@@ -328,76 +359,224 @@ async def _write_pack(
 
 # ---------------------------------------------------------------- the file server
 class LinkServer:
-    """The one listener for every server's link. Runs on the agent's loop;
-    files are read off it, a chunk at a time."""
+    """The listeners for every server's link, one per way in, on one port.
+    Runs on the agent's loop; files are read off it, a chunk at a time."""
 
     def __init__(self, core: AgentCore):
         self.core = core
-        self.server: asyncio.base_events.Server | None = None
-        self.host: str | None = None
+        self.servers: dict[str, asyncio.base_events.Server] = {}  # route -> listener
+        self.outside: dict[str, str] = {}  # route -> "host:port" friends use
         self.port: int | None = None
+        self.opened: upnp.Opened | None = None  # the link's own router port
+        self.problem: str | None = None  # why the router port isn't there, in words
+        self.asked_router = False  # asked once; again only when the router may have changed
+        self.lock = asyncio.Lock()  # one ensure() at a time: the router takes seconds
         self.active: dict[str, int] = defaultdict(int)
         self.asks: dict[str, deque[float]] = defaultdict(deque)
 
     @property
     def listening(self) -> bool:
-        return self.server is not None
+        return bool(self.servers)
 
     def address(self) -> str | None:
         """The Tailscale address the agent moved onto, if it did."""
         watch = getattr(self.core, "tailscale", None)
         return self.core.config.network.host if watch is not None and watch.moved else None
 
-    def _wanted(self) -> bool:
-        return any(_link(ctx).get("on") for ctx in self.core.servers.values())
+    def can_listen(self, ctx: ServerContext) -> bool:
+        return bool(self.address() or internet.is_on(ctx) or self.core.playit.on)
 
-    def _port(self, host: str) -> int | None:
+    def reaches(self, ctx: ServerContext, route: str) -> bool:
+        """Whether friends of this server can use the link this way now."""
+        if route not in self.outside:
+            return False
+        if route == "internet":
+            return internet.is_on(ctx)
+        if route == "playit":
+            return self.core.playit.on
+        return True
+
+    def _wanted(self) -> set[str]:
+        on = [ctx for ctx in self.core.servers.values() if _link(ctx).get("on")]
+        if not on:
+            return set()
+        wanted = {"tailscale"} if self.address() else set()
+        if any(internet.is_on(ctx) for ctx in on):
+            wanted.add("internet")
+        if self.core.playit.on:
+            wanted.add("playit")
+        return wanted
+
+    def _port(self, hosts: list[str]) -> int | None:
         saved = self.core.db.get_setting(PORT)
         taken = {port for (_kind, port) in self.core.ports.used()}
         tries = ([saved] if isinstance(saved, int) else []) + list(
             range(FIRST_PORT, FIRST_PORT + PORTS_TRIED)
         )
         for port in tries:
-            if port not in taken and is_free(port, "tcp", host):
+            if port not in taken and all(is_free(port, "tcp", host) for host in hosts):
                 self.core.db.set_setting(PORT, port)
                 return port
         return None
 
-    async def ensure(self) -> None:
-        """Listen while any server's link is on, else close."""
-        self.host = self.address()
-        if not (self.host and self._wanted()):
-            await self.stop()
+    def _tunnel(self) -> str | None:
+        """playit's TCP tunnel to 127.0.0.1 and the link's port. Kept while
+        the program isn't running, so the link doesn't change each time."""
+        last = self.core.playit.last
+        if last.get("phase") != "running":
+            saved = self.core.db.get_setting(TUNNEL)
+            return saved if isinstance(saved, str) else None
+        found = None
+        for t in last.get("tunnels") or []:
+            host, _, port = t["address"].rpartition(":")
+            if (
+                not t["disabled"]
+                and host
+                and port.isdigit()
+                and t["destination"] == f"{LOOPBACK}:{self.port}"
+            ):
+                found = t["address"]
+                break
+        if found != self.core.db.get_setting(TUNNEL):
+            self.core.db.set_setting(TUNNEL, found)
+        return found
+
+    async def ensure(self, router: bool = False) -> None:
+        """Listen each way a server's link is wanted, close the rest. When
+        the ways change, the links in server.properties and the Companion
+        follow. ``router`` asks the router again (e.g. a new internet
+        address)."""
+        async with self.lock:
+            before = dict(self.outside)
+            try:
+                await self._ensure(router)
+            finally:
+                if self.outside != before:
+                    await self._relink_all()
+
+    async def _ensure(self, router: bool) -> None:
+        wanted = self._wanted()
+        for route in [r for r in self.servers if r not in wanted]:
+            self._close(route)
+        if "internet" not in wanted:
+            await self._close_router()
+        if not self.core.playit.on and self.core.db.get_setting(TUNNEL):
+            self.core.db.set_setting(TUNNEL, None)
+        if not wanted:
+            self.port = None
             return
-        if self.server is not None:
+        if self.port is None:
+            hosts = {"tailscale": self.address(), "playit": LOOPBACK, "internet": "0.0.0.0"}
+            port = await asyncio.to_thread(
+                self._port, [h for r, h in hosts.items() if r in wanted and h]
+            )
+            if port is None:
+                log.warning("no free port for the download link")
+                return
+            self.port = port
+        tailscale = self.address()
+        if "tailscale" in wanted and tailscale:
+            await self._listen("tailscale", tailscale, tailscale)
+        if "playit" in wanted:
+            tunnel = self._tunnel()
+            if await self._listen("playit", LOOPBACK, None) and tunnel:
+                self.outside["playit"] = tunnel
+            else:
+                self.outside.pop("playit", None)
+        if "internet" in wanted:
+            await self._open_router(router)
+
+    async def _listen(self, route: str, host: str, public: str | None) -> bool:
+        server = self.servers.get(route)
+        bound = server.sockets[0].getsockname()[0] if server and server.sockets else None
+        if bound != host:
+            self._close(route)
+            try:
+                self.servers[route] = await asyncio.start_server(
+                    functools.partial(self._serve, route=route), host, self.port
+                )
+            except OSError:
+                log.exception("the download link couldn't listen on %s:%s", host, self.port)
+                return False
+            log.info("download link listening on %s:%s (%s)", host, self.port, route)
+        if public:
+            public = f"[{public}]" if ":" in public else public
+            self.outside[route] = f"{public}:{self.port}"
+        return True
+
+    def _close(self, route: str) -> None:
+        server = self.servers.pop(route, None)
+        if server is not None:
+            server.close()
+        self.outside.pop(route, None)
+
+    async def _open_router(self, again: bool) -> None:
+        """The link's own TCP port on the router, read back like the game
+        ports (agent/internet.py)."""
+        if not self.asked_router or again:
+            self.asked_router = True
+            try:
+                self.opened = await upnp.open_ports([("TCP", self.port or 0)], UPNP_NAME)
+                self.problem = None
+            except Exception as exc:  # a router that won't answer must not stop the link
+                log.info("the router didn't open the download link's port: %s", exc)
+                self.opened, self.problem = None, str(exc)
+        if self.opened is None:
+            self._close("internet")
             return
-        port = await asyncio.to_thread(self._port, self.host)
-        if port is None:
-            log.warning("no free port for the download link on %s", self.host)
-            return
-        try:
-            self.server = await asyncio.start_server(self._serve, self.host, port)
-        except OSError:
-            log.exception("the download link couldn't listen on %s:%s", self.host, port)
-            return
-        self.port = port
-        log.info("download link listening on %s:%s", self.host, port)
+        address = self.opened.public_address
+        kind = upnp.address_kind(address)
+        if kind != "public":
+            self.problem = (
+                "The router's internet address can't be reached from outside "
+                f"({kind}). playit.gg works instead."
+            )
+        if not await self._listen(
+            "internet", self.opened.local_address, address if kind == "public" else None
+        ):
+            await self._close_router()
+            self.problem = "The link's port is taken on this PC's home address."
+        elif kind != "public":
+            self.outside.pop("internet", None)
+
+    async def _close_router(self) -> None:
+        self._close("internet")
+        opened, self.opened, self.problem = self.opened, None, None
+        self.asked_router = False
+        if opened is not None:
+            try:
+                await upnp.close_ports(opened.ports)
+            except Exception as exc:
+                log.info("could not close the download link's router port: %s", exc)
+
+    async def _relink_all(self) -> None:
+        for ctx in self.core.servers.values():
+            if not _link(ctx).get("on"):
+                continue
+            try:
+                await _write_pack(ctx, "system")
+                _relink(ctx)
+            except Exception:  # one server's files must not stop the others
+                log.exception("could not update the download link for %s", ctx.server_id)
 
     async def stop(self) -> None:
-        if self.server is not None:
-            self.server.close()
-            self.server = None
-            self.port = None
+        for route in list(self.servers):
+            self._close(route)
+        await self._close_router()
+        self.port = None
 
     # -- one request -----------------------------------------------------------
-    def _find(self, token: str, name: str) -> tuple[Path, str] | None:
-        """The file a token and name stand for, or None."""
+    def _find(self, route: str, token: str, name: str) -> tuple[Path, str] | None:
+        """The file a token and name stand for, or None. Only on the ways
+        that are on for that server."""
         if not modpackmake.TOKEN_RE.match(token):
             return None
         for ctx in self.core.servers.values():
             link = _link(ctx)
             if not link.get("on") or not secrets.compare_digest(str(link.get("token")), token):
                 continue
+            if route != "tailscale" and not self.reaches(ctx, route):
+                return None
             if name == MODPACK_NAME:
                 made = modpackmake.made(ctx)
                 if made:
@@ -421,7 +600,12 @@ class LinkServer:
             and sum(self.active.values()) < IN_ALL
         )
 
-    async def _serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    async def _serve(
+        self,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+        route: str = "tailscale",
+    ) -> None:
         peer = writer.get_extra_info("peername") or ("?", 0)
         key = address_key(str(peer[0])) if peer[0] != "?" else "?"
         counted = False
@@ -445,7 +629,9 @@ class LinkServer:
                 return
             pieces = parts[1].split("/")
             found = (
-                self._find(pieces[1], pieces[2]) if len(pieces) == 3 and pieces[0] == "" else None
+                self._find(route, pieces[1], pieces[2])
+                if len(pieces) == 3 and pieces[0] == ""
+                else None
             )
             if found is None:
                 await _answer(writer, "404 Not Found")

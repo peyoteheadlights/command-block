@@ -355,7 +355,7 @@ struct ContentView: View {
                         Task { await content.removePack(strings) }
                     },
                 ]), palette: palette)
-                Text(hiding: model.t("pack.tailscale_only")).foregroundStyle(palette.textSecondary)
+                Text(hiding: model.t("pack.who_gets_it")).foregroundStyle(palette.textSecondary)
             }
         }
         .task(id: serverId) { await content.loadLink() }

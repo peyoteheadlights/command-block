@@ -78,6 +78,7 @@ async def internet_switch(
         await protection.router_open(ctx)
     elif not payload.on:
         await protection.router_close(ctx)
+    await ctx.core.download_link.ensure()  # the link's own router port, server running or not
     return await asyncio.to_thread(internet.summary, ctx)
 
 

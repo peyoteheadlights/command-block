@@ -2400,6 +2400,15 @@ class DownloadLinkState(Open):
     on: bool
     why_not: str | None = Field(None, description="Why the link can't be turned on here")
     listening: bool
+    route: Literal["playit", "internet", "tailscale"] | None = Field(
+        None, description="The way in the link friends get uses"
+    )
+    internet_problem: str | None = Field(
+        None, description="Why the link isn't on the internet, though joining from it is on"
+    )
+    tunnel_port: int | None = Field(
+        None, description="playit.gg is on with no tunnel for the link: the port to point one at"
+    )
     modpack_url: str | None = None
     speed_cap_bytes: int
     resource_pack: ResourcePack | None = None
