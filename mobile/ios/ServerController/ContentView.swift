@@ -185,7 +185,13 @@ struct ContentView: View {
                 confirm: strings.t("desktop.mods.unknown_add"),
                 cancel: { content.throwAway(ask) }
             ) {
-                Task { await content.uploadMod(ask.file, strings, confirm: true) }
+                Task {
+                    if ask.forPlayers {
+                        await content.uploadForPlayers(ask.file, strings, confirm: true)
+                    } else {
+                        await content.uploadMod(ask.file, strings, confirm: true)
+                    }
+                }
             }
         }
         return nil

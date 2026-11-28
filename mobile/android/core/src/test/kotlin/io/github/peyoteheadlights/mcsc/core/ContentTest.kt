@@ -610,6 +610,23 @@ class ContentTest {
     }
 
     @Test
+    fun `a player-only file no site lists asks first, then goes with the yes`() = runBlocking {
+        TestAgent().use { agent ->
+            val c = client(agent)
+            agent.server.enqueue(agent.json("""{"detail": "Some values can't be used.", "problems": {"confirm": "No site lists this file."}}""", code = 400))
+            val e = assertThrows(AgentException.Failed::class.java) {
+                runBlocking { c.uploadForPlayers("s", PickedFile.of("shader.zip", byteArrayOf(80, 75, 3, 4))) }
+            }
+            assertEquals("No site lists this file.", e.problems["confirm"])
+            assertEquals("/api/servers/s/mods/player-only/upload?confirm=false", agent.server.takeRequest().path)
+
+            agent.server.enqueue(agent.json("""{"ok": true, "added": "shader.zip", "kind": "shader"}"""))
+            c.uploadForPlayers("s", PickedFile.of("shader.zip", byteArrayOf(80, 75, 3, 4)), confirm = true)
+            assertEquals("/api/servers/s/mods/player-only/upload?confirm=true", agent.server.takeRequest().path)
+        }
+    }
+
+    @Test
     fun `a file picked on the phone is sent as an upload form`() = runBlocking {
         TestAgent().use { agent ->
             val c = client(agent)
