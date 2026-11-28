@@ -20,21 +20,37 @@ deletes a world, a mod or a backup.
 The ways in (agent/waysin.py) add Tailscale back on and the firewall rule;
 the join with all mods (agent/fullmods.py) adds another version of the mod
 the game won't start with, or turning it off.
+
+When the server didn't start, two more: stopping a leftover copy of it
+(still running in its folder, holding the port and the world), and the Java
+it needs (one already on this PC, or Eclipse Temurin installed). A port held
+by some other program only gets a "Do it yourself" line.
 """
 
 from __future__ import annotations
 
 import asyncio
+import os
+import re
+import shutil
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+import psutil
+
+from installer import java_setup
 
 from . import diagnose, firewall, fullmods, knownproblems, memory, tailscale, waysin
 from .knownproblems import Problem
+from .minecraft.java import required_java
 from .minecraft.playeractions import REASON_RE, read_list
 from .minecraft.state import ServerState
+from .ports import is_free
 from .safechange import SafeChange, SafeChangeError, run_safe_change
 from .servertypes.create import EULA_URL, write_eula
+from .winproc import run_elevated
 
 if TYPE_CHECKING:
     from .core import ServerContext
@@ -70,6 +86,9 @@ def find(ctx: ServerContext, result: dict[str, Any]) -> list[Fix]:
     if any(line["group"] == diagnose.SERVER_GROUP for line in failed):
         if ctx.server.eula_required or ctx.server.eula_not_accepted():
             found["eula"] = _eula(ctx)
+        for fix in (_leftover(ctx), _java(ctx, result)):
+            if fix:
+                found[fix.key] = fix
     for _problem, fix in known(ctx, result):
         if fix and fix.key not in found:
             found[fix.key] = fix
@@ -112,6 +131,8 @@ def known(ctx: ServerContext, result: dict[str, Any]) -> list[tuple[Problem, Fix
             and not any(f and f.key == f"whitelist {name}" for _p, f in found)
         ):
             fix = _unban(ctx, name, group)
+        elif problem.change == "leftover":
+            fix = _leftover(ctx)
         found.append((problem, fix))
     return found
 
@@ -380,10 +401,228 @@ def _unban(ctx: ServerContext, name: str, group: str) -> Fix:
     )
 
 
+# Program names a leftover Minecraft server runs as. A Bedrock server is
+# found by its program being in the server's folder instead.
+JAVA_NAMES = {"java", "javaw", "java.exe", "javaw.exe"}
+JAVA_FOLDER = "java"  # in the agent's data folder: Temurin's installer while it installs
+INSTALL_WAIT_MS = 900_000  # Windows asks first, then Windows Installer runs
+STILL_ACTIVE = 259  # the exit code Windows gives while it hasn't finished
+CLASS_VERSION = re.compile(r"class file version (\d+)\.\d+")
+
+
+def leftovers(ctx: ServerContext) -> list[psutil.Process]:
+    """Copies of this server still running in its folder though the agent
+    doesn't run it (started by hand, or left when the agent was closed).
+    Never one of the agent's own servers or the agent itself."""
+    if ctx.server.running or not ctx.config.server_dir_configured:
+        return []
+    try:
+        folder = ctx.config.server_dir.resolve()
+    except OSError:
+        return []
+    ours = {os.getpid()}
+    for other in ctx.core.servers.values():
+        if other.server.running and other.server.pid:
+            ours.add(other.server.pid)
+            try:
+                kids = psutil.Process(other.server.pid).children(recursive=True)
+            except psutil.Error:
+                kids = []
+            ours.update(kid.pid for kid in kids)
+    found = []
+    for proc in psutil.process_iter(["name", "cwd", "exe"]):
+        info = proc.info
+        if proc.pid in ours or not info.get("cwd"):
+            continue  # another account's process: no folder to compare
+        try:
+            here = Path(info["cwd"]).resolve() == folder
+            exe = Path(info["exe"]).resolve() if info.get("exe") else None
+        except OSError:
+            continue
+        name = (info.get("name") or "").lower()
+        if here and (name in JAVA_NAMES or (exe is not None and exe.parent == folder)):
+            found.append(proc)
+    return found
+
+
+def _leftover(ctx: ServerContext) -> Fix | None:
+    procs = leftovers(ctx)
+    if not procs:
+        return None
+    pids = ", ".join(str(p.pid) for p in procs)
+
+    def stop() -> None:
+        for proc in procs:
+            try:
+                kids = proc.children(recursive=True)
+            except psutil.Error:
+                kids = []
+            for kid in [*kids, proc]:
+                try:
+                    kid.kill()
+                except psutil.NoSuchProcess:
+                    pass
+        _gone, alive = psutil.wait_procs(procs, timeout=15)
+        if alive:
+            raise RuntimeError(f"It is still running (process {alive[0].pid}).")
+
+    async def do() -> None:
+        await asyncio.to_thread(stop)
+
+    return Fix(
+        "leftover",
+        "Stop the leftover copy of this server",
+        f"Another copy of this server is still running in its folder (process {pids}), "
+        "holding its port and its world, so this one can't start. It is stopped "
+        "at once: anything it hadn't saved yet is lost.",
+        False,
+        diagnose.SERVER_GROUP,
+        do,
+    )
+
+
+def java_needed(ctx: ServerContext, result: dict[str, Any]) -> int | None:
+    """The Java version the server needs, when its Java is the reason it
+    didn't start: too old for its Minecraft version, missing, or the game
+    said so in the console ("class file version 69.0": Java 25). None when
+    Java isn't the problem or the version isn't known."""
+    server = ctx.server
+    if not ctx.config.server_type.needs_java or ctx.config.server.raw_command:
+        return None
+    verdict = server.java_compatibility() or {}
+    if verdict.get("verdict") == "incompatible":
+        return int(verdict["required"])
+    java = ctx.config.server.java
+    if not (Path(java).is_file() or shutil.which(java)):
+        return required_java(server.mc_version)
+    for line in server.console.since(result.get("console_seq", 0), limit=2000):
+        match = CLASS_VERSION.search(line.raw[: knownproblems.MAX_TEXT])
+        if match and int(match.group(1)) > 52:  # 52 is Java 8
+            return int(match.group(1)) - 44
+    return None
+
+
+def _java(ctx: ServerContext, result: dict[str, Any]) -> Fix | None:
+    """The Java the server needs: the closest one already on this PC (safe),
+    else Eclipse Temurin installed (risky, Windows only)."""
+    needed = java_needed(ctx, result)
+    if needed is None:
+        return None
+    before = ctx.config.server.java
+
+    async def use(path: str) -> None:
+        ctx.config.set("server.java", path)
+        try:
+            ctx.config.save()
+        except OSError:
+            ctx.config.set("server.java", before)
+            raise
+        ctx.server.java_info = None  # checked again on the next start
+
+    here = [
+        j
+        for j in java_setup.find_java()
+        if j.major is not None and j.major >= needed and j.path != before
+    ]
+    if here:
+        best = min(here, key=lambda j: j.major or 0)
+        return Fix(
+            "java",
+            f"Use Java {best.major} that's already on this PC",
+            f"The server needs Java {needed} or newer and was set to use another one. "
+            f"Java {best.major} is at {best.path}. Undo doesn't change it back; "
+            "Diagnose does when it didn't help.",
+            True,
+            diagnose.SERVER_GROUP,
+            lambda: use(best.path),
+            lambda: use(before),
+        )
+    if not firewall.IS_WINDOWS:
+        return None
+    major = java_setup.temurin_major(needed)
+    folder = ctx.core.config.data_dir / JAVA_FOLDER
+
+    async def install() -> None:
+        fetched = await asyncio.to_thread(java_setup.download_temurin, major, folder)
+        msi = Path(fetched["path"])
+        try:
+            command = java_setup.install_command(msi, folder / "java-install.log")
+            code = await asyncio.to_thread(run_elevated, command[0], command[1:], INSTALL_WAIT_MS)
+        finally:
+            try:
+                msi.unlink(missing_ok=True)
+            except OSError:
+                pass  # still open in Windows Installer; the next download replaces it
+        if code is None:
+            raise RuntimeError("Windows didn't let it install Java (No at the prompt?).")
+        if code == STILL_ACTIVE:
+            raise RuntimeError("Java is still installing. Run Diagnose again when it's done.")
+        if code not in (0, 3010):  # 3010: installed, a restart finishes it
+            raise RuntimeError(f"Java didn't install (Windows Installer code {code}).")
+        found = await asyncio.to_thread(java_setup.installed_java, major)
+        if found is None:
+            raise RuntimeError(f"Java {major} was installed but doesn't run.")
+        await use(found.path)
+
+    return Fix(
+        "java",
+        f"Install Java {major} (Eclipse Temurin) and use it",
+        f"The server needs Java {needed} or newer, and there isn't one on this PC. "
+        "Diagnose downloads Eclipse Temurin from Adoptium, checks it against the "
+        "checksum Adoptium publishes, and installs it. Windows asks for permission "
+        "first. When it didn't help the server goes back to its old Java; Java "
+        "stays installed.",
+        False,
+        diagnose.SERVER_GROUP,
+        install,
+        lambda: use(before),
+    )
+
+
+def _port_step(ctx: ServerContext, result: dict[str, Any]) -> str | None:
+    """A "Do it yourself" line for a game port another program holds, when
+    the server didn't start. Our own servers' ports are checked before a
+    start already, and a leftover copy of this one has its own change."""
+    if ctx.server.running or not any(
+        line["group"] == diagnose.SERVER_GROUP and line["ok"] is False for line in result["lines"]
+    ):
+        return None
+    game = ctx.core.ports.port_of(ctx)
+    protocol = "tcp" if game.protocol == "tcp" else "udp"
+    if is_free(game.port, protocol) or leftovers(ctx):
+        return None
+    ours = {c.server.pid for c in ctx.core.servers.values() if c.server.running}
+    holder = None
+    try:
+        for conn in psutil.net_connections(protocol):
+            if conn.laddr and conn.laddr.port == game.port and conn.pid:
+                if protocol == "udp" or conn.status == psutil.CONN_LISTEN:
+                    holder = conn.pid
+                    break
+    except psutil.Error:
+        pass
+    if holder in ours:
+        return None
+    what = "another program"
+    if holder:
+        try:
+            what = f"{psutil.Process(holder).name()} (process {holder})"
+        except psutil.Error:
+            pass
+    return (
+        f"Port {game.port} ({protocol.upper()}) is in use by {what}, so the server "
+        "can't start. Close that program, or give this server another port in "
+        "Game settings."
+    )
+
+
 # ------------------------------------------------------------- one round
 def offer(ctx: ServerContext, result: dict[str, Any]) -> None:
     """Put the changes this run found, minus the ones tried, on the result."""
     result["changes"] = [fix.view() for fix in find(ctx, result) if fix.key not in result["tried"]]
+    step = _port_step(ctx, result)
+    if step and step not in result["steps"]:
+        result["steps"].append(step)
     # What Diagnose recognised, one line each: what it found, the link, and
     # the change offered for it (or none).
     result["known"] = [

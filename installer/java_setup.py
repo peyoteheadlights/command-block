@@ -13,8 +13,10 @@ offers Eclipse Temurin (Adoptium's official Java):
 5. check the new java.exe really runs and reports that version, and point
    the servers at it.
 
-This runs only in the installer, on the PC, with the person there. The
-app never installs Java; it points to the installer instead.
+This runs in the installer, on the PC, with the person there, and in
+Diagnose server (agent/diagnosefix.py) only when the owner picked "Install
+Java N" for a server that won't start without it. There Windows asks for
+permission before Windows Installer runs.
 """
 
 from __future__ import annotations
