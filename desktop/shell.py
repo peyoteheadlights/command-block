@@ -334,6 +334,7 @@ class _Tabs(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.color = ""
+        self.edge = ""  # the paper's edge line, carried around the marker
         self.open: QAbstractButton | None = None
         self.sliding: float | None = None
 
@@ -347,6 +348,12 @@ class _Tabs(QWidget):
         # Round on the left only: the right side runs into the paper.
         painter.setClipRect(marker)
         painter.drawRoundedRect(marker.adjusted(0, 0, 9, 0), 9, 9)
+        if self.edge:
+            # The line stops at the paper's own edge line, so the two join.
+            painter.setClipRect(marker.adjusted(0, 0, -0.5, 0))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(QColor(self.edge), EDGE))
+            painter.drawRoundedRect(marker.adjusted(EDGE / 2, EDGE / 2, 9, -EDGE / 2), 9, 9)
 
 
 class PageList(QScrollArea):
@@ -417,6 +424,7 @@ class PageList(QScrollArea):
         if not look:
             return
         self.tabs.color = look["paper"]
+        self.tabs.edge = look["border-strong"]
         for button, name in self.icons.items():
             button.setIcon(icons.icon(name, look["band-text"], on=look["accent-ring"]))
         self.tabs.update()
