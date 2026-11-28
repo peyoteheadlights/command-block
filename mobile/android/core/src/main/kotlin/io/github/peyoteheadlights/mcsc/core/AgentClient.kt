@@ -819,9 +819,10 @@ class AgentClient(
         return call(post("${server(serverId)}/mods/side", body), ModSideChanged.serializer())
     }
 
-    /** A mod, resource pack or shader pack for players only. */
-    suspend fun uploadForPlayers(serverId: String, file: PickedFile): PlayerFileAdded =
-        call(upload("${server(serverId)}/mods/player-only/upload?confirm=true", file), PlayerFileAdded.serializer(), slow = true)
+    /** A mod, resource pack or shader pack for players only. A file no site lists is
+     *  refused with a "confirm" problem (the warning) until [confirm] is true. */
+    suspend fun uploadForPlayers(serverId: String, file: PickedFile, confirm: Boolean = false): PlayerFileAdded =
+        call(upload("${server(serverId)}/mods/player-only/upload?confirm=$confirm", file), PlayerFileAdded.serializer(), slow = true)
 
     /** A missing player-only file, downloaded again from Modrinth and checked by its hash. */
     suspend fun fetchForPlayers(serverId: String, filename: String): PlayerFileAdded =

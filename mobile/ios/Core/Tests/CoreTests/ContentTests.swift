@@ -723,6 +723,25 @@ final class ContentTests: XCTestCase {
         XCTAssertEqual(path(6), "/api/servers/s/mods/dependencies/plan")
     }
 
+    func testAPlayerOnlyFileNoSiteListsAsksFirst() async throws {
+        let c = client()
+        let zip = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".zip")
+        try Data([80, 75, 3, 4]).write(to: zip)
+        defer { try? FileManager.default.removeItem(at: zip) }
+        StubAgent.json(#"{"detail": "Some values can't be used.", "problems": {"confirm": "No site lists this file."}}"#, status: 400)
+        do {
+            try await c.uploadForPlayers(serverId: "s", file: PickedFile(name: "shader.zip", url: zip))
+            XCTFail("a file no site lists needs a yes first")
+        } catch AgentError.failed(_, _, _, let problems) {
+            XCTAssertEqual(problems["confirm"], "No site lists this file.")
+        }
+        XCTAssertEqual(path(0), "/api/servers/s/mods/player-only/upload?confirm=false")
+
+        StubAgent.json(#"{"ok": true, "added": "shader.zip", "kind": "shader"}"#)
+        try await c.uploadForPlayers(serverId: "s", file: PickedFile(name: "shader.zip", url: zip), confirm: true)
+        XCTAssertEqual(path(1), "/api/servers/s/mods/player-only/upload?confirm=true")
+    }
+
     func testAFilePickedOnThePhoneIsSentAsAnUploadForm() async throws {
         let c = client()
         let jar = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".jar")

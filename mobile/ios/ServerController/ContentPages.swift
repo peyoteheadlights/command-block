@@ -487,6 +487,7 @@ final class ContentPages {
         let file: PickedFile
         let warning: String
         let sha512: String?
+        var forPlayers = false
     }
 
     var unknown: Unknown? = nil
@@ -573,10 +574,18 @@ final class ContentPages {
         }
     }
 
-    func uploadForPlayers(_ file: PickedFile, _ strings: Strings) async {
-        defer { try? FileManager.default.removeItem(at: file.url) }
-        await work("players", strings, reload: loadMods) { client, id in
-            try await client.uploadForPlayers(serverId: id, file: file)
+    func uploadForPlayers(_ file: PickedFile, _ strings: Strings, confirm: Bool = false) async {
+        var waiting = false
+        defer { if !waiting { try? FileManager.default.removeItem(at: file.url) } }
+        await work("players", strings, reload: loadMods) { [weak self] client, id in
+            do {
+                try await client.uploadForPlayers(serverId: id, file: file, confirm: confirm)
+            } catch AgentError.failed(_, _, _, let problems) where problems["confirm"] != nil {
+                waiting = true
+                if let old = self?.unknown, old.file.url != file.url { self?.throwAway(old) }
+                self?.unknown = Unknown(file: file, warning: problems["confirm"] ?? "", sha512: problems["sha512"], forPlayers: true)
+                return nil
+            }
             return Said(text: strings.t("sides.players_added", ["name": file.name]), good: true)
         }
     }

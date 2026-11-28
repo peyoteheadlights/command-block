@@ -40,9 +40,10 @@ extension AgentClient {
         _ = try await call("POST", content(serverId) + "/mods/side", body: body, as: Ok.self)
     }
 
-    /// A mod, resource pack or shader pack for players only.
-    public func uploadForPlayers(serverId: String, file: PickedFile) async throws {
-        _ = try await upload(content(serverId) + "/mods/player-only/upload?confirm=true", file, as: Ok.self)
+    /// A mod, resource pack or shader pack for players only. A file no site lists is
+    /// refused with a "confirm" problem (the warning) until `confirm` is true.
+    public func uploadForPlayers(serverId: String, file: PickedFile, confirm: Bool = false) async throws {
+        _ = try await upload(content(serverId) + "/mods/player-only/upload?confirm=\(confirm)", file, as: Ok.self)
     }
 
     /// A missing player-only file, downloaded again from Modrinth and checked by its hash.

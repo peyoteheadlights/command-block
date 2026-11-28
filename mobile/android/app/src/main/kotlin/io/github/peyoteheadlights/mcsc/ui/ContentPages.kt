@@ -475,7 +475,7 @@ class ContentPages(
         private set
 
     /** A picked file no site lists, waiting for "Add it anyway": the agent's warning and its SHA-512. */
-    class Unknown(val file: PickedFile, val warning: String, val sha512: String?)
+    class Unknown(val file: PickedFile, val warning: String, val sha512: String?, val forPlayers: Boolean = false)
 
     var unknown: Unknown? by mutableStateOf(null)
         private set
@@ -492,9 +492,9 @@ class ContentPages(
     }
 
     fun addUnknown(strings: Strings) {
-        val file = unknown?.file ?: return
+        val ask = unknown ?: return
         unknown = null
-        uploadMod(file, strings, confirm = true)
+        if (ask.forPlayers) uploadForPlayers(ask.file, strings, confirm = true) else uploadMod(ask.file, strings, confirm = true)
     }
 
     fun cancelUnknown() {
@@ -549,8 +549,14 @@ class ContentPages(
         Said(strings.t("sides.marked_$side", "name" to name), good = true)
     }
 
-    fun uploadForPlayers(file: PickedFile, strings: Strings) = work("players", strings, reload = ::loadMods) {
-        it.uploadForPlayers(serverId, file)
+    fun uploadForPlayers(file: PickedFile, strings: Strings, confirm: Boolean = false) = work("players", strings, reload = ::loadMods) {
+        try {
+            it.uploadForPlayers(serverId, file, confirm)
+        } catch (e: AgentException.Failed) {
+            val warning = e.problems["confirm"] ?: throw e
+            unknown = Unknown(file, warning, e.problems["sha512"], forPlayers = true)
+            return@work null
+        }
         Said(strings.t("sides.players_added", "name" to file.name), good = true)
     }
 
