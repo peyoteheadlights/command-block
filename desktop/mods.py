@@ -480,6 +480,9 @@ class ModsPage(SharePage):
         self.hold_days.setRange(0, 14)
         self.hold_days.setKeyboardTracking(False)  # one save after typing, not per key
         self.hold_days.valueChanged.connect(lambda days: self.scan_options(update_hold_days=days))
+        # Hidden until the scan settings arrive, so it never shows 0 days first.
+        self.hold_label.hide()
+        self.hold_days.hide()
         layout.addWidget(scan_intro)
         layout.addWidget(self.scan_summary)
         layout.addLayout(self.scan_rows)
