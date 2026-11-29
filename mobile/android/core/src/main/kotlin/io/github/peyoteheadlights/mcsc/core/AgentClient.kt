@@ -1222,6 +1222,18 @@ class AgentClient(
     suspend fun consoleCommands(serverId: String): CommandList =
         get("${server(serverId)}/console/commands", CommandList.serializer())
 
+    /** The Console page's named buttons. */
+    suspend fun commandButtons(serverId: String): CommandButtons =
+        get("${server(serverId)}/command-buttons", CommandButtons.serializer())
+
+    /** Replaces this server's buttons; the agent checks each command. */
+    suspend fun saveCommandButtons(serverId: String, buttons: List<CommandButton>): CommandButtons {
+        val body = buildJsonObject {
+            put("buttons", JsonArray(buttons.map { buildJsonObject { put("name", it.name); put("command", it.command) } }))
+        }
+        return call(request("${server(serverId)}/command-buttons").put(body.toBody()).build(), CommandButtons.serializer())
+    }
+
     /** Minecraft's own log files (logs/), newest first. */
     suspend fun logFiles(serverId: String): LogFiles = get("${server(serverId)}/logs/files", LogFiles.serializer())
 

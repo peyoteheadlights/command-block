@@ -55,7 +55,9 @@ fun ServersScreen(
     var search by rememberSaveable { mutableStateOf("") }
     var stopping by remember { mutableStateOf<List<String>?>(null) }
     var grouping by remember { mutableStateOf<ServerRow?>(null) }
-    val grouped = ServerListing.grouped(ui.list, search)
+    val grouped = ServerListing.grouped(ui.list, search, vm.technical)
+    // Simple mode hides Test servers, so counts and notes go by what it shows.
+    val inMode = if (vm.technical) ui.list else ui.list.filter { !it.test }
     val shownIds = grouped.flatMap { (_, rows) -> rows.map { it.id } }
     val owner = vm.me?.isOwner != false
     // Rented servers: an agent without them answers 404 and none show.
@@ -86,7 +88,7 @@ fun ServersScreen(
                 LazyColumn(contentPadding = ScreenPadding, verticalArrangement = Gap, modifier = Modifier.fillMaxSize()) {
                     ui.problem?.let { problem -> item { ProblemNote(problem, onRetry = { vm.refreshServers() }) } }
                     if (ui.problem?.key == "mobile.error.unreachable" || vm.wake.waking || vm.wake.awake) item { WakeCard(vm) }
-                    if (ui.list.size >= 2) {
+                    if (inMode.size >= 2) {
                         item {
                             OutlinedTextField(
                                 value = search,
@@ -108,8 +110,11 @@ fun ServersScreen(
                         }
                     }
                     items(ui.said) { said -> Note(said.text(LocalStrings.current)) }
-                    if (search.isNotBlank() && grouped.isEmpty() && ui.list.isNotEmpty()) {
+                    if (search.isNotBlank() && grouped.isEmpty() && inMode.isNotEmpty()) {
                         item { Note(t("servers.no_match", "search" to search.trim())) }
+                    }
+                    if (ui.loaded && ui.list.isNotEmpty() && inMode.isEmpty()) {
+                        item { Note(t("mobile.servers.tests_hidden")) }
                     }
                     if (ui.loaded && ui.list.isEmpty()) {
                         item {
@@ -202,7 +207,7 @@ private fun ServerCard(row: ServerRow, arrange: ((String) -> Unit)?, onClick: ()
     Card {
         Item(
             title = row.name,
-            subtitle = listOfNotNull(row.typeName, row.minecraftVersion).joinToString(" ").ifBlank { null },
+            subtitle = listOfNotNull(if (row.test) t("test.badge") else null, row.typeName, row.minecraftVersion).joinToString(" ").ifBlank { null },
             onClick = onClick,
             leading = { ServerDot(row.color) },
             trailing = if (arrange == null) null else {

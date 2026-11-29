@@ -34,6 +34,12 @@ final class ServerListingTests: XCTestCase {
         XCTAssertTrue(ServerListing.grouped(rows, search: "zzz").isEmpty)
     }
 
+    func testSimpleModeHidesTestServers() {
+        let rows = [row("a"), ServerRow(id: "t", name: "T", test: true)]
+        XCTAssertEqual(ServerListing.grouped(rows, search: "", technical: false).map { $0.rows.map(\.id) }, [["a"]])
+        XCTAssertEqual(ServerListing.grouped(rows, search: "", technical: true).map { $0.rows.map(\.id) }, [["a", "t"]])
+    }
+
     func testMovingIsOnePlaceAmongTheShownServers() {
         let order = ["a", "hidden", "b", "c"]
         XCTAssertEqual(ServerListing.moved(order: order, shown: ["a", "b", "c"], id: "b", up: true), ["b", "a", "hidden", "c"])
@@ -69,5 +75,23 @@ final class ServerListingTests: XCTestCase {
         ])
         XCTAssertEqual(String(data: StubAgent.requests[0].body, encoding: .utf8), #"{"ids":["a"]}"#)
         XCTAssertEqual(String(data: StubAgent.requests[2].body, encoding: .utf8), #"{"rules":{"keepInventory":true}}"#)
+    }
+
+    func testCommandButtonsEditAsOneNameAndCommandPerLine() {
+        let buttons = ServerListing.buttonsFrom("Day: time set day\r\n\n  No colon  \n\(String(repeating: "x", count: 30)): say hi")
+        XCTAssertEqual(buttons.map(\.name), ["Day", "No colon", String(repeating: "x", count: 24)])
+        XCTAssertEqual(buttons.map(\.command), ["time set day", "", "say hi"])
+        XCTAssertEqual(ServerListing.buttonsText(Array(buttons.prefix(1))), "Day: time set day")
+    }
+
+    func testCommandButtonsLoadAndSaveThroughTheAgent() async throws {
+        StubAgent.json(#"{"buttons": [{"name": "Day", "command": "time set day", "danger_reason": null}], "max": 12}"#)
+        let loaded = try await client().commandButtons(serverId: "a")
+        XCTAssertEqual(loaded.buttons.map(\.name), ["Day"])
+        StubAgent.json(#"{"buttons": [], "max": 12}"#)
+        _ = try await client().saveCommandButtons(serverId: "a", buttons: loaded.buttons)
+        XCTAssertEqual(StubAgent.requests.map { $0.request.url?.path }, ["/api/servers/a/command-buttons", "/api/servers/a/command-buttons"])
+        XCTAssertEqual(StubAgent.requests[1].request.httpMethod, "PUT")
+        XCTAssertEqual(String(data: StubAgent.requests[1].body, encoding: .utf8), #"{"buttons":[{"command":"time set day","name":"Day"}]}"#)
     }
 }

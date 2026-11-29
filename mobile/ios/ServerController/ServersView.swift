@@ -14,7 +14,9 @@ struct ServersListView: View {
 
     var body: some View {
         @Bindable var model = model
-        let grouped = ServerListing.grouped(model.servers, search: model.servers.count >= 2 ? search : "")
+        // Simple mode hides Test servers, so counts and notes go by what it shows.
+        let inMode = model.technical ? model.servers : model.servers.filter { !$0.test }
+        let grouped = ServerListing.grouped(model.servers, search: inMode.count >= 2 ? search : "", technical: model.technical)
         let shownIds = grouped.flatMap { $0.rows.map(\.id) }
         NavigationStack(path: $model.serversPath) {
             List {
@@ -26,6 +28,10 @@ struct ServersListView: View {
                         Text(model.me?.isOwner == false ? model.t("mobile.servers.helper_none") : model.t("mobile.servers.none"))
                             .foregroundStyle(.secondary)
                     }
+                } else if model.serversLoaded && inMode.isEmpty {
+                    Section {
+                        Text(model.t("mobile.servers.tests_hidden")).foregroundStyle(.secondary)
+                    }
                 } else if !model.serversLoaded {
                     Section {
                         HStack(spacing: 12) {
@@ -35,7 +41,7 @@ struct ServersListView: View {
                         .frame(minHeight: 44)
                     }
                 }
-                if model.servers.count >= 2 {
+                if inMode.count >= 2 {
                     Section {
                         HStack {
                             Button(model.t("servers.start_all")) {
@@ -261,7 +267,7 @@ struct ServerRowView: View {
         HStack(spacing: 12) {
             ColorBadge(hex: row.color, size: 16)
             VStack(alignment: .leading, spacing: 4) {
-                Text(row.name)
+                Text(row.test ? row.name + " · " + model.t("test.badge") : row.name)
                     .font(.headline)
                 HStack(spacing: 6) {
                     Text(model.t(words.key))

@@ -47,6 +47,7 @@ object ServerForm {
             Field("backups.keep_daily", "int", "serverset.keep_daily"),
             Field("backups.keep_weekly", "int", "serverset.keep_weekly"),
             Field("backups.keep_monthly", "int", "serverset.keep_monthly"),
+            Field("backups.on_stop", "bool", "serverset.backup_on_stop", "serverset.backup_on_stop_hint"),
         )),
         Group("serverset.timing", listOf(
             Field("server.start_timeout", "number", "serverset.start_timeout"),

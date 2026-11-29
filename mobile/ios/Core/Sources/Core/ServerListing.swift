@@ -23,6 +23,30 @@ public struct CommandList: Decodable, Equatable, Sendable {
     public let commands: [CommandUsage]
 }
 
+/// A named button on the Console page; a press sends `command` like a typed one.
+public struct CommandButton: Decodable, Equatable, Sendable {
+    public var name: String
+    public var command: String
+    /// Set: ask before sending it.
+    public var dangerReason: String?
+
+    public init(name: String, command: String, dangerReason: String? = nil) {
+        self.name = name
+        self.command = command
+        self.dangerReason = dangerReason
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case name, command
+        case dangerReason = "danger_reason"
+    }
+}
+
+public struct CommandButtons: Decodable, Equatable, Sendable {
+    public let buttons: [CommandButton]
+    public let max: Int
+}
+
 /// One of Minecraft's own log files in the server's logs folder.
 public struct LogFile: Decodable, Equatable, Identifiable, Sendable {
     public let name: String
@@ -119,8 +143,9 @@ public enum ServerListing {
     }
 
     /// Headings and their servers, in list order. One heading "" when nobody made groups.
-    public static func grouped(_ rows: [ServerRow], search: String) -> [(name: String, rows: [ServerRow])] {
-        let shown = rows.filter { matches($0, search) }
+    /// Simple mode (`technical` false) hides Test servers, like the desktop app.
+    public static func grouped(_ rows: [ServerRow], search: String, technical: Bool = true) -> [(name: String, rows: [ServerRow])] {
+        let shown = rows.filter { matches($0, search) && (technical || !$0.test) }
         var names: [String] = []
         for row in shown {
             if let group = row.group, !group.isEmpty, !names.contains(group) { names.append(group) }
@@ -140,6 +165,26 @@ public enum ServerListing {
         guard let neighbour = rest.firstIndex(of: shown[at]) else { return nil }
         rest.insert(id, at: neighbour + (up ? 0 : 1))
         return rest
+    }
+
+    /// The command buttons as the edit box shows them: one "Name: command" a line.
+    public static func buttonsText(_ buttons: [CommandButton]) -> String {
+        buttons.map { "\($0.name): \($0.command)" }.joined(separator: "\n")
+    }
+
+    /// The edit box back into buttons, like the desktop app: blank lines skipped,
+    /// the name is what comes before the first ":" (24 letters at most). The agent
+    /// checks each command and the count.
+    public static func buttonsFrom(_ text: String) -> [CommandButton] {
+        text.components(separatedBy: .newlines)
+            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+            .map { line in
+                let parts = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+                return CommandButton(
+                    name: String(parts[0].trimmingCharacters(in: .whitespaces).prefix(24)),
+                    command: parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespaces) : ""
+                )
+            }
     }
 
     /// The server's own command names that start with what's typed, while
@@ -193,6 +238,18 @@ extension AgentClient {
     /// The commands the running server's help lists; empty while it's stopped.
     public func consoleCommands(serverId: String) async throws -> CommandList {
         try await call("GET", "/api/servers/\(AgentClient.pathSegment(serverId))/console/commands", as: CommandList.self)
+    }
+
+    /// The Console page's named buttons.
+    public func commandButtons(serverId: String) async throws -> CommandButtons {
+        try await call("GET", "/api/servers/\(AgentClient.pathSegment(serverId))/command-buttons", as: CommandButtons.self)
+    }
+
+    /// Replaces this server's buttons; the agent checks each command.
+    public func saveCommandButtons(serverId: String, buttons: [CommandButton]) async throws -> CommandButtons {
+        let rows = buttons.map { JSONValue.object(["name": .string($0.name), "command": .string($0.command)]) }
+        let body = try AgentClient.encode(["buttons": JSONValue.array(rows)])
+        return try await call("PUT", "/api/servers/\(AgentClient.pathSegment(serverId))/command-buttons", body: body, as: CommandButtons.self)
     }
 
     /// Minecraft's own log files (logs/), newest first.

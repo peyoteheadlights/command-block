@@ -22,7 +22,7 @@ class SetupTest {
         "start_timeout": 300.0, "stop_timeout": 90, "autostart_minecraft": false, "cpu_cores": []},
         "color": "#3366CC", "palette": [{"id": "blue", "name": "Blue", "hex": "#3366CC"}],
         "monitor": {"auto_restart": true, "restart_delay": 10.5, "max_crashes": 5, "crash_window_minutes": 10},
-        "backups": {"keep_daily": 7, "keep_weekly": 4, "keep_monthly": 3}, "mods": {}, "overrides": {}, "editable": [],
+        "backups": {"keep_daily": 7, "keep_weekly": 4, "keep_monthly": 3, "on_stop": false}, "mods": {}, "overrides": {}, "editable": [],
         "cpu": {"logical_cores": 8, "supported": true, "unsupported_reason": null, "others": [],
             "status": {"configured": null, "applied": null, "applied_reason": "The server is not running", "problems": []}},
         "sleep": {"enabled": true, "minutes": 30, "players_online": 0, "stops_in": 125.0, "list_answered": true}}"""
@@ -40,6 +40,7 @@ class SetupTest {
         assertEquals("300", ServerForm.initial(s, "server.start_timeout"))
         assertEquals("7", ServerForm.initial(s, "backups.keep_daily"))
         assertEquals("false", ServerForm.initial(s, "server.autostart_minecraft"))
+        assertEquals("false", ServerForm.initial(s, "backups.on_stop"))
         assertEquals(8, s.cpu.logicalCores)
         assertNull(s.cpu.status.configured)
         assertEquals("blue", s.palette.single().id)
@@ -65,6 +66,7 @@ class SetupTest {
             "monitor.restart_delay" to "20",
             "backups.keep_daily" to "3",
             "server.autosleep_minutes" to "soon",
+            "backups.on_stop" to "true",
         ))
         assertEquals(buildJsonObject {
             put("server.name", "Creative")
@@ -72,6 +74,7 @@ class SetupTest {
             put("monitor.restart_delay", 20.0)
             put("server.autosleep_minutes", "soon")
             put("backups.keep_daily", 3)
+            put("backups.on_stop", true)
         }, sent)
         // A blank name is never sent.
         assertTrue(ServerForm.changed(s, mapOf(ServerForm.NAME to "  ")).isEmpty())

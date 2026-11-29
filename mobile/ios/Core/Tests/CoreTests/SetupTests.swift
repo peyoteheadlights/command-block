@@ -36,7 +36,7 @@ final class SetupTests: XCTestCase {
      "start_timeout": 300.0, "stop_timeout": 90, "autostart_minecraft": false, "cpu_cores": []},
      "color": "#3366CC", "palette": [{"id": "blue", "name": "Blue", "hex": "#3366CC"}],
      "monitor": {"auto_restart": true, "restart_delay": 10.5, "max_crashes": 5, "crash_window_minutes": 10},
-     "backups": {"keep_daily": 7, "keep_weekly": 4, "keep_monthly": 3}, "mods": {}, "overrides": {}, "editable": [],
+     "backups": {"keep_daily": 7, "keep_weekly": 4, "keep_monthly": 3, "on_stop": false}, "mods": {}, "overrides": {}, "editable": [],
      "cpu": {"logical_cores": 8, "supported": true, "unsupported_reason": null, "others": [],
        "status": {"configured": null, "applied": null, "applied_reason": "The server is not running", "problems": []}},
      "sleep": {"enabled": true, "minutes": 30, "players_online": 0, "stops_in": 125.0, "list_answered": true}}
@@ -58,6 +58,7 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(ServerForm.initial(settings, "server.start_timeout"), "300")
         XCTAssertEqual(ServerForm.initial(settings, "backups.keep_daily"), "7")
         XCTAssertEqual(ServerForm.initial(settings, "server.autostart_minecraft"), "false")
+        XCTAssertEqual(ServerForm.initial(settings, "backups.on_stop"), "false")
         XCTAssertEqual(settings.cpu.logicalCores, 8)
         XCTAssertNil(settings.cpu.status.configured)
         XCTAssertEqual(settings.palette.first?.id, "blue")
@@ -81,6 +82,7 @@ final class SetupTests: XCTestCase {
             "monitor.restart_delay": "20",
             "backups.keep_daily": "3",
             "server.autosleep_minutes": "soon",
+            "backups.on_stop": "true",
         ])
         XCTAssertEqual(sent, [
             "server.name": .string("Creative"),
@@ -88,6 +90,7 @@ final class SetupTests: XCTestCase {
             "monitor.restart_delay": .number(20),
             "server.autosleep_minutes": .string("soon"),
             "backups.keep_daily": .number(3),
+            "backups.on_stop": .bool(true),
         ])
         XCTAssertTrue(ServerForm.changed(settings, [ServerForm.NAME: "  "]).isEmpty)
     }
