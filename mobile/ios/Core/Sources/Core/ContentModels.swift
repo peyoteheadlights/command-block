@@ -74,12 +74,20 @@ public struct Mod: Decodable, Equatable, Identifiable, Sendable {
     public var side: String?
     /// Where `side` came from: you, modpack, modrinth, curseforge, file or unknown.
     public var sideFrom: String?
+    /// modrinth, hangar, curseforge, github or file; nil for a jar the app didn't add.
+    public var source: String?
+    /// The site that lists this file; nil: nobody checked it.
+    public var checkedBy: String?
+    /// sha1 for CurseForge, a weaker check than the other sites use.
+    public var checkedWith: String?
 
     public var id: String { filename }
 
     enum CodingKeys: String, CodingKey {
-        case filename, name, version, enabled, description, status, issues, loader, side
+        case filename, name, version, enabled, description, status, issues, loader, side, source
         case modId = "mod_id"
+        case checkedBy = "checked_by"
+        case checkedWith = "checked_with"
         case sideFrom = "side_from"
         case minecraftRange = "minecraft_range"
         case updateAvailable = "update_available"
@@ -89,7 +97,8 @@ public struct Mod: Decodable, Equatable, Identifiable, Sendable {
     public init(
         filename: String, modId: String = "", name: String = "", version: String = "", enabled: Bool = true,
         description: String? = nil, minecraftRange: String? = nil, status: String? = nil, issues: [ModIssue] = [],
-        updateAvailable: ModUpdate? = nil, loader: String? = nil, side: String? = nil, sideFrom: String? = nil
+        updateAvailable: ModUpdate? = nil, loader: String? = nil, side: String? = nil, sideFrom: String? = nil,
+        source: String? = nil, checkedBy: String? = nil, checkedWith: String? = nil
     ) {
         self.filename = filename
         self.modId = modId
@@ -104,6 +113,9 @@ public struct Mod: Decodable, Equatable, Identifiable, Sendable {
         self.loader = loader
         self.side = side
         self.sideFrom = sideFrom
+        self.source = source
+        self.checkedBy = checkedBy
+        self.checkedWith = checkedWith
     }
 
     public init(from decoder: Decoder) throws {
@@ -122,6 +134,26 @@ public struct Mod: Decodable, Equatable, Identifiable, Sendable {
         loader = c.maybe(.loader)
         side = c.maybe(.side)
         sideFrom = c.maybe(.sideFrom)
+        source = c.maybe(.source)
+        checkedBy = c.maybe(.checkedBy)
+        checkedWith = c.maybe(.checkedWith)
+    }
+}
+
+/// A CurseForge mod its author keeps from other apps: opened, downloaded and added by hand.
+public struct NeedsYou: Decodable, Equatable, Identifiable, Sendable {
+    public var project: String
+    public var name: String?
+    public var filename: String?
+    public var page: String?
+
+    public var id: String { project }
+
+    public init(project: String, name: String? = nil, filename: String? = nil, page: String? = nil) {
+        self.project = project
+        self.name = name
+        self.filename = filename
+        self.page = page
     }
 }
 
@@ -143,6 +175,7 @@ public struct ModList: Decodable, Equatable, Sendable {
     public var playerOnlyOptions = PlayerOnlyOptions()
     /// A mod needs one that sits on the other side.
     public var oddSetups: [OddSetup] = []
+    public var needsYou: [NeedsYou] = []
 
     /// The agent's label and buttons ("change" while mods may change).
     public var label: String = "unknown"
@@ -153,6 +186,7 @@ public struct ModList: Decodable, Equatable, Sendable {
         case playerOnly = "player_only"
         case playerOnlyOptions = "player_only_options"
         case oddSetups = "odd_setups"
+        case needsYou = "needs_you"
         case minecraftVersion = "minecraft_version"
         case serverState = "server_state"
         case storedSeparately = "stored_separately"
@@ -181,6 +215,7 @@ public struct ModList: Decodable, Equatable, Sendable {
         playerOnly = c.each(.playerOnly)
         playerOnlyOptions = c.value(.playerOnlyOptions, PlayerOnlyOptions())
         oddSetups = c.each(.oddSetups)
+        needsYou = c.each(.needsYou)
         label = c.value(.label, "unknown")
         can = c.value(.can, [String]())
     }
@@ -1260,16 +1295,26 @@ public struct DependencyNeeded: Decodable, Equatable, Sendable {
 public struct ModInstalled: Decodable, Equatable, Sendable {
     public var installed: ModRef?
     public var dependenciesRequired: [DependencyNeeded]
+    /// Needed mods now under Needs you.
+    public var needsYou: [NeedsYou]
 
     enum CodingKeys: String, CodingKey {
         case installed
         case dependenciesRequired = "dependencies_required"
+        case needsYou = "needs_you"
+    }
+
+    public init(installed: ModRef? = nil, dependenciesRequired: [DependencyNeeded] = [], needsYou: [NeedsYou] = []) {
+        self.installed = installed
+        self.dependenciesRequired = dependenciesRequired
+        self.needsYou = needsYou
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         installed = c.maybe(.installed)
         dependenciesRequired = c.each(.dependenciesRequired)
+        needsYou = c.each(.needsYou)
     }
 }
 
@@ -1414,6 +1459,56 @@ public struct DependencyInstall: Decodable, Equatable, Sendable {
 
 public struct ModUploaded: Decodable, Equatable, Sendable {
     public var installed: ModRef?
+    /// nil: nobody checked it.
+    public var checkedBy: String?
+    public var checkedWith: String?
+
+    enum CodingKeys: String, CodingKey {
+        case installed
+        case checkedBy = "checked_by"
+        case checkedWith = "checked_with"
+    }
+}
+
+public struct ModLinkFile: Decodable, Equatable, Identifiable, Sendable {
+    public var versionId: String
+    public var filename: String
+    public var size: Int64?
+
+    public var id: String { versionId }
+
+    enum CodingKeys: String, CodingKey {
+        case filename, size
+        case versionId = "version_id"
+    }
+
+    public init(versionId: String, filename: String, size: Int64? = nil) {
+        self.versionId = versionId
+        self.filename = filename
+        self.size = size
+    }
+}
+
+/// A pasted link: a GitHub release's files, or "download it in your browser" (kind browser).
+public struct ModLink: Decodable, Equatable, Sendable {
+    public var kind: String
+    public var message: String?
+    public var repo: String?
+    public var name: String?
+    public var files: [ModLinkFile]
+
+    enum CodingKeys: String, CodingKey {
+        case kind, message, repo, name, files
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decode(String.self, forKey: .kind)
+        message = c.maybe(.message)
+        repo = c.maybe(.repo)
+        name = c.maybe(.name)
+        files = c.each(.files)
+    }
 }
 
 /// A mod Update all would change. Turned-off ones are listed, not ticked.

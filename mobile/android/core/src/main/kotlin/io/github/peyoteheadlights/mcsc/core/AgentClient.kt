@@ -1002,6 +1002,24 @@ class AgentClient(
     suspend fun uploadMod(serverId: String, file: PickedFile, confirm: Boolean = false): ModUploaded =
         call(upload("${server(serverId)}/mods/upload?confirm=$confirm", file), ModUploaded.serializer(), slow = true)
 
+    /** What a pasted link offers: a GitHub release's files, or "download it in your browser".
+     *  Nothing is downloaded. */
+    suspend fun readModLink(serverId: String, url: String): ModLink =
+        call(post("${server(serverId)}/mods/link", buildJsonObject { put("url", url) }), ModLink.serializer(), slow = true)
+
+    /** Adds the picked file of a read link; refused with a "confirm" problem like [uploadMod]. */
+    suspend fun addModLink(serverId: String, versionId: String, confirm: Boolean = false): ModUploaded {
+        val body = buildJsonObject {
+            put("version_id", versionId)
+            put("confirm", confirm)
+        }
+        return call(post("${server(serverId)}/mods/link/add", body), ModUploaded.serializer(), slow = true)
+    }
+
+    /** Takes a mod off Needs you without adding it. */
+    suspend fun dismissNeedsYou(serverId: String, project: String): Ok =
+        call(post("${server(serverId)}/mods/needs-you/dismiss", buildJsonObject { put("project", project) }), Ok.serializer())
+
     /** Reads a modpack (.mrpack); with [serverId], also what importing it there would do. */
     suspend fun inspectModpack(serverId: String?, file: PickedFile): ModpackInspected = call(
         upload(if (serverId == null) "/api/modpacks/inspect" else "/api/modpacks/inspect?server_id=${path(serverId)}", file),

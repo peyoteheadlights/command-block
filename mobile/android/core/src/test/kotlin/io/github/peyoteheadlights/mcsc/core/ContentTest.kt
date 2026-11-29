@@ -627,6 +627,84 @@ class ContentTest {
     }
 
     @Test
+    fun `mod rows say how the file was checked and Needs you lists what to get by hand`() = runBlocking {
+        TestAgent().use { agent ->
+            val c = client(agent)
+            agent.server.enqueue(agent.json("""{"mods": [
+                {"filename": "a.jar", "mod_id": "a", "name": "A", "version": "1", "enabled": true, "source": "modrinth", "checked_by": "Modrinth"},
+                {"filename": "b.jar", "mod_id": "b", "name": "B", "version": "1", "enabled": true, "source": "curseforge", "checked_by": "CurseForge", "checked_with": "sha1"},
+                {"filename": "c.jar", "mod_id": "c", "name": "C", "version": "1", "enabled": true, "source": "file"},
+                {"filename": "d.jar", "mod_id": "d", "name": "D", "version": "1", "enabled": true, "source": "github"},
+                {"filename": "e.jar", "mod_id": "e", "name": "E", "version": "1", "enabled": true}],
+                "needs_you": [{"project": "123", "version_id": "9", "name": "Locked", "filename": "locked.jar", "page": "https://www.curseforge.com/minecraft/mc-mods/locked"}],
+                "server_state": "OFFLINE", "project": "/s"}"""))
+            val list = c.mods("s")
+            val lines = list.mods.map { ModChecks.line(strings, it) }
+            assertEquals(listOf(null, strings.t("desktop.mods.checked_sha1"), strings.t("desktop.mods.not_checked"), strings.t("desktop.mods.not_checked"), null), lines)
+            agent.server.takeRequest()
+
+            val need = list.needsYou.single()
+            assertEquals("locked.jar", need.filename)
+            assertEquals(need.page, ModChecks.needsYouPage(need.page))
+            assertNull(ModChecks.needsYouPage("https://evil.example/locked"))
+            assertNull(ModChecks.needsYouPage("http://www.curseforge.com/x"))
+
+            agent.server.enqueue(agent.json("""{"ok": true}"""))
+            assertTrue(c.dismissNeedsYou("s", need.project).ok)
+            val sent = agent.server.takeRequest()
+            assertEquals("/api/servers/s/mods/needs-you/dismiss", sent.path)
+            assertEquals("""{"project":"123"}""", sent.body.readUtf8())
+
+            agent.server.enqueue(agent.json("""{"detail": "That mod isn't under Needs you."}""", code = 404))
+            assertThrows(AgentException::class.java) { runBlocking { c.dismissNeedsYou("s", "gone") } }
+            assertEquals("/api/servers/s/mods/needs-you/dismiss", agent.server.takeRequest().path)
+        }
+    }
+
+    @Test
+    fun `adding says Not checked by Modrinth when no site lists the file`() {
+        val added = strings.t("mobile.content.added", "name" to "X")
+        assertEquals("$added ${strings.t("desktop.mods.not_checked")}.", ModChecks.added(strings, "X", null))
+        assertEquals(added, ModChecks.added(strings, "X", "Modrinth"))
+        val installed = ModInstalled(needsYou = listOf(NeedsYou(project = "1")))
+        assertEquals("ok ${strings.t("desktop.mods.needs_you_added")}", ModChecks.installed(strings, "ok", installed))
+        assertEquals("ok", ModChecks.installed(strings, "ok", ModInstalled()))
+    }
+
+    @Test
+    fun `a pasted link is read first, then the picked file is added with the same unknown-file question`() = runBlocking {
+        TestAgent().use { agent ->
+            val c = client(agent)
+            agent.server.enqueue(agent.json("""{"kind": "github", "repo": "me/mod", "tag": "v1", "name": "Mod 1", "prerelease": false, "page": "https://github.com/me/mod/releases/tag/v1",
+                "files": [{"version_id": "github:me/mod:1:2", "filename": "mod-1.jar", "size": 2048, "checksum": true}]}"""))
+            val read = c.readModLink("s", "https://github.com/me/mod/releases/tag/v1")
+            val file = read.files.single()
+            assertEquals("mod-1.jar  ·  ${Display.bytes(strings, 2048)}", ModChecks.linkFile(strings, file))
+            val sent = agent.server.takeRequest()
+            assertEquals("/api/servers/s/mods/link", sent.path)
+            assertEquals("""{"url":"https://github.com/me/mod/releases/tag/v1"}""", sent.body.readUtf8())
+
+            agent.server.enqueue(agent.json("""{"detail": "Some values can't be used.", "problems": {"confirm": "No site lists this file.", "sha512": "abc"}}""", code = 400))
+            val e = assertThrows(AgentException.Failed::class.java) { runBlocking { c.addModLink("s", file.versionId) } }
+            assertEquals("No site lists this file.", e.problems["confirm"])
+            assertEquals("""{"version_id":"github:me/mod:1:2","confirm":false}""", agent.server.takeRequest().body.readUtf8())
+
+            agent.server.enqueue(agent.json("""{"ok": true, "installed": {"filename": "mod-1.jar", "name": "Mod", "version": "1"}, "source": "github", "checked_by": null}"""))
+            val done = c.addModLink("s", file.versionId, confirm = true)
+            assertNull(done.checkedBy)
+            val add = agent.server.takeRequest()
+            assertEquals("/api/servers/s/mods/link/add", add.path)
+            assertEquals("""{"version_id":"github:me/mod:1:2","confirm":true}""", add.body.readUtf8())
+
+            agent.server.enqueue(agent.json("""{"kind": "browser", "message": "Download it in your browser, then add the file."}"""))
+            val browser = c.readModLink("s", "https://example.com/x")
+            assertEquals("browser", browser.kind)
+            assertEquals("/api/servers/s/mods/link", agent.server.takeRequest().path)
+            assertTrue(browser.files.isEmpty())
+        }
+    }
+
+    @Test
     fun `a file picked on the phone is sent as an upload form`() = runBlocking {
         TestAgent().use { agent ->
             val c = client(agent)

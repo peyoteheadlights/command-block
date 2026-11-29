@@ -450,7 +450,7 @@ final class ContentPages {
             let done = try await client.installMod(serverId: id, slug: read.project.slug, versionId: version.versionId, withDependencies: withDependencies)
             let name = done.installed?.name ?? read.project.title
             let number = done.installed?.version ?? version.versionNumber ?? strings.t("value.unknown")
-            return Said(text: strings.t("mobile.content.installed", ["name": name, "version": number]), good: true)
+            return Said(text: ModChecks.installed(strings, strings.t("mobile.content.installed", ["name": name, "version": number]), done), good: true)
         }
     }
 
@@ -484,10 +484,12 @@ final class ContentPages {
 
     /// A picked file no site lists, waiting for "Add it anyway": the agent's warning and its SHA-512.
     struct Unknown {
-        let file: PickedFile
+        let name: String
         let warning: String
         let sha512: String?
+        var file: PickedFile? = nil
         var forPlayers = false
+        var linkFile: ModLinkFile? = nil
     }
 
     var unknown: Unknown? = nil
@@ -501,17 +503,71 @@ final class ContentPages {
                 done = try await client.uploadMod(serverId: id, file: file, confirm: confirm)
             } catch AgentError.failed(_, _, _, let problems) where problems["confirm"] != nil {
                 waiting = true
-                if let old = self?.unknown, old.file.url != file.url { self?.throwAway(old) }
-                self?.unknown = Unknown(file: file, warning: problems["confirm"] ?? "", sha512: problems["sha512"])
+                if let old = self?.unknown, old.file?.url != file.url { self?.throwAway(old) }
+                self?.unknown = Unknown(name: file.name, warning: problems["confirm"] ?? "", sha512: problems["sha512"], file: file)
                 return nil
             }
-            return Said(text: strings.t("mobile.content.added", ["name": done.installed?.name ?? file.name]), good: true)
+            return Said(text: ModChecks.added(strings, done.installed?.name ?? file.name, checkedBy: done.checkedBy), good: true)
         }
     }
 
     /// No after all: the picked copy on the phone is thrown away.
     func throwAway(_ ask: Unknown) {
-        try? FileManager.default.removeItem(at: ask.file.url)
+        if let file = ask.file { try? FileManager.default.removeItem(at: file.url) }
+    }
+
+    /// Yes to the unknown-file question: sent again with confirm.
+    func addUnknown(_ ask: Unknown, _ strings: Strings) async {
+        if let file = ask.linkFile {
+            await addLinkFile(file, strings, confirm: true)
+        } else if let file = ask.file {
+            if ask.forPlayers {
+                await uploadForPlayers(file, strings, confirm: true)
+            } else {
+                await uploadMod(file, strings, confirm: true)
+            }
+        }
+    }
+
+    // MARK: - A pasted link
+
+    /// A read GitHub release, waiting for a file to be picked.
+    var modLink: ModLink? = nil
+
+    /// Reads the link on the PC; a link that isn't a GitHub release says so in the agent's words.
+    func readLink(_ url: String, _ strings: Strings) async {
+        let url = url.trimmingCharacters(in: .whitespaces)
+        guard !url.isEmpty else { return }
+        await work("link", strings) { [weak self] client, id in
+            let read = try await client.readModLink(serverId: id, url: url)
+            if read.kind != "github" { return Said(text: read.message ?? "", good: false) }
+            if read.files.isEmpty { return Said(text: strings.t("desktop.mods.link_none"), good: false) }
+            self?.modLink = read
+            return nil
+        }
+    }
+
+    func addLinkFile(_ file: ModLinkFile, _ strings: Strings, confirm: Bool = false) async {
+        modLink = nil
+        await work("link", strings, reload: loadMods) { [weak self] client, id in
+            let done: ModUploaded
+            do {
+                done = try await client.addModLink(serverId: id, versionId: file.versionId, confirm: confirm)
+            } catch AgentError.failed(_, _, _, let problems) where problems["confirm"] != nil {
+                self?.unknown = Unknown(name: file.filename, warning: problems["confirm"] ?? "", sha512: problems["sha512"], linkFile: file)
+                return nil
+            }
+            return Said(text: ModChecks.added(strings, done.installed?.name ?? file.filename, checkedBy: done.checkedBy), good: true)
+        }
+    }
+
+    // MARK: - Needs you
+
+    func dismissNeedsYou(_ need: NeedsYou, _ strings: Strings) async {
+        await work("needs:" + need.project, strings, reload: loadMods) { client, id in
+            try await client.dismissNeedsYou(serverId: id, project: need.project)
+            return nil
+        }
     }
 
     /// Reads the modpack on the PC; nothing changes until Import.
@@ -582,8 +638,8 @@ final class ContentPages {
                 try await client.uploadForPlayers(serverId: id, file: file, confirm: confirm)
             } catch AgentError.failed(_, _, _, let problems) where problems["confirm"] != nil {
                 waiting = true
-                if let old = self?.unknown, old.file.url != file.url { self?.throwAway(old) }
-                self?.unknown = Unknown(file: file, warning: problems["confirm"] ?? "", sha512: problems["sha512"], forPlayers: true)
+                if let old = self?.unknown, old.file?.url != file.url { self?.throwAway(old) }
+                self?.unknown = Unknown(name: file.name, warning: problems["confirm"] ?? "", sha512: problems["sha512"], file: file, forPlayers: true)
                 return nil
             }
             return Said(text: strings.t("sides.players_added", ["name": file.name]), good: true)

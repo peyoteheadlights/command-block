@@ -106,6 +106,9 @@ GET /api/servers/{server_id}/mods/dependencies
 POST /api/servers/{server_id}/mods/dependencies/plan
 POST /api/servers/{server_id}/mods/dependencies/install
 POST /api/servers/{server_id}/mods/upload
+POST /api/servers/{server_id}/mods/link
+POST /api/servers/{server_id}/mods/link/add
+POST /api/servers/{server_id}/mods/needs-you/dismiss
 POST /api/modpacks/inspect
 GET /api/modpacks/search
 POST /api/modpacks/modrinth

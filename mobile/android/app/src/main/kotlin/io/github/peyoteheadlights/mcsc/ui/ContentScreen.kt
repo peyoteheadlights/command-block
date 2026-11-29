@@ -63,7 +63,9 @@ import io.github.peyoteheadlights.mcsc.core.IconCache
 import io.github.peyoteheadlights.mcsc.core.Install
 import io.github.peyoteheadlights.mcsc.core.Mod
 import io.github.peyoteheadlights.mcsc.core.ModFit
+import io.github.peyoteheadlights.mcsc.core.ModChecks
 import io.github.peyoteheadlights.mcsc.core.ModList
+import io.github.peyoteheadlights.mcsc.core.NeedsYou
 import io.github.peyoteheadlights.mcsc.core.ModSideRow
 import io.github.peyoteheadlights.mcsc.core.ModSides
 import io.github.peyoteheadlights.mcsc.core.ModVersion
@@ -239,6 +241,8 @@ private fun LazyListScope.modsList(vm: AppViewModel, serverId: String, content: 
             }
         }
     }
+
+    if (list.needsYou.isNotEmpty()) item { NeedsYouCard(vm, content, list.needsYou, idle) }
 
     item {
         SectionTitle(
@@ -609,6 +613,26 @@ private fun TaskNote(content: ContentPages, serverId: String) {
     )
 }
 
+/** CurseForge mods their authors keep from other apps: open the page, download, then add the file. */
+@Composable
+private fun NeedsYouCard(vm: AppViewModel, content: ContentPages, needs: List<NeedsYou>, idle: Boolean) {
+    val context = LocalContext.current
+    SectionTitle(t("desktop.mods.needs_you"))
+    Card {
+        Note(t("mobile.content.needs_you_intro"))
+        for (need in needs) {
+            Item(need.name ?: need.filename.orEmpty(), subtitle = need.filename?.let { t("desktop.mods.needs_you_file", "file" to it) })
+            Presses(
+                listOfNotNull(
+                    ModChecks.needsYouPage(need.page)?.let { page -> Press(t("desktop.mods.open_curseforge"), { openLink(context, page) }) },
+                    Press(t("desktop.mods.needs_you_remove"), { content.dismissNeedsYou(need, vm.strings) }, enabled = idle)
+                        .takeIf { vm.canDo(Permissions.MODS_MANAGE) },
+                ),
+            )
+        }
+    }
+}
+
 @Composable
 private fun ModCard(vm: AppViewModel, content: ContentPages, mod: Mod, changes: Changes, ask: (ContentAsk) -> Unit) {
     val colors = LocalColors.current
@@ -623,6 +647,7 @@ private fun ModCard(vm: AppViewModel, content: ContentPages, mod: Mod, changes: 
         )
         for (problem in Content.problems(mod)) Note(problem, color = if (mod.status == "error") colors.danger else colors.warning)
         Content.newer(strings, mod)?.let { Note(it, color = colors.accentInk) }
+        ModChecks.line(strings, mod)?.let { Note(it, color = colors.text3) }
         if (mod.addedByYou == true) Note(t("linked.added_by_you"), color = colors.text3)
         Sides.words(strings, mod)?.let { Note(it, color = colors.text3) }
         Content.held(strings, mod)?.let { Note(it, color = colors.text3) }
@@ -814,6 +839,16 @@ private fun AddFiles(vm: AppViewModel, content: ContentPages, kind: ContentKind)
                     Press(t("mobile.content.modpack_choose"), pickPack, enabled = busy == null),
                 ),
             )
+            var linkUrl by rememberSaveable { mutableStateOf("") }
+            OutlinedTextField(
+                value = linkUrl,
+                onValueChange = { linkUrl = it.take(500) },
+                label = { Text(t("desktop.mods.link_placeholder")) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            )
+            if (busy == "link") Note(t("mobile.content.working"))
+            Presses(listOf(Press(t("desktop.mods.link_read"), { content.readLink(linkUrl, strings) }, enabled = busy == null && linkUrl.isNotBlank())))
             Note(t("pack.into_intro"), color = LocalColors.current.text3)
             var packQuery by rememberSaveable { mutableStateOf("") }
             OutlinedTextField(
@@ -956,8 +991,14 @@ private fun ContentDialogs(vm: AppViewModel, content: ContentPages, onChangeType
     if (content.askingPackLink) PackLinkDialog(vm, content)
     content.askingModrinth?.let { ask -> ModrinthProjectDialog(vm, content, ask) }
     if (content.askingServerLink) ServerProjectDialog(vm, content)
+    content.modLink?.let { read ->
+        Question(strings.t("desktop.mods.link_pick", "name" to (read.name ?: read.repo.orEmpty())), confirm = null, onConfirm = {}, onDismiss = content::closeLink) {
+            Text(t("desktop.mods.link_pick_body"))
+            for (file in read.files) Item(ModChecks.linkFile(strings, file), onClick = { content.addLinkFile(file, strings) })
+        }
+    }
     content.unknown?.let { u ->
-        val body = listOfNotNull(u.file.name, u.warning, u.sha512?.let { strings.t("desktop.mods.unknown_hash", "hash" to it) }).joinToString("\n\n")
+        val body = listOfNotNull(u.name, u.warning, u.sha512?.let { strings.t("desktop.mods.unknown_hash", "hash" to it) }).joinToString("\n\n")
         Confirm(strings.t("desktop.mods.unknown_title"), body, strings.t("desktop.mods.unknown_add"), danger = true,
             onConfirm = { content.addUnknown(strings) }, onDismiss = content::cancelUnknown)
     }

@@ -234,6 +234,26 @@ extension AgentClient {
         try await upload(content(serverId) + "/mods/upload?confirm=\(confirm)", file, as: ModUploaded.self)
     }
 
+    /// What a pasted link offers: a GitHub release's files, or "download it in your browser".
+    /// Nothing is downloaded.
+    public func readModLink(serverId: String, url: String) async throws -> ModLink {
+        let body = try AgentClient.encode(["url": url])
+        return try await call("POST", content(serverId) + "/mods/link", body: body, slow: true, as: ModLink.self)
+    }
+
+    /// Adds the picked file of a read link; refused with a "confirm" problem like `uploadMod`.
+    public func addModLink(serverId: String, versionId: String, confirm: Bool = false) async throws -> ModUploaded {
+        let body = try AgentClient.encode(LinkAddBody(versionId: versionId, confirm: confirm))
+        return try await call("POST", content(serverId) + "/mods/link/add", body: body, slow: true, as: ModUploaded.self)
+    }
+
+    /// Takes a mod off Needs you without adding it.
+    @discardableResult
+    public func dismissNeedsYou(serverId: String, project: String) async throws -> Ok {
+        let body = try AgentClient.encode(["project": project])
+        return try await call("POST", content(serverId) + "/mods/needs-you/dismiss", body: body, as: Ok.self)
+    }
+
     /// Reads a modpack (.mrpack); with `serverId`, also what importing it there would do.
     public func inspectModpack(serverId: String?, file: PickedFile) async throws -> ModpackInspected {
         let path = serverId.map { "/api/modpacks/inspect?server_id=" + AgentClient.pathSegment($0) } ?? "/api/modpacks/inspect"
@@ -564,6 +584,15 @@ extension AgentClient {
             try c.encode(project, forKey: .project)
             try c.encode(versionId, forKey: .versionId)
             try c.encode(installDependencies, forKey: .installDependencies)
+        }
+    }
+
+    private struct LinkAddBody: Encodable {
+        let versionId: String
+        let confirm: Bool
+        enum CodingKeys: String, CodingKey {
+            case confirm
+            case versionId = "version_id"
         }
     }
 

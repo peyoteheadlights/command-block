@@ -2214,6 +2214,7 @@
 "mobile.content.add_pack": ["Add a pack", "Upload a pack"],
 "mobile.content.wrong_file": ["Choose a {kind} file.", "Expected {kind}."],
 "mobile.content.added": ["Added {name}.", "Installed {name}."],
+"mobile.content.needs_you_intro": ["Their authors don't let other apps download these. Open each on CurseForge, download it, then add the file with Add a file.", "Third-party downloads are off for these. Download each file and upload it with Upload a .jar; it's matched by its CurseForge fingerprint, not its name."],
 "mobile.content.reading": ["Reading the file…", "Uploading…"],
 "mobile.content.modpack_choose": ["Choose a modpack file", "Choose .mrpack"],
 "mobile.content.modpack_failed_note": ["If anything fails, the server is put back from its backup.", "On failure the pre-import backup is restored."],

@@ -214,6 +214,34 @@ object Install {
     fun allWorked(results: List<DependencyResult>): Boolean = results.all { it.result == "installed" || it.result == "skipped" }
 }
 
+/** How sure the app is that a mod file is the real one, as the desktop app says it. */
+object ModChecks {
+    private const val CURSEFORGE_PAGE = "https://www.curseforge.com/"
+
+    /** The row's line: a file or GitHub jar nobody checked, or CurseForge's weaker sha1. */
+    fun line(strings: Strings, mod: Mod): String? = when {
+        mod.source == "file" || mod.source == "github" -> strings.t("desktop.mods.not_checked")
+        mod.checkedWith == "sha1" -> strings.t("desktop.mods.checked_sha1")
+        else -> null
+    }
+
+    /** "Added X." and, when no site lists the file, "Not checked by Modrinth." */
+    fun added(strings: Strings, name: String, checkedBy: String?): String {
+        val words = strings.t("mobile.content.added", "name" to name)
+        return if (checkedBy == null) "$words ${strings.t("desktop.mods.not_checked")}." else words
+    }
+
+    /** After an install: "Some mods it needs wait under Needs you." when any do. */
+    fun installed(strings: Strings, words: String, done: ModInstalled): String =
+        if (done.needsYou.isEmpty()) words else "$words ${strings.t("desktop.mods.needs_you_added")}"
+
+    /** One file of a pasted GitHub release, as the pick list shows it. */
+    fun linkFile(strings: Strings, file: ModLinkFile): String = "${file.filename}  ·  ${Display.bytes(strings, file.size)}"
+
+    /** Only CurseForge's own pages open from Needs you. */
+    fun needsYouPage(url: String?): String? = url?.takeIf { it.startsWith(CURSEFORGE_PAGE) }
+}
+
 /** Update all's list and what is sent. */
 object UpdateAll {
     /** Offered when the last check found a newer version of any mod. */
