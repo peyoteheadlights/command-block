@@ -194,6 +194,9 @@ POST /api/invite/accept
 POST /api/account/password
 GET /api/sessions
 DELETE /api/sessions/{session_id}
+GET /api/pcs
+POST /api/pcs/joins/{join_id}/{answer}
+POST /api/pcs/resets/{pc}/confirm
 # PC settings: owner only.
 POST /api/security/revoke-sessions
 GET /api/settings

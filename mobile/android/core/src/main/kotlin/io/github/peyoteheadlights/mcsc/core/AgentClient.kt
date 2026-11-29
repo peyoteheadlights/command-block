@@ -524,6 +524,17 @@ class AgentClient(
     suspend fun signOutDevice(id: String): Ok =
         call(request("/api/sessions/${path(id)}").delete().build(), Ok.serializer())
 
+    // ------------------------------------------------------------ your PCs (owner only)
+    suspend fun yourPcs(): YourPcs = get("/api/pcs", YourPcs.serializer())
+
+    /** "Allow <PC> to join your account?" The PC refuses an allow from a sign-in newer than the ask. */
+    suspend fun answerJoin(id: String, allow: Boolean): JoinAnswer =
+        call(post("/api/pcs/joins/${path(id)}/${if (allow) "allow" else "refuse"}", JsonObject(emptyMap())), JoinAnswer.serializer())
+
+    /** A reset made on another PC becomes the owner password everywhere; owner sign-ins end. */
+    suspend fun confirmReset(pc: String): Ok =
+        call(post("/api/pcs/resets/${path(pc)}/confirm", JsonObject(emptyMap())), Ok.serializer())
+
     // ------------------------------------------------------------ PC settings (owner only)
     /** Signs every device out, this phone too. */
     suspend fun signEveryoneOut(): SessionsRevoked =

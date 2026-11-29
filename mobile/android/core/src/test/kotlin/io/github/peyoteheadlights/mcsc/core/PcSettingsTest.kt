@@ -248,6 +248,50 @@ class PcSettingsTest {
         }
     }
 
+    // ------------------------------------------------------------ your PCs
+    @Test
+    fun `a PC asking to join is allowed or refused only by the owner, in the PC's words`() = runBlocking {
+        val ask = PcJoinAsk("j1", "Gaming PC", createdAt = 1_700_000_000.0)
+        assertTrue(PcSettings.joinWords(strings, ask).contains(Display.clock(1_700_000_000.0)))
+        assertTrue(PcSettings.joinWords(strings, ask.copy(createdAt = null)).contains(strings.t("value.unknown")))
+        assertEquals("Gaming PC joined your account.", PcSettings.answered(strings, ask, true))
+        assertEquals("Gaming PC wasn't allowed.", PcSettings.answered(strings, ask, false))
+        TestAgent().use { agent ->
+            agent.server.enqueue(
+                agent.json(
+                    """{"this_pc": "a", "joined": true, "pcs": [],
+                        "joins": [{"id": "j1", "name": "Gaming PC", "address": "10.0.0.2", "created_at": 1700000000.0, "expires_at": 1700000600.0}],
+                        "resets": [{"pc": "b", "name": "Laptop", "record": "x"}], "joining": false}""",
+                ),
+            )
+            agent.server.enqueue(agent.json("""{"ok": true, "allowed": true}"""))
+            agent.server.enqueue(agent.json("""{"ok": true, "waiting": false, "allowed": false}"""))
+            agent.server.enqueue(agent.json("""{"detail": "Allow it from a device that was signed in before Gaming PC asked."}""", 403))
+            agent.server.enqueue(agent.json("""{"ok": true}"""))
+            // A helper's answer has no joins or resets at all.
+            agent.server.enqueue(agent.json("""{"this_pc": "a", "joined": true, "pcs": []}"""))
+            val c = client(agent)
+            val asks = c.yourPcs()
+            assertEquals(listOf("Gaming PC"), asks.joins.map { it.name })
+            assertEquals(listOf("b" to "Laptop"), asks.resets.map { it.pc to it.name })
+            assertEquals("/api/pcs", agent.server.takeRequest().path)
+            assertEquals(true, c.answerJoin("j1", allow = true).allowed)
+            assertEquals("/api/pcs/joins/j1/allow", agent.server.takeRequest().path)
+            c.answerJoin("j1", allow = false)
+            val refuse = agent.server.takeRequest()
+            assertEquals("POST", refuse.method)
+            assertEquals("/api/pcs/joins/j1/refuse", refuse.path)
+            val newer = runCatching { c.answerJoin("j1", allow = true) }.exceptionOrNull()
+            assertTrue(newer is AgentException.NotAllowed)
+            assertEquals("Allow it from a device that was signed in before Gaming PC asked.", (newer as AgentException.NotAllowed).reason)
+            agent.server.takeRequest()
+            c.confirmReset("b")
+            assertEquals("/api/pcs/resets/b/confirm", agent.server.takeRequest().path)
+            val helper = c.yourPcs()
+            assertTrue(helper.joins.isEmpty() && helper.resets.isEmpty())
+        }
+    }
+
     // ------------------------------------------------------------ the app update
     private val upToDate = UpdateStatus(current = "1.9.0", checkedAt = 1.0, canInstall = true)
     private val ready = upToDate.copy(available = true, latest = Release("1.10.0", notes = "- Faster\n\n* Moderators\n"))

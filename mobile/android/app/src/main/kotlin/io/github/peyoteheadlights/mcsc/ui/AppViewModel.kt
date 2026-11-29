@@ -419,9 +419,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun signOut() = leave(tellPc = true)
 
     /** Everyone was signed out from PC settings, this phone too: its sign-in is already gone on the PC. */
-    fun signedOutEverywhere() = leave(tellPc = false)
+    fun signedOutEverywhere(note: Message? = null) = leave(tellPc = false, note = note)
 
-    private fun leave(tellPc: Boolean) {
+    private fun leave(tellPc: Boolean, note: Message? = null) {
         val client = graph.client()
         viewModelScope.launch {
             var heard = true
@@ -439,7 +439,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             alerts = AlertState()
             forgetAccountPages()
             // The PC still has this phone signed in: say where to end it.
-            stage = Stage.SignIn(if (heard) null else Message("mobile.settings.sign_out_not_heard"))
+            stage = Stage.SignIn(if (heard) note else Message("mobile.settings.sign_out_not_heard"))
         }
     }
 
