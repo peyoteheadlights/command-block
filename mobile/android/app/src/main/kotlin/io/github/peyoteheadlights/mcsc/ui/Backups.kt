@@ -503,6 +503,7 @@ fun WorldRestoreScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit) {
     var asking by remember { mutableStateOf<WorldPoint?>(null) }
     var stopping by remember { mutableStateOf(false) }
     var pickingFolder by remember { mutableStateOf(false) }
+    var season by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val bedrock = vm.servers.list.firstOrNull { it.id == serverId }?.edition == "bedrock"
     val pickZip = rememberFilePicker { world.sendWorld(it, strings) }
@@ -543,6 +544,19 @@ fun WorldRestoreScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit) {
                         vm.act(serverId, "stop")
                     },
                     onDismiss = { stopping = false },
+                )
+            }
+            if (season) {
+                Confirm(
+                    title = t("season.confirm_title", "name" to (vm.servers.list.firstOrNull { it.id == serverId }?.name ?: serverId)),
+                    body = t("season.confirm_body"),
+                    confirm = t("season.button"),
+                    danger = true,
+                    onConfirm = {
+                        season = false
+                        world.newSeason(strings)
+                    },
+                    onDismiss = { season = false },
                 )
             }
             if (pickingFolder) {
@@ -604,6 +618,7 @@ fun WorldRestoreScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit) {
                 pickZip = pickZip,
                 pickFolder = { pickingFolder = true },
                 stop = { stopping = true },
+                newSeason = { season = true },
                 takeHome = {
                     world.takeHome(sharedFolder(context, "world"), strings) { shareFile(context, it, strings.t("mobile.download.share_title")) }
                 },

@@ -229,6 +229,29 @@ public struct WorldImported: Decodable, Equatable, Sendable {
     }
 }
 
+/// A new season started: the old world kept as a season backup, the next start makes a fresh one.
+public struct NewSeason: Decodable, Equatable, Sendable {
+    public var jobId: String?
+    /// nil: Minecraft picks one on the next start.
+    public var seed: String?
+    public var safetyBackup: SafetyBackup?
+    public var undo: Undo?
+
+    enum CodingKeys: String, CodingKey {
+        case seed, undo
+        case jobId = "job_id"
+        case safetyBackup = "safety_backup"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        jobId = c.maybe(.jobId)
+        seed = c.maybe(.seed)
+        safetyBackup = c.maybe(.safetyBackup)
+        undo = c.maybe(.undo)
+    }
+}
+
 /// The world zipped for single-player, downloaded with `token`.
 public struct WorldPacked: Decodable, Equatable, Sendable {
     public var token: String

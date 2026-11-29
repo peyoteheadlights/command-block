@@ -382,6 +382,20 @@ class WorldPages(
         }
     }
 
+    /** The New season card's seed (empty: random) and whether Discord is told. */
+    var seasonSeed by mutableStateOf("")
+    var seasonAnnounce by mutableStateOf(true)
+
+    /** Backs the whole server up as a season and clears the world; Undo brings it back. */
+    fun newSeason(strings: Strings) = work("season", strings, reload = {
+        loadTimeline()
+        if (backups.loaded) loadBackups()
+    }) {
+        it.newSeason(serverId, seasonSeed, seasonAnnounce)
+        seasonSeed = ""
+        Said(strings.t("season.done"), good = true)
+    }
+
     /** Packs the world as a zip, downloads it into [folder] (only the newest
      * is kept there) and hands it to [share] for the phone's share menu. */
     fun takeHome(folder: File, strings: Strings, share: (File) -> Unit) {

@@ -113,6 +113,12 @@ extension AgentClient {
         return try await call("POST", world(serverId) + "/world/import", body: body, slow: true, as: WorldImported.self)
     }
 
+    /// Stops the server, backs it all up as a season and clears the world; an empty `seed` is a random one.
+    public func newSeason(serverId: String, seed: String, announce: Bool) async throws -> NewSeason {
+        let body = try AgentClient.encode(NewSeasonBody(seed: seed.trimmingCharacters(in: .whitespacesAndNewlines), announce: announce, confirm: true))
+        return try await call("POST", world(serverId) + "/world/new-season", body: body, slow: true, as: NewSeason.self)
+    }
+
     public func forgetWorld(serverId: String, token: String) async throws {
         _ = try await call("DELETE", world(serverId) + "/world/import/" + AgentClient.pathSegment(token), as: Ok.self)
     }
@@ -212,6 +218,12 @@ extension AgentClient {
 
     private func world(_ id: String) -> String {
         "/api/servers/" + AgentClient.pathSegment(id)
+    }
+
+    private struct NewSeasonBody: Encodable {
+        let seed: String
+        let announce: Bool
+        let confirm: Bool
     }
 
     private struct WorldImportBody: Encodable {

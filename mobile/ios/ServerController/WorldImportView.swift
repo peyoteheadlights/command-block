@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 /// "Bring a world in" (a zip from the phone, a folder on the PC or one of
-/// single-player's saves) and "Take the world home" (world.js). Each card
+/// single-player's saves), "New season" and "Take the world home" (world.js). Each card
 /// shows only to someone allowed to use it (mirrors WorldImportCards.kt).
 struct WorldImportCards: View {
     let world: WorldPages
@@ -13,6 +13,7 @@ struct WorldImportCards: View {
     let pickZip: () -> Void
     let pickFolder: () -> Void
     let stop: () -> Void
+    let newSeason: () -> Void
     let now: Double
 
     @Environment(AppModel.self) private var model
@@ -56,6 +57,21 @@ struct WorldImportCards: View {
                         ], palette: palette)
                     }
                 }
+            }
+        }
+        if WorldImport.canImport(model.me) {
+            @Bindable var world = world
+            SectionTitle(text: model.t("season.title"), palette: palette)
+            CardBox(palette: palette) {
+                Text(model.t("season.lead"))
+                    .foregroundStyle(palette.textPrimary)
+                TextField(model.t("season.seed_hint"), text: Binding(get: { world.seasonSeed }, set: { world.seasonSeed = String($0.prefix(32)) }))
+                    .accessibilityLabel(model.t("season.seed"))
+                    .textFieldStyle(.roundedBorder)
+                Toggle(model.t("season.announce"), isOn: $world.seasonAnnounce)
+                Presses(presses: [
+                    Press(title: model.t(world.busy == "season" ? "season.starting" : "season.button"), danger: true, enabled: world.busy == nil, run: newSeason),
+                ], palette: palette)
             }
         }
         if WorldImport.canDownload(model.me) {

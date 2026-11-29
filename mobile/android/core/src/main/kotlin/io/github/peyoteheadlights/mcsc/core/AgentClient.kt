@@ -741,6 +741,16 @@ class AgentClient(
         return call(post("${server(serverId)}/world/import", body), WorldImported.serializer(), slow = true)
     }
 
+    /** Stops the server, backs it all up as a season and clears the world; an empty [seed] is a random one. */
+    suspend fun newSeason(serverId: String, seed: String, announce: Boolean): NewSeason {
+        val body = buildJsonObject {
+            put("seed", seed.trim())
+            put("announce", announce)
+            put("confirm", true)
+        }
+        return call(post("${server(serverId)}/world/new-season", body), NewSeason.serializer(), slow = true)
+    }
+
     suspend fun forgetWorld(serverId: String, token: String): Ok =
         call(request("${server(serverId)}/world/import/${path(token)}").delete().build(), Ok.serializer())
 

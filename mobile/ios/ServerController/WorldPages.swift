@@ -428,6 +428,24 @@ final class WorldPages {
         }
     }
 
+    /// The New season card's seed (empty: random) and whether Discord is told.
+    var seasonSeed = ""
+    var seasonAnnounce = true
+
+    /// Backs the whole server up as a season and clears the world; Undo brings it back.
+    func newSeason(_ strings: Strings) async {
+        let seed = seasonSeed
+        let announce = seasonAnnounce
+        await work("season", strings, reload: { [weak self] in
+            await self?.loadTimeline()
+            if self?.backups.value != nil { await self?.loadBackups() }
+        }) { client, id in
+            _ = try await client.newSeason(serverId: id, seed: seed, announce: announce)
+            seasonSeed = ""
+            return Said(text: strings.t("season.done"), good: true)
+        }
+    }
+
     /// Packs the world as a zip, downloads it into the app's temporary
     /// folder and hands it to the share menu (`sharing`); it never stays here.
     func takeHome(_ strings: Strings) async {
