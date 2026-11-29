@@ -30,6 +30,13 @@ class ServerListingTest {
     }
 
     @Test
+    fun `simple mode hides test servers, technical mode shows them`() {
+        val rows = listOf(row("a"), ServerRow(id = "t", name = "T", test = true))
+        assertEquals(listOf("a"), ServerListing.grouped(rows, "", technical = false).single().second.map { it.id })
+        assertEquals(listOf("a", "t"), ServerListing.grouped(rows, "", technical = true).single().second.map { it.id })
+    }
+
+    @Test
     fun `moving is one place among the shown servers`() {
         val order = listOf("a", "hidden", "b", "c")
         assertEquals(listOf("b", "a", "hidden", "c"), ServerListing.moved(order, listOf("a", "b", "c"), "b", up = true))
@@ -76,6 +83,31 @@ class ServerListingTest {
             agent.server.enqueue(agent.json("""{"name": "2026-11-19-1.log.gz", "lines": ["Done"], "cut": false}"""))
             assertEquals(listOf("Done"), c.logFile("a", "2026-11-19-1.log.gz").lines)
             assertEquals("/api/servers/a/logs/files/2026-11-19-1.log.gz", agent.server.takeRequest().path)
+        }
+    }
+
+    @Test
+    fun `command buttons edit as one name and command per line`() {
+        val buttons = ServerListing.buttonsFrom("Day: time set day\r\n\n  No colon  \n${"x".repeat(30)}: say hi")
+        assertEquals(listOf("Day", "No colon", "x".repeat(24)), buttons.map { it.name })
+        assertEquals(listOf("time set day", "", "say hi"), buttons.map { it.command })
+        assertEquals("Day: time set day", ServerListing.buttonsText(buttons.take(1)))
+    }
+
+    @Test
+    fun `command buttons load and save through the agent`() = runBlocking {
+        TestAgent().use { agent ->
+            val c = client(agent)
+            agent.server.enqueue(agent.json("""{"buttons": [{"name": "Day", "command": "time set day", "danger_reason": null}], "max": 12}"""))
+            val loaded = c.commandButtons("a")
+            assertEquals(listOf("Day"), loaded.buttons.map { it.name })
+            assertEquals("/api/servers/a/command-buttons", agent.server.takeRequest().path)
+
+            agent.server.enqueue(agent.json("""{"buttons": [], "max": 12}"""))
+            c.saveCommandButtons("a", loaded.buttons)
+            val save = agent.server.takeRequest()
+            assertEquals("PUT /api/servers/a/command-buttons", "${save.method} ${save.path}")
+            assertEquals("""{"buttons":[{"name":"Day","command":"time set day"}]}""", save.body.readUtf8())
         }
     }
 }

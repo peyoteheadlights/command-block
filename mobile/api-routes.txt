@@ -259,6 +259,8 @@ PUT /api/servers/{server_id}/group
 GET /api/servers/{server_id}/gamerules
 PUT /api/servers/{server_id}/gamerules
 GET /api/servers/{server_id}/console/commands
+GET /api/servers/{server_id}/command-buttons
+PUT /api/servers/{server_id}/command-buttons
 GET /api/servers/{server_id}/logs/files
 GET /api/servers/{server_id}/logs/files/{name}
 GET /api/servers/{server_id}/performance/csv

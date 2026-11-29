@@ -8,6 +8,7 @@ import io.github.peyoteheadlights.mcsc.core.AgentException
 import io.github.peyoteheadlights.mcsc.core.ChatBuffer
 import io.github.peyoteheadlights.mcsc.core.ChatMessage
 import io.github.peyoteheadlights.mcsc.core.Checklist
+import io.github.peyoteheadlights.mcsc.core.CommandButton
 import io.github.peyoteheadlights.mcsc.core.CommandStep
 import io.github.peyoteheadlights.mcsc.core.ConsoleBuffer
 import io.github.peyoteheadlights.mcsc.core.ConsoleCommands
@@ -25,6 +26,7 @@ import io.github.peyoteheadlights.mcsc.core.PlayersPage
 import io.github.peyoteheadlights.mcsc.core.PickedFile
 import io.github.peyoteheadlights.mcsc.core.Recommendations
 import io.github.peyoteheadlights.mcsc.core.ServerFiles
+import io.github.peyoteheadlights.mcsc.core.ServerListing
 import io.github.peyoteheadlights.mcsc.core.StoreView
 import io.github.peyoteheadlights.mcsc.core.Strings
 import io.github.peyoteheadlights.mcsc.core.WhitelistHelp
@@ -90,6 +92,44 @@ class ServerPages(
             // Nothing to complete is fine: the box works the same without.
             commands = try { c.consoleCommands(serverId).commands.map { it.name } } catch (e: AgentException) { emptyList() }
         }
+    }
+
+    /** The owner's named command buttons above the box; null until they loaded,
+     * so the editor never starts from an empty list by mistake. */
+    var buttons: List<CommandButton>? by mutableStateOf(null)
+        private set
+    var buttonsProblem: Message? by mutableStateOf(null)
+        private set
+    var savingButtons: Boolean by mutableStateOf(false)
+        private set
+
+    fun loadButtons() {
+        val c = client() ?: return
+        scope.launch {
+            // No buttons shown is fine: typing works the same without.
+            buttons = try { c.commandButtons(serverId).buttons } catch (e: AgentException) { null }
+        }
+    }
+
+    /** Saves the edit box; [saved] runs once the agent took every line. */
+    fun saveButtons(text: String, saved: () -> Unit) {
+        val c = client() ?: return
+        if (savingButtons) return
+        buttonsProblem = null
+        savingButtons = true
+        scope.launch {
+            try {
+                buttons = c.saveCommandButtons(serverId, ServerListing.buttonsFrom(text)).buttons
+                saved()
+            } catch (e: AgentException) {
+                buttonsProblem = Message.of(e)
+            }
+            savingButtons = false
+        }
+    }
+
+    fun forgetButtonsProblem() {
+        buttonsProblem = null
     }
 
     // ------------------------------------------------------------ older logs

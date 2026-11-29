@@ -142,6 +142,18 @@ data class CommandUsage(val name: String, val usage: String)
 @Serializable
 data class CommandList(val commands: List<CommandUsage> = emptyList())
 
+/** A named button on the Console page; a press sends [command] like a typed one. */
+@Serializable
+data class CommandButton(
+    val name: String,
+    val command: String,
+    /** Set: ask before sending it. */
+    @SerialName("danger_reason") val dangerReason: String? = null,
+)
+
+@Serializable
+data class CommandButtons(val buttons: List<CommandButton> = emptyList(), val max: Int = 12)
+
 /** One of Minecraft's own log files in the server's logs folder. */
 @Serializable
 data class LogFile(val name: String, val size: Long = 0, val changed: Double = 0.0)

@@ -15,6 +15,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -62,13 +64,19 @@ fun ConsoleScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onOlde
     // The typed command and the Up history stay in memory only.
     var command by remember { mutableStateOf("") }
     var back by remember { mutableIntStateOf(0) }
+    var editing by remember { mutableStateOf(false) }
+    var buttonsSaved by remember { mutableStateOf(false) }
     val sent: () -> Unit = {
         command = ""
         back = 0
+        buttonsSaved = false
     }
     LaunchedEffect(serverId) {
         pages.loadConsole()
-        if (canSend) pages.loadCommands()
+        if (canSend) {
+            pages.loadCommands()
+            pages.loadButtons()
+        }
     }
 
     val all = pages.console.value
@@ -104,6 +112,13 @@ fun ConsoleScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onOlde
         listState = list,
         actions = {
             TextButton(onClick = onOlderLogs) { Text(t("console.older_logs")) }
+            if (canSend && pages.buttons != null) {
+                TextButton(onClick = {
+                    pages.forgetButtonsProblem()
+                    buttonsSaved = false
+                    editing = true
+                }) { Text(t("buttons.edit")) }
+            }
             if (canSend) TextButton(onClick = pages::clearConsole) { Text(t("console.clear")) }
         },
         bottomBar = {
@@ -115,6 +130,9 @@ fun ConsoleScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onOlde
                     problem = pages.commandProblem,
                     hasHistory = pages.history.isNotEmpty(),
                     completions = ServerListing.completions(pages.commands, command),
+                    buttons = pages.buttons.orEmpty().map { it.name to it.command },
+                    saved = buttonsSaved,
+                    onButton = { pages.submitCommand(it) { buttonsSaved = false } },
                     onPrevious = {
                         val history = pages.history
                         if (history.isNotEmpty()) {
@@ -138,6 +156,20 @@ fun ConsoleScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onOlde
                     containerColor = LocalColors.current.float,
                     contentColor = LocalColors.current.accentInk,
                 ) { Text(t("mobile.console.jump"), modifier = Modifier.padding(horizontal = 14.dp)) }
+            }
+            if (editing) {
+                ButtonsEditor(
+                    start = ServerListing.buttonsText(pages.buttons.orEmpty()),
+                    problem = pages.buttonsProblem,
+                    saving = pages.savingButtons,
+                    onSave = { text ->
+                        pages.saveButtons(text) {
+                            editing = false
+                            buttonsSaved = true
+                        }
+                    },
+                    onDismiss = { editing = false },
+                )
             }
             pages.asking?.let { step ->
                 Confirm(
@@ -205,6 +237,9 @@ private fun CommandBox(
     problem: Message?,
     hasHistory: Boolean,
     completions: List<String>,
+    buttons: List<Pair<String, String>>,
+    saved: Boolean,
+    onButton: (String) -> Unit,
     onPrevious: () -> Unit,
     onSend: () -> Unit,
 ) {
@@ -212,6 +247,18 @@ private fun CommandBox(
     Surface(color = colors.surface) {
         Column(Modifier.navigationBarsPadding().imePadding().padding(vertical = 6.dp)) {
             problem?.let { Note(it.text(), color = colors.danger) }
+            if (saved) Note(t("buttons.saved"))
+            if (buttons.isNotEmpty()) {
+                // The owner's own buttons: a tap sends the command, risky ones ask first.
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    for ((name, line) in buttons) {
+                        AssistChip(onClick = { onButton(line) }, enabled = !busy, label = { Text(name) })
+                    }
+                }
+            }
             if (completions.isNotEmpty()) {
                 // The server's own command names: a tap finishes the first word.
                 Row(
@@ -252,6 +299,36 @@ private fun CommandBox(
             Note(t("console.hint"), color = colors.text3)
         }
     }
+}
+
+/** The buttons as text, one "Name: command" a line; the agent checks each command on Save. */
+@Composable
+private fun ButtonsEditor(start: String, problem: Message?, saving: Boolean, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    val colors = LocalColors.current
+    var text by remember { mutableStateOf(start) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(t("buttons.edit")) },
+        text = {
+            Column {
+                Text(t("buttons.edit_hint"))
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+                    minLines = 4,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                )
+                problem?.let { Note(it.text(), color = colors.danger) }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(text) }, enabled = !saving) { Text(t("buttons.save")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(t("mobile.common.cancel")) } },
+        containerColor = colors.float,
+        titleContentColor = colors.text,
+        textContentColor = colors.text2,
+    )
 }
 
 /**
