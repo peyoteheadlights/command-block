@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 from agent import colors
 
 from . import icons
+from .frame import ROOM
 from .parts import animated, glide
 
 ROUND = 10  # the tabs' top corners, and the open tab's feet
@@ -173,7 +174,33 @@ class BinderTabs(QTabBar):
             if index != open_:
                 self.paint_tab(painter, index, False)
         if open_ >= 0:
+            if getattr(self.window(), "see_through", False):
+                self.paint_shadow(painter, open_)
             self.paint_tab(painter, open_, True)
+
+    def tab_box(self, index: int, open_: bool) -> QRectF:
+        """Where a tab is drawn: its bottom is the bar's, where the band starts."""
+        rect = self.tabRect(index)
+        tall = max(self.heights()[open_], self.heights()[0] + round(self.rise.get(index, 0.0)))
+        left = rect.left() + (self.LEAD if index == 0 else 0)
+        right, bottom = rect.right() + 1 - self.GAP, float(self.height())
+        return QRectF(left, bottom - tall, right - left, tall)
+
+    def paint_shadow(self, painter: QPainter, index: int) -> None:
+        """The band's shadow (see ``Desk``) carried up around the open tab,
+        so the tab and the band read as one shape. Each ring stops where
+        the band's ring of the same size starts, so no spot gets darker twice."""
+        box = self.tab_box(index, True)
+        room = ROOM.bottom()
+        painter.setPen(Qt.PenStyle.NoPen)
+        for step in range(room):
+            grow = room - step
+            painter.setBrush(QColor(0, 0, 0, 2 + step // 2))
+            painter.setClipRect(QRectF(0, 0, self.width(), box.bottom() - grow / 2))
+            painter.drawRoundedRect(
+                box.adjusted(-grow, -grow / 2, grow, ROUND), ROUND + grow, ROUND + grow
+            )
+        painter.setClipping(False)
 
     def look_of_tab(self, index: int) -> dict[str, str]:
         # All servers and "+" stay neutral, whichever server is open.
@@ -192,11 +219,9 @@ class BinderTabs(QTabBar):
         look = self.look_of_tab(index)
         fill = self.fill_of(index, self.look["band"] if open_ else "")
         ink = self.look["band-text"] if open_ else look["tab-text"]
-        rect = self.tabRect(index)
-        tall = max(self.heights()[open_], self.heights()[0] + round(self.rise.get(index, 0.0)))
-        left = rect.left() + (self.LEAD if index == 0 else 0)
-        right, bottom = rect.right() + 1 - self.GAP, float(self.height())
-        top = bottom - tall
+        box = self.tab_box(index, open_)
+        left, top, right, bottom = box.left(), box.top(), box.right(), box.bottom()
+        tall = box.height()
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(fill)
         # Round at the top only: the rest of the rounding is below the bar.
@@ -309,6 +334,7 @@ class _Tabs(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.color = ""
+        self.edge = ""  # the paper's edge line, carried around the marker
         self.open: QAbstractButton | None = None
         self.sliding: float | None = None
 
@@ -322,6 +348,12 @@ class _Tabs(QWidget):
         # Round on the left only: the right side runs into the paper.
         painter.setClipRect(marker)
         painter.drawRoundedRect(marker.adjusted(0, 0, 9, 0), 9, 9)
+        if self.edge:
+            # The line stops at the paper's own edge line, so the two join.
+            painter.setClipRect(marker.adjusted(0, 0, -0.5, 0))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(QColor(self.edge), EDGE))
+            painter.drawRoundedRect(marker.adjusted(EDGE / 2, EDGE / 2, 9, -EDGE / 2), 9, 9)
 
 
 class PageList(QScrollArea):
@@ -392,6 +424,7 @@ class PageList(QScrollArea):
         if not look:
             return
         self.tabs.color = look["paper"]
+        self.tabs.edge = look["border-strong"]
         for button, name in self.icons.items():
             button.setIcon(icons.icon(name, look["band-text"], on=look["accent-ring"]))
         self.tabs.update()
