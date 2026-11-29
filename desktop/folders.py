@@ -3,8 +3,8 @@
 On the server's PC itself this is Windows' own folder box. From another PC
 that box would show the wrong PC's folders, so a small window looks through
 the agent's folders instead (GET /api/folders, owner only, agent/filebrowse.py),
-like the phone apps do: the drives and shortcuts first, then click into
-folders and press "Use this folder". Technical mode can type a path, which
+like the phone apps do: the drives and shortcuts first, then double-click
+into folders and press "Use this folder". Technical mode can type a path, which
 the agent checks the same way. The feature that gets the folder still checks
 it again when it is saved.
 """
@@ -15,19 +15,19 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 from urllib.parse import quote
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
-    QFrame,
     QHBoxLayout,
     QLineEdit,
-    QScrollArea,
+    QListWidget,
+    QListWidgetItem,
     QVBoxLayout,
-    QWidget,
 )
 
 from .agent import AgentError
-from .ui import label, push, refill
+from .ui import label, push
 from .words import mode, text
 
 if TYPE_CHECKING:
@@ -68,17 +68,25 @@ class FolderDialog(QDialog):
         column = QVBoxLayout(self)
         self.problem = label(kind="problem")
         self.problem.hide()
-        self.where = label(text("mobile.common.loading"))
         column.addWidget(self.problem)
-        column.addWidget(self.where)
-        rows = QWidget()
-        self.rows = QVBoxLayout(rows)
-        self.rows.setContentsMargins(0, 0, 0, 0)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setWidget(rows)
-        column.addWidget(scroll, 1)
+        top = QHBoxLayout()
+        self.up = push(text("folders.up"), "plain")
+        self.up.setEnabled(False)
+        self.up.clicked.connect(lambda: self.open_folder(self.parent_folder()))
+        self.where = label(text("mobile.common.loading"), "address")
+        top.addWidget(self.up)
+        top.addWidget(self.where, 1)
+        column.addLayout(top)
+        # Like the Files card: double-click (or Enter) opens a folder.
+        self.listed = QListWidget()
+        self.listed.setAccessibleName(title)
+        self.listed.itemActivated.connect(
+            lambda item: self.open_folder(item.data(Qt.ItemDataRole.UserRole))
+        )
+        self.listed.itemSelectionChanged.connect(self.show_use)
+        column.addWidget(self.listed, 1)
+        self.said = label(kind="sub")
+        column.addWidget(self.said)
         self.typed = QLineEdit()
         self.typed.setMaxLength(400)
         self.typed.setPlaceholderText(text("mobile.folders.type_path"))
@@ -124,7 +132,7 @@ class FolderDialog(QDialog):
             if first and path:
                 self.open_folder(None)
             elif self.listing is not None:
-                self.use.setEnabled(self.listing.get("path") is not None)
+                self.show_use()
 
         self.window_.run(lambda: self.window_.agent.call("GET", asked), done, failed)
 
@@ -134,36 +142,49 @@ class FolderDialog(QDialog):
             self.problem.hide()
         top = listing.get("path") is None
         self.where.setText(listing.get("path") or text("folders.this_pc"))
-        rows = []
-        if not top:
-            # From a drive's root, up goes back to the drives.
-            rows.append(self.row(text("folders.up"), listing.get("parent")))
+        # From a drive's root, up goes back to the drives.
+        self.up.setEnabled(not top)
+        self.listed.clear()
         if top:
             for drive in listing.get("drives") or []:
-                rows.append(self.row(text("folders.drive", name=drive["name"]), drive["path"]))
+                self.row(text("folders.drive", name=drive["name"]), drive["path"])
             for shortcut in listing.get("shortcuts") or []:
-                rows.append(self.row(text(f"folders.{shortcut['key']}"), shortcut["path"]))
+                self.row(text(f"folders.{shortcut['key']}"), shortcut["path"])
         else:
             for folder in listing.get("folders") or []:
                 name = folder["name"]
                 if folder.get("world"):
                     name += f"  ·  {text('folders.world')}"
-                rows.append(self.row(name, folder["path"]))
+                self.row(name, folder["path"])
+        notes = []
         if not top and not listing.get("folders"):
-            rows.append(label(text("folders.empty"), "sub"))
+            notes.append(text("folders.empty"))
         if listing.get("truncated"):
-            rows.append(label(text("folders.truncated"), "sub"))
-        refill(self.rows, rows)
-        self.rows.addStretch()
-        self.use.setEnabled(not top)
+            notes.append(text("folders.truncated"))
+        self.said.setText("\n".join(notes))
+        self.said.setVisible(bool(notes))
+        self.show_use()
 
-    def row(self, words: str, path: str | None) -> QWidget:
-        button = push(words, "plain")
-        button.clicked.connect(lambda: self.open_folder(path))
-        return button
+    def parent_folder(self) -> str | None:
+        return self.listing.get("parent") if self.listing else None
+
+    def row(self, words: str, path: str) -> None:
+        item = QListWidgetItem(words)
+        item.setData(Qt.ItemDataRole.UserRole, path)
+        self.listed.addItem(item)
+
+    def chosen(self) -> str | None:
+        """The folder picked in the list, else the folder being shown."""
+        picked = self.listed.selectedItems()
+        if picked:
+            return picked[0].data(Qt.ItemDataRole.UserRole)
+        return (self.listing or {}).get("path")
+
+    def show_use(self) -> None:
+        self.use.setEnabled(self.chosen() is not None)
 
     def choose(self) -> None:
-        path = (self.listing or {}).get("path")
+        path = self.chosen()
         if path:
             self.accept()
             self.picked(path)

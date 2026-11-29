@@ -47,6 +47,21 @@ def buttons(dialog):
     return dialog.findChildren(QtWidgets.QPushButton)
 
 
+def open_row(qapp, dialog, words: str) -> None:
+    """Double-clicks a drive or folder in the list, as a person would."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    def item():
+        found = dialog.listed.findItems(words, Qt.MatchFlag.MatchExactly)
+        return found[0] if found and dialog.listed.isVisibleTo(dialog) else None
+
+    wait_for(qapp, lambda: item() is not None)
+    spot = dialog.listed.visualItemRect(item()).center()
+    QTest.mouseClick(dialog.listed.viewport(), Qt.MouseButton.LeftButton, pos=spot)
+    QTest.mouseDClick(dialog.listed.viewport(), Qt.MouseButton.LeftButton, pos=spot)
+
+
 def walk_to(qapp, dialog, path: Path) -> None:
     """Clicks from the drives down to ``path``, one folder at a time."""
     from desktop.words import text
@@ -55,11 +70,11 @@ def walk_to(qapp, dialog, path: Path) -> None:
         dialog.open_folder(None)
         wait_for(qapp, lambda: dialog.listing.get("path") is None)
     name = next(d["name"] for d in dialog.listing["drives"] if d["path"] == path.anchor)
-    click(qapp, dialog, text("folders.drive", name=name))
+    open_row(qapp, dialog, text("folders.drive", name=name))
     here = Path(path.anchor)
     wait_for(qapp, lambda: listing_shows(dialog, here))
     for part in path.parts[1:]:
-        click(qapp, dialog, part)
+        open_row(qapp, dialog, part)
         here = here / part
         wait_for(qapp, lambda h=here: listing_shows(dialog, h))
 
@@ -186,3 +201,23 @@ def test_a_late_answer_never_replaces_the_folder_clicked_after_it(
     answers[2](newer)  # the folder clicked last answers first
     answers[1]({"path": str(tmp_path), "parent": None, "folders": []})
     assert dialog.listing == newer
+
+
+def test_a_folder_picked_in_the_list_is_used_without_opening_it(qapp, agent_http, tmp_path):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    from desktop.folders import FolderDialog
+
+    drive = tmp_path / "Drive"
+    (drive / "USB").mkdir(parents=True)
+    window = another_pc(qapp, agent_http)
+    picked: list[str] = []
+    dialog = FolderDialog(window, "Pick", str(drive), picked.append)
+    dialog.show()
+    wait_for(qapp, lambda: listing_shows(dialog, drive) and dialog.listed.count() == 1)
+    row = dialog.listed.item(0)
+    spot = dialog.listed.visualItemRect(row).center()
+    QTest.mouseClick(dialog.listed.viewport(), Qt.MouseButton.LeftButton, pos=spot)
+    button(dialog, "Use this folder").click()
+    assert picked == [str(drive / "USB")]
