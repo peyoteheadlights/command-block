@@ -140,6 +140,9 @@ def pairing_code(config) -> dict[str, Any]:
     address_url = f"https://{address}:{port}/"
     params: dict[str, Any] = {"pair": 1, "fp": fp, "api": API_VERSION}
     params.update((k, v) for k, v in (("id", pc_id), ("ca", ca), ("home", home)) if v)
+    if pc_id and ca and config.network.meeting_point.strip():
+        # Where an app finds this PC from anywhere; it needs the id and the CA to check it.
+        params["mp"] = config.network.meeting_point.strip()
     url = address_url + "?" + urlencode(params)
     base.update(ok=True, url=url, address_url=address_url, qr=qr_rows(url))
     return base

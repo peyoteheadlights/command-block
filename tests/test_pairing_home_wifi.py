@@ -78,6 +78,17 @@ def test_the_link_keeps_pair_1_and_adds_the_pc_id_ca_and_home_address(https, mon
     assert "MCSC_RELAY_SECRET" not in code["url"]
 
 
+def test_the_link_names_the_meeting_point_only_when_it_is_set(https, monkeypatch):
+    monkeypatch.setattr(type(https), "tls_hostname", property(lambda self: "pc.example.com"))
+    monkeypatch.setenv("MCSC_RELAY_PC_ID", PC_ID)
+    monkeypatch.setenv("MCSC_RELAY_SECRET", "s" * 43)
+    assert "mp" not in _params(pairing.pairing_code(https))
+    https.set("network.meeting_point", "https://meet.example.workers.dev")
+    assert _params(pairing.pairing_code(https))["mp"] == "https://meet.example.workers.dev"
+    monkeypatch.delenv("MCSC_RELAY_PC_ID")
+    assert "mp" not in _params(pairing.pairing_code(https)), "no use without the PC's id"
+
+
 def test_no_pc_id_in_the_link_until_the_pc_has_one(https, monkeypatch):
     monkeypatch.delenv("MCSC_RELAY_PC_ID", raising=False)
     code = pairing.pairing_code(https)

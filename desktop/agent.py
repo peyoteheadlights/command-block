@@ -3,14 +3,23 @@
 On a real PC the connection is pinned to the agent's certificate: the app
 checks the certificate's SHA-256 against the pairing link's fingerprint
 before it sends anything, then trusts that one certificate and nothing else.
+A newer pairing link pins the PC's own CA instead (its ``ca``), so a renewed
+certificate still connects.
+
+With a newer link the app also tries more than one way to the PC, in this
+order: the home Wi-Fi address (``home``), the link's address, then the
+meeting point (``mp``, agent/meetingclient.py).
 """
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import os
+import re
 import ssl
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +43,12 @@ CHUNK = 1024 * 1024
 # sooner, so a call never goes out on one the agent is closing right then
 # (that fails as "Can't reach the agent").
 KEEP_ALIVE = httpx.Limits(keepalive_expiry=2)
+HOME_SECONDS = 1.5  # the home Wi-Fi answers fast or the PC isn't on it
+HOME_NETWORKS = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")  # home Wi-Fi addresses
+WRONG_CERTIFICATE = (
+    "This PC's certificate isn't the one in the pairing link, so Command Block "
+    "won't connect. Get a new pairing link from the PC."
+)
 
 
 class AgentError(Exception):
@@ -64,17 +79,48 @@ def local_pairing() -> dict[str, Any] | None:
         return None
 
 
-def pinned_context(host: str, port: int, fingerprint: str) -> ssl.SSLContext:
-    """A TLS context that trusts only the certificate with this fingerprint."""
+def link_extras(query: dict[str, list[str]]) -> dict[str, str]:
+    """The pairing link's optional parts (a parsed query string): ``id``
+    (the PC at the meeting point), ``ca`` (the SHA-256 of the PC's own CA),
+    ``home`` (its home Wi-Fi address) and ``mp`` (the meeting point).
+    ValueError when one is there but isn't right."""
+    from agent.config import ConfigError, meeting_point_url
+    from agent.meetingpoint import PC_ID
+
+    extras = {k: (query.get(k) or [""])[0] for k in ("id", "ca", "home", "mp")}
+    extras["ca"] = extras["ca"].lower()
+    extras = {k: v for k, v in extras.items() if v}
+    if "id" in extras and not PC_ID.fullmatch(extras["id"]):
+        raise ValueError("id")
+    if "ca" in extras and not re.fullmatch(r"[0-9a-f]{64}", extras["ca"]):
+        raise ValueError("ca")
+    if "home" in extras:
+        home = ipaddress.IPv4Address(extras["home"])  # ValueError when it isn't one
+        if not any(home in ipaddress.IPv4Network(net) for net in HOME_NETWORKS):
+            raise ValueError("home")
+    if "mp" in extras:
+        try:
+            meeting_point_url(extras["mp"])
+        except ConfigError as exc:
+            raise ValueError("mp") from exc
+    return extras
+
+
+def pinned_context(
+    host: str, port: int, fingerprint: str, ca: str = "", pc_id: str = "", timeout: float = 5
+) -> ssl.SSLContext:
+    """A TLS context that trusts only the certificate with this fingerprint,
+    or with ``ca`` and ``pc_id``, only certificates from the PC's own CA."""
     from agent.security import tls
 
     try:
-        return tls.pinned_context(host, port, fingerprint)
+        if ca and pc_id:
+            from agent.meetingpoint import pc_name
+
+            return tls.ca_pinned_context(host, port, ca, pc_name(pc_id), timeout)
+        return tls.pinned_context(host, port, fingerprint, timeout)
     except tls.WrongCertificate as exc:
-        raise WrongCertificate(
-            "This PC's certificate isn't the one in the pairing link, so Command Block "
-            "won't connect. Get a new pairing link from the PC."
-        ) from exc
+        raise WrongCertificate(WRONG_CERTIFICATE) from exc
     except OSError as exc:
         raise Unreachable(f"Can't reach {host}:{port}.") from exc
 
@@ -86,21 +132,51 @@ class AgentClient:
         self.token: str | None = None
         self.ssl: ssl.SSLContext | None = None  # the pinned certificate, for the live feed
         self.address: tuple[str, int, str, bool] | None = None
+        self.extras: dict[str, str] = {}  # the pairing link's extras (link_extras)
+        self.several = False  # more than one way to the PC
+        self.tunnel: Any = None  # the meeting point's way, once used (agent/meetingclient.py)
+        # The live feed's thread and the window's workers share this client.
+        self._lock = threading.Lock()
 
     @classmethod
-    def connect(cls, host: str, port: int, fingerprint: str | None, tls: bool = True):
-        """A client for the agent at host:port. If the agent isn't running
-        yet, the certificate is checked on the first request instead, so the
-        window can open and say so."""
+    def connect(
+        cls,
+        host: str,
+        port: int,
+        fingerprint: str | None,
+        tls: bool = True,
+        extras: dict[str, str] | None = None,
+    ):
+        """A client for the agent at host:port (``extras``: see link_extras).
+        If the agent isn't running yet, the certificate is checked on the
+        first request instead, so the window can open and say so."""
         client = cls(None, "this PC" if host == "127.0.0.1" else host)
         client.address = (host, port, fingerprint or "", tls)
+        client.extras = extras or {}
         try:
             client.reach()
         except Unreachable:
             pass
         return client
 
+    def ways(self) -> list[tuple[str, int, float] | None]:
+        """Where to try the PC, in order; None is the meeting point."""
+        assert self.address is not None
+        host, port, _, _ = self.address
+        home = self.extras.get("home")
+        ways: list[tuple[str, int, float] | None] = []
+        if home and home != host:
+            ways.append((home, port, HOME_SECONDS))
+        ways.append((host, port, 5))
+        if all(self.extras.get(k) for k in ("mp", "id", "ca")):
+            ways.append(None)
+        return ways
+
     def reach(self) -> httpx.Client:
+        with self._lock:
+            return self._reach()
+
+    def _reach(self) -> httpx.Client:
         if self.http is None:
             assert self.address is not None
             host, port, fingerprint, tls = self.address
@@ -109,14 +185,73 @@ class AgentClient:
                     base_url=f"http://{host}:{port}", timeout=15, limits=KEEP_ALIVE
                 )
             else:
-                self.ssl = pinned_context(host, port, fingerprint)
-                self.http = httpx.Client(
-                    base_url=f"https://{host}:{port}",
-                    verify=self.ssl,
-                    timeout=15,
-                    limits=KEEP_ALIVE,
-                )
+                self.http = self._first_way(fingerprint)
         return self.http
+
+    def _first_way(self, fingerprint: str) -> httpx.Client:
+        ca, pc_id = self.extras.get("ca", ""), self.extras.get("id", "")
+        ways = self.ways()
+        self.several = len(ways) > 1
+        problem: AgentError | None = None
+        home = self.extras.get("home")
+        for way in ways:
+            try:
+                if way is None:
+                    host, port = "127.0.0.1", self._tunnel_port()
+                    self.ssl = pinned_context(host, port, fingerprint, ca, pc_id, timeout=15)
+                    # The PC takes six connections per app this way; the live feed needs one.
+                    limits = httpx.Limits(max_connections=4, keepalive_expiry=2)
+                else:
+                    host, port, timeout = way
+                    self.ssl = pinned_context(host, port, fingerprint, ca, pc_id, timeout)
+                    limits = KEEP_ALIVE
+            except (Unreachable, WrongCertificate) as exc:
+                if way is None:
+                    self._close_tunnel()
+                if way is not None and way[0] == home and isinstance(exc, WrongCertificate):
+                    # Another network can have something else on the home address.
+                    exc = Unreachable(f"Can't reach {home}:{way[1]}.")
+                # A wrong certificate on one way (another PC on that address) isn't the
+                # last word while another way may still reach the right PC.
+                if not isinstance(problem, WrongCertificate):
+                    problem = exc
+                continue
+            if way is not None:
+                self._close_tunnel()
+            return httpx.Client(
+                base_url=f"https://{host}:{port}", verify=self.ssl, timeout=15, limits=limits
+            )
+        assert problem is not None
+        raise problem
+
+    def _tunnel_port(self) -> int:
+        """The meeting point's way: a port here that leads to the PC."""
+        from agent.meetingclient import MeetingError, Tunnel, WrongPC
+
+        if self.tunnel is not None and self.tunnel.working:
+            return self.tunnel.port
+        self._close_tunnel()
+        extras = self.extras
+        self.tunnel = Tunnel(extras["mp"], extras["id"], extras["ca"])
+        try:
+            return self.tunnel.open()
+        except WrongPC as exc:
+            raise WrongCertificate(WRONG_CERTIFICATE) from exc
+        except MeetingError as exc:
+            raise Unreachable(str(exc)) from exc
+
+    def _close_tunnel(self) -> None:
+        if self.tunnel is not None:
+            self.tunnel.close()
+            self.tunnel = None
+
+    def lost(self) -> None:
+        """The connection dropped: with more than one way, the next call
+        picks a way again (the PC may have moved from the home Wi-Fi)."""
+        with self._lock:
+            if self.several and self.http is not None:
+                self.http.close()
+                self.http = None
 
     def open_feed(self) -> ClientConnection:
         """The live feed (the agent's /ws), signed in. Read it with recv()."""
@@ -124,6 +259,7 @@ class AgentClient:
         try:
             ws = connect(url, ssl=self.ssl, open_timeout=10, logger=FEED_LOG)
         except (OSError, InvalidHandshake) as exc:
+            self.lost()
             raise Unreachable("Can't reach the agent.") from exc
         ws.send(json.dumps({"type": "auth", "token": self.token}))
         return ws
@@ -155,6 +291,7 @@ class AgentClient:
         except BaseException as exc:
             part.unlink(missing_ok=True)
             if isinstance(exc, httpx.TransportError):
+                self.lost()
                 raise Unreachable("The download stopped: can't reach the agent.") from exc
             if isinstance(exc, OSError):
                 raise AgentError(f"The file couldn't be saved: {exc.strerror or exc}") from exc
@@ -191,6 +328,7 @@ class AgentClient:
                 raise AgentError(STILL_WORKING) from exc
             raise Unreachable("Can't reach the agent.") from exc
         except httpx.TransportError as exc:
+            self.lost()
             raise Unreachable("Can't reach the agent.") from exc
         self.check(response)
         return response

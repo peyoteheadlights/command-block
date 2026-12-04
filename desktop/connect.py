@@ -7,7 +7,9 @@ in the browser to be accepted), and the link the owner gave them: the
 pairing link, or an invite, which is the same link plus a one-time invite.
 The link holds the PC's address, port and certificate fingerprint, never a
 password, and the app checks the certificate before it sends anything
-(AgentClient.reach).
+(AgentClient.reach). A newer link also holds the PC's id, its own CA, its
+home Wi-Fi address and the meeting point, so the app can reach the PC from
+anywhere (desktop/agent.py link_extras).
 """
 
 from __future__ import annotations
@@ -22,7 +24,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 
 from . import theme
-from .agent import AgentClient, AgentError
+from .agent import AgentClient, AgentError, link_extras
 from .pc import WindowsPC
 from .ui import label, push
 from .window import Task
@@ -49,15 +51,22 @@ def read_link(link: str) -> dict[str, Any]:
         or not re.fullmatch(r"[0-9a-f]{64}", fingerprint)
     ):
         raise AgentError(text("desktop.connect.not_a_link"))
+    try:
+        extras = link_extras(query)
+    except ValueError:
+        raise AgentError(text("desktop.connect.not_a_link")) from None
     return {
         "host": parsed.hostname,
         "port": port,
         "fingerprint": fingerprint,
         "invite": (query.get("invite") or [""])[0] or None,
         "user": (query.get("user") or [""])[0] or None,
+        "extras": extras,
         # What's kept to connect next time: the link without the invite.
         "pc_link": parsed._replace(
-            query=urlencode({"pair": 1, "fp": fingerprint, "api": (query.get("api") or [""])[0]})
+            query=urlencode(
+                {"pair": 1, "fp": fingerprint, "api": (query.get("api") or [""])[0], **extras}
+            )
         ).geturl(),
     }
 
@@ -69,7 +78,9 @@ def is_share_link(link: str) -> bool:
 
 
 def agent_for(found: dict[str, Any]) -> AgentClient:
-    return AgentClient.connect(found["host"], found["port"], found["fingerprint"])
+    return AgentClient.connect(
+        found["host"], found["port"], found["fingerprint"], extras=found["extras"]
+    )
 
 
 class ConnectWindow(QWidget):

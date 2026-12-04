@@ -82,15 +82,20 @@ class Bridge:
                 self._sendable.clear()
                 await self._sendable.wait()
 
-    async def run(self) -> None:
+    async def _open(self) -> tuple[asyncio.StreamReader, asyncio.StreamWriter] | None:
+        """The TCP side, or None when it can't be opened."""
         try:
-            reader, writer = await asyncio.open_connection(
-                "127.0.0.1", self.port, local_addr=(FROM, 0)
-            )
+            return await asyncio.open_connection("127.0.0.1", self.port, local_addr=(FROM, 0))
         except OSError:
             log.warning("An app's connection couldn't reach this agent on port %s", self.port)
+            return None
+
+    async def run(self) -> None:
+        pair = await self._open()
+        if pair is None:
             self.channel.close()
             return
+        reader, writer = pair
         self._writer = writer
         for data in self._early:
             writer.write(data)

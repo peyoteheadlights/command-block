@@ -425,6 +425,38 @@ async def test_a_connected_app_with_nothing_open_is_dropped(
     assert point.sessions == {}
 
 
+async def test_a_bye_ends_only_an_app_that_hasnt_connected_yet(
+    fake, make_agent, stopping, agent_http
+):
+    """The meeting point says bye whenever the app's socket closes, and it
+    closes within two minutes even when WebRTC works, so that bye must not
+    cut off a connected app."""
+    point = make_agent(fake.url, agent_http.agent.port)
+    point.start()
+    stopping(point)
+    await until(lambda: fake.agent)
+    pc, channel = await app_offer()
+    waiting_pc, _ = await app_offer()
+    session, waiting = new_session(), new_session()
+    try:
+        await fake.send({"type": "offer", "session": session, "sdp": pc.localDescription.sdp})
+        answer = await fake.next("answer", session)
+        await pc.setRemoteDescription(RTCSessionDescription(sdp=answer["sdp"], type="answer"))
+        await until(lambda: channel.readyState == "open")
+        await until(lambda: point.status()["apps"] == 1)
+        await fake.send({"type": "bye", "session": session})
+        sdp = waiting_pc.localDescription.sdp
+        await fake.send({"type": "offer", "session": waiting, "sdp": sdp})
+        await fake.next("answer", waiting)
+        await fake.send({"type": "bye", "session": waiting})
+        await until(lambda: waiting not in point.sessions)
+        assert point.sessions[session].connected
+        assert channel.readyState == "open"
+    finally:
+        await pc.close()
+        await waiting_pc.close()
+
+
 async def test_candidates_past_the_limit_are_ignored(fake, make_agent, stopping):
     point = make_agent(fake.url)
     point.start()

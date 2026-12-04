@@ -382,7 +382,12 @@ class MeetingPoint:
         elif kind == "candidate":
             await self._remote_candidate(session_id, message)
         elif kind == "bye":
-            await self._end(session_id, tell=False)
+            # The meeting point says bye when the app's socket closes, which it
+            # does within two minutes even once WebRTC works. A connected app
+            # ends when WebRTC says so, or in the quiet sweep.
+            session = self.sessions.get(session_id)
+            if session is not None and not session.connected:
+                await self._end(session_id, tell=False)
 
     # -- one app ------------------------------------------------------------
     async def _offer(self, session_id: str, message: dict[str, Any]) -> None:
