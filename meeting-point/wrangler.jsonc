@@ -16,6 +16,7 @@
   // Counted in Cloudflare's memory for a minute, never stored.
   "ratelimits": [
     { "name": "PER_IP", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } },
-    { "name": "PER_PC", "namespace_id": "1002", "simple": { "limit": 20, "period": 60 } }
+    { "name": "PER_PC", "namespace_id": "1002", "simple": { "limit": 20, "period": 60 } },
+    { "name": "AGENT_PER_IP", "namespace_id": "1003", "simple": { "limit": 10, "period": 60 } }
   ]
 }

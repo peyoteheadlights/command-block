@@ -3,6 +3,8 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import wranglerConfig from "../wrangler.jsonc?raw";
 import indexSource from "../src/index.js?raw";
+import turnSource from "../src/turn.js?raw";
+import configSource from "../src/config.js?raw";
 import { LIMITS } from "../src/config.js";
 import { stubCloudflare } from "./fake-cloudflare.js";
 import { agentPath, appPath, connect, connectAgent, newPc, settle } from "./helpers.js";
@@ -54,7 +56,7 @@ describe("keeps no IP addresses", () => {
   it("has logs turned off and logs nothing itself", () => {
     expect(wranglerConfig).toMatch(/"observability": \{ "enabled": false, "logs": \{ "enabled": false/);
     expect(wranglerConfig).toMatch(/"logpush": false/);
-    expect(indexSource).not.toMatch(/console\./);
+    for (const source of [indexSource, turnSource, configSource]) expect(source).not.toMatch(/console\./);
   });
 });
 
@@ -72,6 +74,16 @@ describe("forgets a PC that stopped coming", () => {
     expect(left.size).toBe(0);
     // A new agent with a different secret can now take the id: it was forgotten.
     expect((await connectAgent({ pcId: pc.pcId, secret: newPc().secret })).res.status).toBe(101);
+  });
+
+  it("counts the days from when the agent left, not when it connected", async () => {
+    const pc = newPc();
+    const agent = await connectAgent(pc);
+    await runInDurableObject(room(pc.pcId), (_, s) => s.storage.setAlarm(Date.now() + 1000));
+    agent.ws.close();
+    await settle();
+    const alarmAt = await runInDurableObject(room(pc.pcId), (_, s) => s.storage.getAlarm());
+    expect(alarmAt).toBeGreaterThanOrEqual(Date.now() + (LIMITS.forgetAfterDays - 1) * 86400 * 1000);
   });
 
   it("keeps a PC whose agent is connected and checks again later", async () => {

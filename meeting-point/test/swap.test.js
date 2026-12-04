@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LIMITS } from "../src/config.js";
-import { stubCloudflare, TURN_SERVERS } from "./fake-cloudflare.js";
+import { fake, stubCloudflare, TURN_SERVERS } from "./fake-cloudflare.js";
 import { appPath, connect, connectAgent, newPc, settle } from "./helpers.js";
 
 beforeEach(() => stubCloudflare());
@@ -63,8 +63,10 @@ describe("offer swap", () => {
       sdp: "v=0 answer",
       signature: "sig",
     });
-    one.app.send({ type: "candidate", candidate: "candidate:1 1 udp 1 192.0.2.7 50000 typ srflx" });
-    expect(await pc.agent.next()).toMatchObject({ type: "candidate", session: one.welcome.session });
+    one.app.send({ type: "candidate", candidate: "candidate:1 1 udp 1 192.0.2.7 50000 typ srflx", iceServers: [] });
+    const candidate = await pc.agent.next();
+    expect(candidate).toMatchObject({ type: "candidate", session: one.welcome.session });
+    expect(candidate).not.toHaveProperty("iceServers");
     await settle();
     expect(two.app.pending()).toBe(0);
   });
@@ -86,11 +88,16 @@ describe("offer swap", () => {
       ["not json", 1008],
       ["[1,2]", 1008],
       [JSON.stringify({ type: "offer", sdp: "x".repeat(LIMITS.maxMessageBytes) }), 1009],
+      // Fewer characters than the limit, but more bytes.
+      [JSON.stringify({ type: "offer", sdp: "€".repeat(LIMITS.maxMessageBytes / 2) }), 1009],
     ]) {
       const { app } = await openApp(pc.pcId);
       app.send(bad);
       expect(await app.closed(), JSON.stringify(bad).slice(0, 40)).toMatchObject({ code });
     }
+    const { app } = await openApp(pc.pcId);
+    app.ws.send(new Uint8Array([1, 2, 3]));
+    expect(await app.closed()).toMatchObject({ code: 1008 });
   });
 
   it("closes the agent if it sends a type it doesn't allow", async () => {
@@ -136,6 +143,20 @@ describe("offer swap", () => {
     expect(await extra.closed()).toMatchObject({ code: 4009 });
   });
 
+  it("counts and limits apps that connect at the same moment", async () => {
+    const pc = await pcWithAgent();
+    let release;
+    fake.wait = new Promise((r) => (release = r));
+    const tries = Array.from({ length: LIMITS.appSockets + 2 }, () => openApp(pc.pcId));
+    await settle();
+    release();
+    const types = (await Promise.all(tries)).map((t) => t.welcome.type);
+    expect(types.filter((t) => t === "welcome")).toHaveLength(LIMITS.appSockets);
+    expect(types.filter((t) => t === "busy")).toHaveLength(2);
+    const usage = await runInDurableObject(env.PC.get(env.PC.idFromName(pc.pcId)), (_, s) => s.storage.get("usage"));
+    expect(usage.connections).toBe(LIMITS.appSockets);
+  });
+
   it("passes bye both ways and ends the session", async () => {
     const pc = await pcWithAgent();
     const a = await openApp(pc.pcId);
@@ -147,6 +168,8 @@ describe("offer swap", () => {
     pc.agent.send({ type: "bye", session: b.welcome.session });
     expect(await b.app.next()).toEqual({ type: "bye", session: b.welcome.session });
     expect(await b.app.closed()).toMatchObject({ code: 1000 });
+    await settle();
+    expect(pc.agent.pending()).toBe(0); // each session ends with one bye only
   });
 
   it("tells the agent when an app goes away", async () => {
@@ -154,6 +177,7 @@ describe("offer swap", () => {
     const a = await openApp(pc.pcId);
     a.app.ws.close(1000);
     expect(await pc.agent.next()).toEqual({ type: "bye", session: a.welcome.session });
+    expect(await a.app.closed()).toMatchObject({ code: 1000 });
   });
 
   it("tells the apps when the agent goes away", async () => {

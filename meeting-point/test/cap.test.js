@@ -74,6 +74,15 @@ describe("daily connection cap", () => {
     expect(usage).toMatchObject({ day: "2026-12-04", connections: 1 });
   });
 
+  it("tells a connected agent when yesterday's pause is over", async () => {
+    const pc = await pcUsed(0);
+    await runInDurableObject(room(pc.pcId), (_, s) =>
+      s.storage.put("usage", { day: "2026-12-03", connections: LIMIT, sent: { connections: "paused", turn: "ok" } }),
+    );
+    expect((await appConnect(pc.pcId)).type).toBe("welcome");
+    expect(await pc.agent.next()).toMatchObject({ type: "usage", connections: { level: "ok", used: 1 } });
+  });
+
   it("tells a connecting agent where it stands", async () => {
     const pc = newPc();
     await connectAgent(pc);

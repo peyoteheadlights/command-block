@@ -18,21 +18,42 @@ async function call(url, token, body) {
   return res.json();
 }
 
-// TURN bytes sent today by this PC, and this month by the whole project.
-// pcId and the account id were checked against strict patterns, so they are
-// safe to put straight into the query.
-async function turnUsage(env, pcId, today) {
+// Cloudflare allows only a few hundred analytics queries every 5 minutes, so
+// the answer is shared by every app connect in this isolate for a minute.
+const CACHE_MS = 60_000;
+const TOP_PCS = 100;
+let cached = null;
+
+export function forgetCachedUsage() {
+  cached = null;
+}
+
+// TURN bytes sent by the whole project this month and today, and today's
+// biggest users by PC id. The account id was checked against a strict pattern
+// and today is made by the Worker, so they are safe to put into the query.
+async function accountUsage(env, today) {
+  if (cached?.today === today && Date.now() - cached.at < CACHE_MS) return cached.usage;
   const month = `${today.slice(0, 8)}01`;
   const sum = "{ sum { egressBytes } }";
   const query = `{ viewer { accounts(filter: { accountTag: "${env.CF_ACCOUNT_ID}" }) {
-    pc: callsTurnUsageAdaptiveGroups(limit: 1, filter: { date_geq: "${today}", date_leq: "${today}", customIdentifier: "${pcId}" }) ${sum}
     month: callsTurnUsageAdaptiveGroups(limit: 1, filter: { date_geq: "${month}", date_leq: "${today}" }) ${sum}
+    day: callsTurnUsageAdaptiveGroups(limit: 1, filter: { date_geq: "${today}", date_leq: "${today}" }) ${sum}
+    top: callsTurnUsageAdaptiveGroups(limit: ${TOP_PCS}, filter: { date_geq: "${today}", date_leq: "${today}" }, orderBy: [sum_egressBytes_DESC]) { dimensions { customIdentifier } sum { egressBytes } }
   } } }`;
   const { data, errors } = await call(GRAPHQL_URL, env.CF_ANALYTICS_TOKEN, { query });
   const account = data?.viewer?.accounts?.[0];
   if (errors?.length || !account) throw new Error("No TURN usage in Cloudflare's answer");
-  const bytes = (rows) => Number(rows?.[0]?.sum?.egressBytes ?? 0);
-  return { pc: bytes(account.pc), month: bytes(account.month) };
+  const bytes = (row) => Number(row?.sum?.egressBytes ?? 0);
+  const top = account.top ?? [];
+  const usage = {
+    month: bytes(account.month?.[0]),
+    day: bytes(account.day?.[0]),
+    byPc: new Map(top.map((row) => [row.dimensions?.customIdentifier, bytes(row)])),
+    // A PC missing from a full list used at most as much as the last one in it.
+    notListed: top.length >= TOP_PCS ? bytes(top.at(-1)) : 0,
+  };
+  cached = { today, at: Date.now(), usage };
+  return usage;
 }
 
 async function mint(env, pcId) {
@@ -48,11 +69,12 @@ export async function iceServersFor(env, pcId, today) {
   const stunOnly = [{ urls: LIMITS.stunUrls }];
   if (!isSetUp(env)) return { iceServers: stunOnly, turnBytes: null };
   try {
-    const used = await turnUsage(env, pcId, today);
-    if (used.pc >= LIMITS.turnBytesPerDay || used.month >= LIMITS.turnBytesPerMonth) {
-      return { iceServers: stunOnly, turnBytes: used.pc };
+    const used = await accountUsage(env, today);
+    const pcBytes = used.byPc.get(pcId) ?? used.notListed;
+    if (pcBytes >= LIMITS.turnBytesPerDay || used.day >= LIMITS.turnBytesPerDayAll || used.month >= LIMITS.turnBytesPerMonth) {
+      return { iceServers: stunOnly, turnBytes: pcBytes };
     }
-    return { iceServers: await mint(env, pcId), turnBytes: used.pc };
+    return { iceServers: await mint(env, pcId), turnBytes: pcBytes };
   } catch {
     return { iceServers: stunOnly, turnBytes: null };
   }
