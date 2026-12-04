@@ -394,10 +394,28 @@ def test_start_stop_and_restart_work_from_the_header(qapp, agent_http):
         return sum(e["type"] == "server_started" for e in events["events"])
 
     wait_for(qapp, lambda: starts() == 1, pause=0.3)
+    window.restart_countdown = lambda: True  # the countdown, left to run out
     press("Restart")
     wait_for(qapp, lambda: starts() == 2 and state() == "ONLINE", timeout=30, pause=0.3)
     press("Stop")
     wait_for(qapp, lambda: state() == "OFFLINE", timeout=30, pause=0.3)
+
+
+def test_restart_counts_down_and_can_be_cancelled(qapp):
+    from PySide6.QtCore import QTimer
+
+    parent = QtWidgets.QWidget()
+    seen: list[str] = []
+
+    def cancel():
+        box = QtWidgets.QApplication.activeModalWidget()
+        seen.append(box.text())
+        box.reject()
+
+    QTimer.singleShot(0, cancel)
+    assert MainWindow.restart_countdown(parent) is False
+    assert seen == ["Restarting in 5…"]
+    assert MainWindow.restart_countdown(parent, seconds=1) is True  # left to run out
 
 
 def test_paused_restarts_can_be_allowed_again_from_the_header(qapp, agent_http):

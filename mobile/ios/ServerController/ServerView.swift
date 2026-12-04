@@ -14,6 +14,9 @@ struct ServerView: View {
     @State private var working = false
     @State private var result: String?
     @State private var pending: QuickAction?
+    /// A confirmed Restart waits here, so it can still be cancelled.
+    @State private var restarting: QuickAction?
+    @State private var restartIn = 0
 
     private var row: ServerRow? {
         model.servers.first(where: { $0.id == serverId })
@@ -68,11 +71,45 @@ struct ServerView: View {
         .onDisappear { model.unwatch(serverId) }
         .alert(confirmTitle, isPresented: confirming, presenting: pending) { action in
             Button(model.t(action.labelKey), role: action.danger ? .destructive : nil) {
-                run(action)
+                if action.action == "restart" {
+                    pending = nil
+                    restartIn = 5
+                    restarting = action
+                } else {
+                    run(action)
+                }
             }
             Button(model.t("mobile.common.cancel"), role: .cancel) {}
         } message: { action in
             Text(confirmBody(action))
+        }
+        .task(id: restartIn) {
+            guard let action = restarting else { return }
+            if restartIn == 0 {
+                run(action)
+                restarting = nil
+                return
+            }
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled && restarting != nil { restartIn -= 1 }
+        }
+        .alert(
+            model.t("confirm.restart_countdown", ["seconds": restartIn]),
+            isPresented: Binding(
+                get: { restarting != nil },
+                set: { shown in
+                    if !shown {
+                        restarting = nil
+                        restartIn = 0
+                    }
+                }
+            ),
+            presenting: restarting
+        ) { action in
+            Button(model.t("confirm.restart_now")) { run(action) }
+            Button(model.t("mobile.common.cancel"), role: .cancel) {}
+        } message: { _ in
+            Text(model.t("confirm.restart_countdown_body"))
         }
     }
 

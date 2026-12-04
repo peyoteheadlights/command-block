@@ -1929,7 +1929,33 @@ class MainWindow(FramelessWindow):
             text("action.force_stop"),
         ):
             return
+        if action == "restart" and not self.restart_countdown():
+            return
         self.run(lambda: self.agent.server_action(server_id, action), done, failed)
+
+    def restart_countdown(self, seconds: int = 5) -> bool:
+        """Counts down before a restart, so it can still be cancelled.
+        True when it ran out or Restart now was clicked."""
+        box = QMessageBox(QMessageBox.Icon.Question, text("action.restart"), "", parent=self)
+        box.setInformativeText(text("confirm.restart_countdown_body"))
+        now = box.addButton(text("confirm.restart_now"), QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        left = seconds
+
+        def tick() -> None:
+            nonlocal left
+            if left == 0:
+                now.click()
+                return
+            box.setText(text("confirm.restart_countdown", seconds=left))
+            left -= 1
+
+        timer = QTimer(box)
+        timer.timeout.connect(tick)
+        tick()
+        timer.start(1000)
+        box.exec()
+        return box.clickedButton() is now
 
     def confirm(self, title: str, body: str, yes: str, no: str | None = None) -> bool:
         box = QMessageBox(QMessageBox.Icon.Question, title, body, parent=self)
