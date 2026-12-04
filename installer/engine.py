@@ -362,6 +362,8 @@ class Engine:
                 log_path=str(self.log.path),
             )
             self._record_result(result)
+            if self.existing:
+                self._resume_startup()
             self._reopen_app()
             try:
                 self.log.write("install_crashed", traceback=traceback.format_exc()[-4000:])
@@ -1225,6 +1227,8 @@ class Engine:
                     self.log.write("rollback_incomplete", actions=actions)
                     return False, "; ".join(actions)
         except Exception as exc:
+            if self.existing:
+                self._resume_startup()
             self.log.write("rollback_failed", error=f"{type(exc).__name__}: {exc}", actions=actions)
             return False, "; ".join([*actions, f"then: {exc}"])
         self.log.write("rolled_back", actions=actions)
