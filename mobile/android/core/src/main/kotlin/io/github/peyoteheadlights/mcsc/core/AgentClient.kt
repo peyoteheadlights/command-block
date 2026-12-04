@@ -654,6 +654,20 @@ class AgentClient(
     suspend fun testAlert(channel: String): TestAlert =
         call(post("/api/notifications/test?channel=${path(channel)}", JsonObject(emptyMap())), TestAlert.serializer(), slow = true)
 
+    suspend fun appsReach(): AppsReach = get("/api/apps-reach", AppsReach.serializer())
+
+    /** Turning Tailscale on needs the PC (it installs and signs in there), so the phones only turn it off. */
+    suspend fun setAppsReach(relay: Boolean? = null, tailscaleOff: Boolean = false): AppsReach =
+        call(
+            request("/api/apps-reach").put(
+                buildJsonObject {
+                    relay?.let { put("relay", it) }
+                    if (tailscaleOff) put("tailscale", false)
+                }.toBody(),
+            ).build(),
+            AppsReach.serializer(),
+        )
+
     suspend fun power(): PowerStatus = get("/api/power", PowerStatus.serializer())
 
     /** Asks Windows whether this app starts with it. It only checks. */

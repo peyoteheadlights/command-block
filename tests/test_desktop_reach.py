@@ -258,7 +258,9 @@ async def far_pc(served, tmp_path, monkeypatch):
     server = await asyncio.to_thread(served)
     meeting = MeetingPointWithApps()
     await meeting.start()
-    network = SimpleNamespace(meeting_point=meeting.url, port=server.port, host="127.0.0.1")
+    network = SimpleNamespace(
+        meeting_point=meeting.url, port=server.port, host="127.0.0.1", relay=True
+    )
     config = SimpleNamespace(network=network, env_path=tmp_path / ".env", cert_dir=tmp_path)
     point = meetingpoint.MeetingPoint(SimpleNamespace(config=config))
     point.start()

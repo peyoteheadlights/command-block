@@ -59,6 +59,8 @@ GET /api/version
 GET /api/tailscale
 POST /api/tailscale/move
 POST /api/tailscale/skip
+GET /api/apps-reach
+PUT /api/apps-reach
 GET /api/pairing
 POST /api/auth/once
 POST /api/invite/check

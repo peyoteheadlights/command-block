@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import ipaddress
 import logging
 import socket
 import ssl
@@ -386,6 +387,22 @@ def _restart_when_address_appears(server: uvicorn.Server, host: str, restart: li
     server.should_exit = True
 
 
+def address_missing(host: str, waited: float) -> str:
+    """Said when ``host`` never came up. Tailscale is only named when the
+    agent was moved onto a Tailscale address."""
+    from .tailscale_watch import TAILSCALE_RANGE
+
+    try:
+        tailscale = ipaddress.ip_address(host) in TAILSCALE_RANGE
+    except ValueError:
+        tailscale = False
+    hint = " Is Tailscale running?" if tailscale else ""
+    return (
+        f"The address {host} never became available (waited {waited:.0f}s).{hint} "
+        "Listening on 127.0.0.1 only until it does."
+    )
+
+
 def wait_for_bind_address(host: str, timeout: float, interval: float = 3.0) -> bool:
     """Wait until `host` is an address this machine can bind to.
 
@@ -600,12 +617,7 @@ def _main(argv: list[str] | None = None) -> int:
     bind_wait = config.network.bind_wait_seconds
     address_ready = wait_for_bind_address(host, bind_wait)
     if not address_ready:
-        log.error(
-            "The address %s never became available (waited %.0fs). Is Tailscale running? "
-            "Listening on 127.0.0.1 only until it does.",
-            host,
-            bind_wait,
-        )
+        log.error(address_missing(host, bind_wait))
 
     if ssl_files and config.tls.http_redirect and address_ready:
         _run_redirect_listener(host, config.tls.http_redirect_port, port)

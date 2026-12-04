@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from ... import protection, tailscale_share
+from ...databridge import FROM as RELAY_APP
 from ...security.auth import Principal
 from ...security.permissions import PC_SETTINGS, SECURITY_MANAGE, SECURITY_VIEW, require
 from ...tailscale import tailscale_status
-from ...tailscale_watch import MoveRefused
+from ...tailscale_watch import TAILSCALE_RANGE, MoveRefused
 from ..deps import audit, get_core
 from ..responses import (
+    AppsReach,
     AuditLog,
     FractureiserCheck,
     SecurityOverview,
@@ -21,7 +24,7 @@ from ..responses import (
     ShareLink,
     TailscaleState,
 )
-from .models import ShareKeyRequest
+from .models import AppsReachRequest, ShareKeyRequest
 
 router = APIRouter()
 
@@ -118,6 +121,70 @@ async def tailscale_skip(
 ):
     audit(core, request, "tailscale_skip")
     return core.tailscale.skip()
+
+
+# "How apps reach this PC": Relay (the meeting point), Tailscale, both, or
+# neither, which leaves home network only.
+def _apps_reach(core) -> dict:
+    network = core.config.network
+    point = core.meeting_point.status()
+    return {
+        "relay": network.relay,
+        "tailscale": core.tailscale.moved,
+        "tailscale_moving": core.tailscale.moving,
+        "meeting_point_set": bool(network.meeting_point.strip()),
+        "state": point["state"],
+        "usage": point["usage"],
+    }
+
+
+@router.get("/apps-reach", response_model=AppsReach)
+async def apps_reach(principal: Principal = Depends(require(PC_SETTINGS)), core=Depends(get_core)):
+    return _apps_reach(core)
+
+
+CUT_OFF = "This app is connected that way, so turning it off would cut it off. Do it on the home Wi-Fi or on the PC."
+
+
+def _on_tailscale(host: str) -> bool:
+    try:
+        return ipaddress.ip_address(host) in TAILSCALE_RANGE
+    except ValueError:
+        return False
+
+
+@router.put("/apps-reach", response_model=AppsReach)
+async def set_apps_reach(
+    payload: AppsReachRequest,
+    request: Request,
+    principal: Principal = Depends(require(PC_SETTINGS)),
+    core=Depends(get_core),
+):
+    # Turning off the road this app came in on would cut it off with no way
+    # back from afar, so that one has to be done at home or on the PC.
+    came = request.client.host if request.client else ""
+    if payload.relay is False and came == RELAY_APP:
+        raise HTTPException(409, CUT_OFF)
+    if payload.tailscale is False and _on_tailscale(came):
+        raise HTTPException(409, CUT_OFF)
+    if payload.relay is not None and payload.relay != core.config.network.relay:
+        core.config.set("network.relay", payload.relay)
+        await asyncio.to_thread(core.config.save)
+        if payload.relay:
+            core.meeting_point.start()
+        else:
+            await core.meeting_point.stop()
+        audit(core, request, "apps_reach", detail=f"relay {'on' if payload.relay else 'off'}")
+    if payload.tailscale is True:
+        try:
+            await core.tailscale.start_move()
+        except MoveRefused as exc:
+            raise HTTPException(409, str(exc)) from exc
+        audit(core, request, "apps_reach", detail="tailscale on")
+    elif payload.tailscale is False and (core.tailscale.moved or core.tailscale.moving):
+        await core.tailscale.leave()
+        audit(core, request, "apps_reach", detail="tailscale off")
+    return _apps_reach(core)
 
 
 # Share links for moderator invites, made through Tailscale's API with a key

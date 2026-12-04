@@ -83,13 +83,15 @@ TEXT = {
     "ts_other_user": "Tailscale on this PC is used by another Windows user, so setup uses it "
     "as it is and changes nothing. Tailscale said: {why}",
     "ts_skip": "Skip for now",
-    "ts_skipped": "Nothing else can reach this PC until Tailscale is connected. Run Command "
-    "Block setup again to connect it.",
+    "ts_skipped": "Tailscale isn't connected yet. Run Command Block setup again to connect it.",
     "options": "A couple of choices",
     "start_with_pc": "Start the server panel when my PC turns on",
     "start_with_pc_sub": "Your servers can be managed even before anyone signs in to Windows.",
     "allow_devices": "Allow my phone and other devices to connect",
-    "allow_devices_sub": "Only your own devices on Tailscale can reach it.",
+    "allow_devices_sub": "Only your own paired devices can reach it.",
+    "use_tailscale": "Use Tailscale too",
+    "use_tailscale_sub": "Your phone and other PCs reach this PC through the meeting point "
+    "(Relay). Tailscale is an extra private network for technical users.",
     "server_ports_only": "Let players in only on my servers' ports",
     "server_ports_only_sub": "Replaces Windows' rule that lets Java use every port.",
     "advanced": "Advanced",

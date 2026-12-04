@@ -14,7 +14,7 @@ from PySide6.QtSvg import QSvgRenderer
 
 IMAGES = Path(__file__).resolve().parent / "images"
 
-DOTS = {"red": "#D93025", "yellow": "#F2B600"}
+DOTS = {"red": "#D93025"}
 
 SHAPES = {
     "overview": '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
@@ -74,7 +74,7 @@ def icon(name: str, color: str, size: int = 18, on: str = "", hover: str = "") -
 
 def tray_icon(dot: str | None = None) -> QIcon:
     """The app's icon for the notification area, with a red dot while a
-    server is down after a crash, or a yellow one while setup is unfinished."""
+    server is down after a crash."""
     picture = QPixmap(str(IMAGES / "icon-192.png")).scaled(
         64, 64, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
     )

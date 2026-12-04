@@ -448,3 +448,11 @@ def test_an_omitted_time_limit_means_72_hours_and_is_reported():
     assert task["execution_time_limit"] == "PT72H"
     expected = {"command": PY, "arguments": ARGS, "working_directory": WORKDIR}
     assert any("time limit" in p for p in autostart.compare_to_expected(task, expected))
+
+
+def test_only_a_tailscale_address_names_tailscale_when_it_never_comes_up():
+    from agent.main import address_missing
+
+    assert "Is Tailscale running?" in address_missing("100.101.102.103", 300)
+    lan = address_missing("192.168.1.20", 300)
+    assert "Tailscale" not in lan and "192.168.1.20" in lan and "300s" in lan

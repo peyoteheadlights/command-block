@@ -1343,7 +1343,8 @@ def test_a_different_account_shows_the_new_pairing_code(qapp, agent_http, monkey
     assert agent_http.agent.app.state.core.config.network.host == "100.64.0.9"
 
 
-def test_skipping_leaves_the_yellow_dot_and_the_menu_item(qapp, agent_http, monkeypatch):
+def test_skipping_goes_back_without_a_yellow_dot(qapp, agent_http, monkeypatch):
+    """Tailscale is optional: skipping it leaves nothing unfinished."""
     tailscale_ready(agent_http, monkeypatch)
     tailscale_is(monkeypatch, installed=False)
     pc = FakePC()
@@ -1351,11 +1352,8 @@ def test_skipping_leaves_the_yellow_dot_and_the_menu_item(qapp, agent_http, monk
     wait_for(qapp, lambda: "Skip for now" in [b.text() for b in visible_buttons(window)])
     button(window, "Skip for now").click()
     wait_for(qapp, lambda: window.screen_name == "All servers")
-    assert "Setup isn't finished" in pc.tray_words  # the yellow dot
-    finish = "Finish setup: reach your servers from your phone"
-    assert finish in tray_items(pc)[""]
-    next(a for a in pc.tray_menu.actions() if a.text() == finish).trigger()
-    assert window.screen_name == "Tailscale"
+    assert "Setup isn't finished" not in pc.tray_words
+    assert not any(t.startswith("Finish setup") for t in tray_items(pc)[""])
 
 
 def test_reconnect_runs_tailscale_up_again(qapp, agent_http, monkeypatch):
@@ -1474,7 +1472,7 @@ def test_only_tailscales_windows_setup_can_be_downloaded_from_its_site():
 
 
 # ------------------------------------------------------------- the installer's one-time sign-in
-def test_the_installers_code_signs_in_once_and_opens_the_tailscale_step(
+def test_the_installers_code_signs_in_once_without_the_tailscale_step(
     qapp, agent_http, monkeypatch
 ):
     from agent.security.auth import write_one_time_sign_in
@@ -1486,11 +1484,10 @@ def test_the_installers_code_signs_in_once_and_opens_the_tailscale_step(
         agent_http.agent.app.state.core.config.data_dir
     )
     window = open_window(qapp, agent_http, pc)
-    wait_for(qapp, lambda: window.screen_name == "Tailscale")
+    wait_for(qapp, lambda: window.screen_name == "All servers" and window.role == "owner")
     assert pc.saved  # Keep me signed in
     assert pc.settings["one_time_sign_in"] == ""
-    button(window, "Skip for now").click()
-    wait_for(qapp, lambda: window.screen_name == "All servers")
+    assert window.screen_name == "All servers"  # Tailscale is optional: never forced
 
 
 def test_after_ten_minutes_it_is_the_sign_in_with_the_username_filled_in(

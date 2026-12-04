@@ -14,8 +14,8 @@ bytes. The answer is also signed with this PC's local CA key, together with
 the app's own offer, so an app knows the answer came from this PC, for this
 offer, and not from someone in the middle.
 
-Off until network.meeting_point is set. Never logs offers, answers or
-candidates (they hold IP addresses), the PC id or the PC secret.
+Off until network.meeting_point is set, and while network.relay is off.
+Never logs offers, answers or candidates (they hold IP addresses), the PC id or the PC secret.
 
 Like a Java class that owns one socket (MeetingPoint) and a map of open
 WebRTC connections (Session), with a timer that drops the ones nobody uses.
@@ -42,6 +42,7 @@ from typing import Any
 from . import downloads
 from .config import meeting_point_url
 from .databridge import Bridge
+from .events import Event
 
 log = logging.getLogger("msc.meetingpoint")
 # The WebSocket library writes every header (the PC secret) and every message
@@ -75,6 +76,19 @@ WAITING_SECONDS = 120.0  # a session that hasn't connected by now never will
 QUIET_SECONDS = 300.0  # a connected app with no open connection this long is gone
 SWEEP_EVERY = 15.0
 STEADY_SECONDS = 60.0  # a socket up this long counts as working: the wait starts over
+OUTAGE_SECONDS = 600.0  # not connected this long: the owner is told once
+
+# The meeting point's daily count per PC (meeting-point/src/index.js levelOf):
+# ok, warn at 80%, paused at 100% until resetAt. "connections" is every way
+# in from outside; "turn" is only the backup relay that strict networks need.
+LEVELS = {"ok": 0, "warn": 1, "paused": 2}
+CAP_WORDS = {
+    ("connections", "warn"): "80% of today's outside connections are used.",
+    ("connections", "paused"): "Outside connections are paused {until}. Home Wi-Fi still works.",
+    ("turn", "warn"): "80% of today's backup relay is used.",
+    ("turn", "paused"): "Phones on strict networks can't connect from outside {until}. "
+    "Home Wi-Fi still works.",
+}
 
 # The states: off, connecting, connected, cant_reach, wrong_secret (another PC
 # holds this id), replaced (another agent uses it) or broken (this PC's id or
@@ -88,6 +102,20 @@ def known_pc_id() -> str | None:
     value = os.environ.get(PC_ID_ENV, "")
     secret = os.environ.get(SECRET_ENV, "")
     return value if PC_ID.fullmatch(value) and SECRET.fullmatch(secret) else None
+
+
+def local_time(value: Any) -> str | None:
+    """The meeting point's reset time (ISO, UTC) as this PC's clock shows it,
+    or None when it can't be read."""
+    from datetime import datetime
+
+    try:
+        when = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    if when.tzinfo is None:
+        return None
+    return when.astimezone().strftime("%H:%M")
 
 
 def pc_name(pc_id: str) -> str:
@@ -256,6 +284,10 @@ class MeetingPoint:
         self._signer: Signer | None = None
         self._tasks: list[asyncio.Task] = []
         self._ending: set[asyncio.Task] = set()  # sessions WebRTC said ended
+        self._told: dict[str, int] = {}  # the highest level told today, per count
+        self._told_day: Any = None
+        self._down_since: float | None = None
+        self._told_down = False
 
     def status(self) -> dict[str, Any]:
         connected = sum(1 for s in self.sessions.values() if s.connected)
@@ -264,7 +296,7 @@ class MeetingPoint:
     def start(self) -> None:
         network = self.core.config.network
         url = meeting_point_url(network.meeting_point)
-        if not url or self._tasks:
+        if not url or not network.relay or self._tasks:
             return
         if ":" in network.host:
             # Windows listens on IPv6 only then, and the data bridge needs 127.0.0.1.
@@ -290,6 +322,8 @@ class MeetingPoint:
         if self._ending:
             await asyncio.gather(*self._ending, return_exceptions=True)
         self.state = OFF
+        self.usage = None
+        self._down_since, self._told_down = None, False
 
     # -- the socket to the meeting point -----------------------------------
     async def _run(self, url: str) -> None:
@@ -373,6 +407,7 @@ class MeetingPoint:
         kind = message.get("type")
         if kind == "usage":
             self.usage = {k: message.get(k) for k in ("connections", "turn", "resetAt")}
+            await self._tell_usage()
             return
         session_id = message.get("session")
         if not isinstance(session_id, str) or not SESSION.fullmatch(session_id):
@@ -388,6 +423,50 @@ class MeetingPoint:
             session = self.sessions.get(session_id)
             if session is not None and not session.connected:
                 await self._end(session_id, tell=False)
+
+    async def _tell_usage(self) -> None:
+        """Tells the owner once when a count reaches 80% and once at 100%,
+        each day."""
+        usage = self.usage or {}
+        if usage.get("resetAt") != self._told_day:
+            self._told_day, self._told = usage.get("resetAt"), {}
+        for count in ("connections", "turn"):
+            part = usage.get(count)
+            level = part.get("level") if isinstance(part, dict) else None
+            if LEVELS.get(level, 0) <= self._told.get(count, 0):
+                continue
+            self._told[count] = LEVELS[level]
+            at = local_time(usage.get("resetAt"))
+            until = f"until {at}" if at else "for today"
+            await self.core.bus.publish(
+                Event(
+                    type="relay_paused" if level == "paused" else "relay_usage",
+                    level="error" if level == "paused" else "warn",
+                    message=CAP_WORDS[(count, level)].format(until=until),
+                    data={"count": count, "reset_at": usage.get("resetAt")},
+                )
+            )
+
+    async def _watch_outage(self, now: float) -> None:
+        """Tells the owner once per outage when the meeting point has been
+        out of reach for OUTAGE_SECONDS: apps then only work at home."""
+        if self.state not in ("connecting", "cant_reach"):  # the rest say why on their own
+            self._down_since, self._told_down = None, False
+            return
+        if self._down_since is None:
+            self._down_since = now
+        if self._told_down or now - self._down_since < OUTAGE_SECONDS:
+            return
+        self._told_down = True
+        await self.core.bus.publish(
+            Event(
+                type="meeting_point_down",
+                level="error",
+                message="Can't reach the meeting point, so apps only reach this PC "
+                "on the home Wi-Fi",
+                data={"state": self.state},
+            )
+        )
 
     # -- one app ------------------------------------------------------------
     async def _offer(self, session_id: str, message: dict[str, Any]) -> None:
@@ -502,6 +581,7 @@ class MeetingPoint:
         while True:
             await asyncio.sleep(SWEEP_EVERY)
             now = time.monotonic()
+            await self._watch_outage(now)
             for session in list(self.sessions.values()):
                 waited_out = not session.connected and now - session.since > WAITING_SECONDS
                 quiet = (

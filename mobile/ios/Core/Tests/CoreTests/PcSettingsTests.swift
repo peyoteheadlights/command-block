@@ -108,6 +108,36 @@ final class PcSettingsTests: XCTestCase {
         XCTAssertEqual(path(2), "/api/notifications/test?channel=discord")
     }
 
+    func testHowAppsReachThisPCReadsAndSavesThroughTheAgent() async throws {
+        let c = client()
+        let reach = """
+            {"relay": true, "tailscale": false, "tailscale_moving": false, "meeting_point_set": true,
+             "state": "connected", "usage": {"connections": {"level": "ok", "used": 3, "limit": 50}, "turn": null, "resetAt": 0}}
+            """
+        StubAgent.json(reach)
+        StubAgent.json(reach.replacingOccurrences(of: "\"relay\": true", with: "\"relay\": false"))
+        StubAgent.json(reach)
+        let read = try await c.appsReach()
+        XCTAssertEqual(path(0), "/api/apps-reach")
+        XCTAssertEqual(PcSettings.reachStatus(strings, read).text, strings.t("reach.connected"))
+        XCTAssertEqual(PcSettings.reachStatus(strings, read).good, true)
+        XCTAssertEqual(PcSettings.reachUsed(strings, read), strings.t("reach.used", ["used": "3", "limit": "50"]))
+        let off = try await c.setAppsReach(relay: false)
+        XCTAssertEqual(StubAgent.requests[1].request.httpMethod, "PUT")
+        XCTAssertEqual(body(1), ["relay": .bool(false)])
+        XCTAssertEqual(PcSettings.reachStatus(strings, off).text, strings.t("reach.home_only"))
+        XCTAssertNil(PcSettings.reachUsed(strings, off))
+        _ = try await c.setAppsReach(tailscaleOff: true)
+        XCTAssertEqual(body(2), ["tailscale": .bool(false)])
+    }
+
+    func testTheReachLineSaysWhenTheMeetingPointCantBeUsed() {
+        let on = AppsReach(relay: true, meetingPointSet: true, state: "cant_reach")
+        XCTAssertEqual(PcSettings.reachStatus(strings, on).text, strings.t("reach.cant_reach"))
+        XCTAssertEqual(PcSettings.reachStatus(strings, AppsReach(meetingPointSet: false)).text, strings.t("reach.no_address"))
+        XCTAssertEqual(PcSettings.reachStatus(strings, AppsReach(relay: false, tailscale: true)).text, strings.t("reach.relay_off"))
+    }
+
     func testKeepAwakeSaysWhatWindowsDoesNow() {
         let running = PowerStatus(supported: true, enabled: true, active: true, running: ["Survival"], stillSleeps: ["lid_sleeps", "something_new"])
         XCTAssertEqual(PcSettings.awake(strings, running), strings.t("awake.active", ["names": "Survival"]))

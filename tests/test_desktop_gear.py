@@ -148,17 +148,50 @@ def test_the_startup_check_says_what_it_found(qapp, agent_http):
     )
 
 
+def tick(page, words):
+    found = [b for b in page.findChildren(QtWidgets.QCheckBox) if b.text() == words]
+    assert found and found[0].isVisibleTo(page), words
+    found[0].click()
+
+
+def test_simple_mode_shows_relay_and_hides_tailscale(qapp, agent_http, monkeypatch):
+    tailscale_ready(agent_http, monkeypatch)
+    tailscale_is(monkeypatch, connected=True)
+    _window, page = gear(qapp, agent_http, "pc")
+    shows(qapp, page, "Relay: phone and desktop apps reach this PC from anywhere")
+    assert "Tailscale" not in shown_buttons(page)
+    assert "Signed in as jo@example.com" not in shown_text(page)  # no Tailscale card
+    assert "No meeting point address is saved yet" in shown_text(page)
+    tick(page, "Relay: phone and desktop apps reach this PC from anywhere")
+    core = agent_http.agent.app.state.core
+    wait_for(qapp, lambda: core.config.network.relay is False)
+    wait_for(qapp, lambda: "Home network only" in shown_text(page))
+
+
+def test_ticking_tailscale_in_technical_mode_opens_its_step(qapp, agent_http, monkeypatch):
+    tailscale_ready(agent_http, monkeypatch)
+    tailscale_is(monkeypatch, installed=False)
+    window, page = gear(qapp, agent_http, "pc")
+    window.set_mode(True)
+    page.load()
+    shows(qapp, page, "Tailscale (agent listens on the tailnet address)")
+    tick(page, "Tailscale (agent listens on the tailnet address)")
+    assert window.screen_name == "Tailscale"
+
+
 def test_use_a_different_account_runs_from_the_tailscale_card(qapp, agent_http, monkeypatch):
     tailscale_ready(agent_http, monkeypatch)
     tailscale_is(monkeypatch, connected=True)
     pc = FakePC()
     window, page = gear(qapp, agent_http, "pc", pc)
-    wait_for(qapp, lambda: "Signed in as jo@example.com" in shown_text(page))
+    window.set_mode(True)  # the Tailscale card shows in Technical mode
+    page.load()
+    wait_for(qapp, lambda: "jo@example.com" in shown_text(page))
     tailscale_is(monkeypatch, connected=False)
     button(page, "Use a different account").click()
     assert window.screen_name == "Tailscale"
     wait_for(qapp, lambda: pc.tailscale_logouts == 1 and pc.tailscale_ups == 1)
-    button(page, "Open Tailscale's Share page").click()
+    button(page, "Open the Tailscale admin console").click()
     assert pc.opened[-1].startswith("https://login.tailscale.com/admin/")
 
 
@@ -556,8 +589,9 @@ def test_an_agent_only_pc_says_where_its_tailscale_is_changed(
     sign_in(qapp, window)
     on_all_servers(qapp, window)
     wait_for(qapp, lambda: window.role == "owner" and window.agent_only)
+    window.set_mode(True)  # the Tailscale card shows in Technical mode
     window.pc.set_setting("section:PC settings", "pc")
     window.tools["gear"].click()
     page = window.gear.sections["pc"]
-    wait_for(qapp, lambda: "Tailscale's own icon on 100.64.0.7" in shown_text(page))
+    wait_for(qapp, lambda: "own tray app on 100.64.0.7" in shown_text(page))
     assert "Open Command Block there" not in shown_text(page)

@@ -2622,8 +2622,6 @@
 "desktop.tailscale.install_failed": ["Tailscale's setup stopped with error {code}.", "msiexec exited with {code}."],
 "desktop.tailscale.unfinished": ["The sign-in didn't finish. Select Retry to open the sign-in page again.", "Tailscale didn't connect within 10 minutes."],
 "desktop.tailscale.up_failed": ["Tailscale couldn't connect: {why}", "tailscale up failed: {why}"],
-"desktop.tray.finish_setup": ["Finish setup: reach your servers from your phone", "Finish setup: Tailscale"],
-"desktop.tray.setup_unfinished": ["Setup isn't finished", "Tailscale step skipped"],
 "desktop.connect.title": ["Connect to a PC", "Connect to a PC"],
 "desktop.connect.words": ["First paste the Tailscale share link the PC's owner sent you, and accept it in your browser. Then paste the pairing link or invite. Both start with https://.", "Paste the Tailscale share link (login.tailscale.com) first, then a pairing link or invite link. The certificate fingerprint in it is checked before anything is sent."],
 "desktop.connect.link": ["Share link, pairing link or invite", "Tailscale share link, pairing link or invite link"],
@@ -3816,5 +3814,17 @@
 "farview.rebuild": ["Rebuild far view", "Delete LOD data"],
 "farview.rebuild_hint": ["Deletes the far-view data so it's built again from the world. Use it if far land looks wrong. The server must be stopped.", "Deletes DistantHorizons.sqlite*, plugins/DHSupport/data.sqlite*, vss-lod/ and lss-lod/. Server must be stopped."],
 "farview.rebuild_ask": ["Delete the far-view data? It's built again as people play.", "Delete all LOD data?"],
-"farview.rebuilt": ["Deleted {files} far-view files ({size}).", "Deleted {files} files, {size}."]
+"farview.rebuilt": ["Deleted {files} far-view files ({size}).", "Deleted {files} files, {size}."],
+"reach.title": ["How apps reach this PC", "How apps reach this PC"],
+"reach.relay": ["Relay: phone and desktop apps reach this PC from anywhere", "Relay (meeting point, WebRTC)"],
+"reach.tailscale": ["Tailscale", "Tailscale (agent listens on the tailnet address)"],
+"reach.home_only": ["Home network only: apps reach this PC only on the home Wi-Fi.", "Home network only: LAN address only."],
+"reach.no_address": ["No meeting point address is saved yet, so apps only reach this PC on the home Wi-Fi.", "network.meeting_point is empty: LAN only."],
+"reach.connected": ["Apps can reach this PC from anywhere.", "Meeting point: connected."],
+"reach.connecting": ["Connecting to the meeting point...", "Meeting point: connecting."],
+"reach.cant_reach": ["Can't reach the meeting point right now. Home Wi-Fi still works.", "Meeting point unreachable. LAN still works."],
+"reach.used": ["Outside connections today: {used} of {limit}", "Connections today: {used}/{limit}"],
+"reach.relay_on": ["Relay is on.", "Relay on."],
+"reach.relay_off": ["Relay is off.", "Relay off."],
+"reach.tailscale_off": ["Tailscale is off. The agent restarts on this PC only.", "Tailscale off: agent restarting on 127.0.0.1."]
 }

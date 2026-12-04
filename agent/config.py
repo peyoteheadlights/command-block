@@ -268,6 +268,9 @@ class NetworkSettings(Section):
     # Where apps meet this PC when they aren't on the same Wi-Fi
     # (agent/meetingpoint.py). Empty means off.
     meeting_point: str = ""
+    # "How apps reach this PC": Relay means through the meeting point. Off
+    # with Tailscale off too means home network only.
+    relay: bool = True
 
 
 @dataclass(frozen=True)

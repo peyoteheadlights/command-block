@@ -43,6 +43,24 @@ data class SettingsSaved(
     val rejected: Map<String, String> = emptyMap(),
 )
 
+/** Today's outside connections at the meeting point. */
+@Serializable
+data class ReachCount(val used: Int = 0, val limit: Int = 0)
+
+@Serializable
+data class ReachUsage(val connections: ReachCount? = null)
+
+/** How apps reach this PC (GET/PUT /api/apps-reach). Both off means home network only. */
+@Serializable
+data class AppsReach(
+    val relay: Boolean = true,
+    val tailscale: Boolean = false,
+    @SerialName("tailscale_moving") val tailscaleMoving: Boolean = false,
+    @SerialName("meeting_point_set") val meetingPointSet: Boolean = false,
+    val state: String = "off",
+    val usage: ReachUsage? = null,
+)
+
 @Serializable
 data class MaintenanceSet(val ok: Boolean = false, val maintenance: Boolean = false)
 
@@ -325,6 +343,20 @@ object PcSettings {
     /** Why Windows can still sleep, only for reasons that have words. */
     fun stillSleeps(strings: Strings, power: PowerStatus): List<String> =
         power.stillSleeps.map { "awake.still_$it" }.filter(strings::has).map(strings::t)
+
+    // ------------------------------------------------------------ how apps reach this PC
+    /** The line under the switches, and whether it is good (true), a problem (false) or neutral (null). */
+    fun reachStatus(strings: Strings, reach: AppsReach): Pair<String, Boolean?> = when {
+        !reach.relay -> strings.t(if (reach.tailscale || reach.tailscaleMoving) "reach.relay_off" else "reach.home_only") to null
+        !reach.meetingPointSet -> strings.t("reach.no_address") to false
+        reach.state == "connected" || reach.state == "connecting" -> strings.t("reach.${reach.state}") to true
+        else -> strings.t("reach.cant_reach") to false
+    }
+
+    /** "Outside connections today: 3 of 50", only while Relay is on and the count is known. */
+    fun reachUsed(strings: Strings, reach: AppsReach): String? =
+        reach.usage?.connections?.takeIf { reach.relay && it.limit > 0 }
+            ?.let { strings.t("reach.used", "used" to it.used.toString(), "limit" to it.limit.toString()) }
 
     // ------------------------------------------------------------ start with Windows
     fun verdict(report: StartupReport): String = "startup.${report.verdict.replace(' ', '_')}"

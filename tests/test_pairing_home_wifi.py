@@ -381,3 +381,12 @@ def test_the_link_offers_only_the_home_address_the_agent_listens_on(monkeypatch)
     assert pairing.home_address() is None, "the agent couldn't listen there"
     pairing.listening_on_home("192.168.1.30")
     assert pairing.home_address() == "192.168.1.30"
+
+
+def test_relay_off_drops_the_meeting_point_from_the_link(https, monkeypatch):
+    monkeypatch.setattr(type(https), "tls_hostname", property(lambda self: "pc.example.com"))
+    monkeypatch.setenv("MCSC_RELAY_PC_ID", PC_ID)
+    monkeypatch.setenv("MCSC_RELAY_SECRET", "s" * 43)
+    https.set("network.meeting_point", "https://meet.example.workers.dev")
+    https.set("network.relay", False)
+    assert "mp" not in _params(pairing.pairing_code(https))

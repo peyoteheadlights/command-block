@@ -15,6 +15,7 @@ Statuses:
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import shutil
 import sys
@@ -27,6 +28,7 @@ from .appinfo import default_env_path
 from .minecraft.java import detect_java
 from .security.tls import inspect_certificate, verify_endpoint
 from .tailscale import tailscale_status
+from .tailscale_watch import TAILSCALE_RANGE
 
 OK, WARN, FAIL, UNKNOWN, SKIP = "OK", "WARN", "FAIL", "UNKNOWN", "SKIP"
 
@@ -155,6 +157,7 @@ def run_diagnostics(config, deep: bool = False, data_plan=None) -> Report:
     _data_folder(report, config, data_plan)
     _https(report, config, deep)
     _tailscale(report, config)
+    _meeting_point(report, config)
     _authentication(report, config)
     _notifications(report, config)
     _windows_startup(report, config)
@@ -745,8 +748,14 @@ def _tls_handshake(report: Report, config, section: str) -> None:
 
 
 def _tailscale(report: Report, config) -> None:
-    """Whether the Tailscale client reports this machine connected."""
+    """Whether the Tailscale client reports this machine connected. Only
+    checked while the agent listens on a Tailscale address."""
     section = "Tailscale"
+    if not _on_tailscale(config.network.host):
+        report.add(
+            section, Check("Tailscale", SKIP, "off", "Apps don't reach this PC through Tailscale.")
+        )
+        return
     status = tailscale_status()
     if not status["cli_found"]:
         report.add(
@@ -808,6 +817,27 @@ def _tailscale(report: Report, config) -> None:
                 "Tailscale is installed but not connected. Run: tailscale up",
             ),
         )
+
+
+def _on_tailscale(host: str) -> bool:
+    try:
+        return ipaddress.ip_address(host) in TAILSCALE_RANGE
+    except ValueError:
+        return False
+
+
+def _meeting_point(report: Report, config) -> None:
+    """Whether apps can reach this PC from outside through the meeting point."""
+    network = config.network
+    if not network.relay:
+        check = Check("Meeting point", SKIP, "off", "Relay is off in How apps reach this PC.")
+    elif not network.meeting_point.strip():
+        check = Check(
+            "Meeting point", WARN, "no address", "Apps only reach this PC on the home Wi-Fi."
+        )
+    else:
+        check = Check("Meeting point", OK, "address set", network.meeting_point)
+    report.add("Meeting point", check)
 
 
 def _authentication(report: Report, config) -> None:

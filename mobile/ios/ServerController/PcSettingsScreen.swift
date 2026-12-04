@@ -20,6 +20,7 @@ final class PcPages {
 
     private(set) var view = PageRead<PcSettingsView>()
     private(set) var power: PowerStatus?
+    private(set) var reach: AppsReach?
     private(set) var update: UpdateStatus?
     private(set) var oldCopy: OldCopy?
     private(set) var sizes: ExportSizes?
@@ -57,6 +58,7 @@ final class PcPages {
         // Asked for together. The rest is shown when the PC answers; a part
         // it can't read is left out.
         async let power = try? client.power()
+        async let reach = try? client.appsReach()
         async let latest = try? client.updates()
         async let old = try? client.oldCopy()
         async let asks = try? client.yourPcs()
@@ -69,6 +71,7 @@ final class PcPages {
             view = PageRead(value: view.value, problem: problem)
         }
         self.power = await power
+        self.reach = await reach
         let update = await latest
         if updating == nil { self.update = update }
         oldCopy = (await old)?.oldCopy
@@ -124,6 +127,21 @@ final class PcPages {
             view = PageRead(value: try await client.pcSettings())
             if key == "power.keep_awake" { power = try? await client.power() }
             return Said(text: result.good ? done : result.text, good: result.good)
+        }
+    }
+
+    func relay(_ on: Bool) async {
+        await run("reach") { client in
+            reach = try await client.setAppsReach(relay: on)
+            return Said(text: strings.t(on ? "reach.relay_on" : "reach.relay_off"), good: true)
+        }
+    }
+
+    /// The agent restarts, so the phone drops for a moment. The agent refuses when the phone came in through Tailscale.
+    func tailscaleOff() async {
+        await run("reach") { client in
+            reach = try await client.setAppsReach(tailscaleOff: true)
+            return Said(text: strings.t("reach.tailscale_off"), good: true)
         }
     }
 
@@ -417,6 +435,9 @@ struct PcSettingsScreen: View {
                     }
                 }
             }
+            if let reach = pages.reach {
+                reachSection(reach)
+            }
             if let view = pages.view.value {
                 Section(model.t("awake.title")) {
                     Toggle(isOn: Binding(get: { PcSettings.keepAwake(view) }, set: { on in Task { await pages.keepAwake(on) } })) {
@@ -516,6 +537,27 @@ struct PcSettingsScreen: View {
                 Text(model.t("mobile.pc.updating_hint")).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
             .padding()
+        }
+    }
+
+    /// Relay, and in Technical mode Tailscale. Turning Tailscale on happens on the PC.
+    private func reachSection(_ reach: AppsReach) -> some View {
+        let pages = model.pcSettings
+        let tailscale = reach.tailscale || reach.tailscaleMoving
+        let status = PcSettings.reachStatus(model.strings, reach)
+        return Section(model.t("reach.title")) {
+            Toggle(model.t("reach.relay"), isOn: Binding(get: { reach.relay }, set: { on in Task { await pages.relay(on) } }))
+                .disabled(pages.busy != nil)
+                .frame(minHeight: 44)
+            if model.technical || tailscale {
+                Toggle(model.t("reach.tailscale"), isOn: Binding(get: { tailscale }, set: { _ in Task { await pages.tailscaleOff() } }))
+                    .disabled(!tailscale || pages.busy != nil)
+                    .frame(minHeight: 44)
+            }
+            Text(status.text).foregroundStyle(status.good == true ? .green : status.good == false ? .red : .secondary)
+            if let used = PcSettings.reachUsed(model.strings, reach) {
+                Text(used).font(.footnote).foregroundStyle(.secondary)
+            }
         }
     }
 

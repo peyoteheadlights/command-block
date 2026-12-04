@@ -3302,6 +3302,20 @@ class TailscaleState(Open):
     error: str | None = None
 
 
+class AppsReach(Open):
+    relay: bool = Field(description="apps reach this PC through the meeting point")
+    tailscale: bool = Field(description="the agent listens on its Tailscale address")
+    tailscale_moving: bool
+    meeting_point_set: bool = Field(description="network.meeting_point has an address")
+    state: str = Field(
+        description="the meeting point: off, connecting, connected, cant_reach, "
+        "wrong_secret, replaced or broken"
+    )
+    usage: dict[str, Any] | None = Field(
+        None, description="the meeting point's count for today: connections, turn, resetAt"
+    )
+
+
 # ------------------------------------------------------------ Discord bot
 class DiscordStatus(Open):
     token_set: bool

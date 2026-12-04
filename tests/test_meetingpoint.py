@@ -108,7 +108,7 @@ def make_agent(tmp_path, cert_dir, monkeypatch):
     monkeypatch.setenv(meetingpoint.SECRET_ENV, SECRET)
 
     def _make(url: str, port: int = 9):
-        network = SimpleNamespace(meeting_point=url, port=port, host="127.0.0.1")
+        network = SimpleNamespace(meeting_point=url, port=port, host="127.0.0.1", relay=True)
         config = SimpleNamespace(network=network, env_path=tmp_path / ".env", cert_dir=cert_dir)
         point = meetingpoint.MeetingPoint(SimpleNamespace(config=config))
         return point
@@ -571,3 +571,104 @@ async def test_a_quiet_bridge_is_closed(monkeypatch):
     finally:
         server.close()
     assert channel.closed
+
+
+async def test_relay_off_keeps_the_meeting_point_off(make_agent):
+    point = make_agent("ws://127.0.0.1:9")
+    point.core.config.network.relay = False
+    point.start()
+    assert point.status()["state"] == "off"
+
+
+# ------------------------------------------------------------ G3 cap alerts
+class Bus:
+    def __init__(self) -> None:
+        self.events = []
+
+    async def publish(self, event) -> None:
+        self.events.append(event)
+
+
+def usage(connections: str, turn: str | None = None, reset="2026-12-05T00:00:00.000Z"):
+    return json.dumps(
+        {
+            "type": "usage",
+            "connections": {"level": connections, "used": 1, "limit": 200},
+            "turn": None if turn is None else {"level": turn, "usedBytes": 1, "limitBytes": 2},
+            "resetAt": reset,
+        }
+    )
+
+
+def told(point) -> list[tuple[str, str]]:
+    return [(e.type, e.message) for e in point.core.bus.events]
+
+
+async def test_the_owner_is_told_at_80_and_100_percent_once_each(make_agent):
+    point = make_agent("ws://127.0.0.1:9")
+    point.core.bus = Bus()
+    await point._handle(usage("ok"))  # 79%
+    assert told(point) == []
+    await point._handle(usage("warn"))  # 80%
+    await point._handle(usage("warn"))
+    [(kind, message)] = told(point)
+    assert kind == "relay_usage" and "80%" in message
+    await point._handle(usage("paused"))  # 100%
+    await point._handle(usage("paused"))
+    kind, message = told(point)[1]
+    reset = meetingpoint.local_time("2026-12-05T00:00:00.000Z")
+    assert kind == "relay_paused"
+    assert message == f"Outside connections are paused until {reset}. Home Wi-Fi still works."
+    assert len(told(point)) == 2
+    # A new day starts the count again.
+    await point._handle(usage("warn", reset="2026-12-06T00:00:00.000Z"))
+    assert len(told(point)) == 3
+
+
+async def test_the_backup_relay_running_out_has_its_own_words(make_agent):
+    point = make_agent("ws://127.0.0.1:9")
+    point.core.bus = Bus()
+    await point._handle(usage("ok", turn="paused"))
+    [(kind, message)] = told(point)
+    assert kind == "relay_paused" and "Home Wi-Fi still works" in message
+    assert "Outside connections are paused" not in message  # direct ones still work
+
+
+def test_the_reset_time_is_this_pcs_own_clock(monkeypatch):
+    monkeypatch.setenv("TZ", "Africa/Cairo")
+    import time as _time
+
+    _time.tzset()
+    try:
+        assert meetingpoint.local_time("2026-12-05T00:00:00.000Z") == "02:00"
+        assert meetingpoint.local_time("not a time") is None
+        assert meetingpoint.local_time(None) is None
+    finally:
+        monkeypatch.delenv("TZ")
+        _time.tzset()
+
+
+async def test_an_unreadable_reset_time_isnt_guessed(make_agent):
+    point = make_agent("ws://127.0.0.1:9")
+    point.core.bus = Bus()
+    await point._handle(usage("paused", reset="soon"))
+    [(_kind, message)] = told(point)
+    assert message == "Outside connections are paused for today. Home Wi-Fi still works."
+
+
+async def test_cant_reach_the_meeting_point_is_told_once_after_ten_minutes(make_agent):
+    point = make_agent("ws://127.0.0.1:9")
+    point.core.bus = Bus()
+    point.state = "cant_reach"
+    await point._watch_outage(now=1000.0)
+    await point._watch_outage(now=1000.0 + 599)
+    assert told(point) == []
+    await point._watch_outage(now=1000.0 + 601)
+    await point._watch_outage(now=1000.0 + 900)
+    assert [kind for kind, _ in told(point)] == ["meeting_point_down"]
+    point.state = "connected"  # back: the next outage is told again
+    await point._watch_outage(now=2000.0)
+    point.state = "cant_reach"
+    await point._watch_outage(now=2001.0)
+    await point._watch_outage(now=2700.0)
+    assert len(told(point)) == 2

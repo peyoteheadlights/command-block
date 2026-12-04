@@ -256,6 +256,7 @@ class PCSettings(Section):
                 "mod_files",
                 "server_user",
                 "maintenance",
+                "apps_reach",
                 "tailscale",
                 "wake",
                 "export",
@@ -288,8 +289,16 @@ class PCSettings(Section):
             lambda state: self.fill("server_user", self.server_user_card(state)),
         )
         self.call("GET", "/export", lambda sizes: self.fill("export", self.export_card(sizes)))
+        self.call(
+            "GET",
+            "/apps-reach",
+            lambda s: self.fill("apps_reach", self.apps_reach_card(s)),
+            failed=lambda *_: self.fill("apps_reach"),  # an older agent has no such setting
+        )
         if agent.place == "this PC":
             self.call("GET", "/tailscale", self.show_tailscale)
+        elif not mode["technical"]:
+            self.fill("tailscale")
         else:
             frame, layout = card(text("security.tailscale"))
             words = (
@@ -655,8 +664,61 @@ class PCSettings(Section):
         layout.addWidget(box)
         return frame
 
+    # -------------------------------------------------------- how apps reach this PC
+    def apps_reach_card(self, state: dict) -> QFrame:
+        """Relay (the meeting point), and in Technical mode Tailscale. Both
+        off means home network only."""
+        frame, layout = card(text("reach.title"))
+        relay = QCheckBox(text("reach.relay"))
+        relay.setChecked(bool(state.get("relay")))
+        relay.toggled.connect(
+            lambda on: self.call(
+                "PUT",
+                "/apps-reach",
+                self.then_reload(text("reach.relay_on" if on else "reach.relay_off")),
+                body={"relay": on},
+            )
+        )
+        layout.addWidget(relay)
+        tailscale_on = bool(state.get("tailscale") or state.get("tailscale_moving"))
+        if mode["technical"] or tailscale_on:
+            box = QCheckBox(text("reach.tailscale"))
+            box.setChecked(tailscale_on)
+            # Turning it on installs and signs in on this PC: the Tailscale step.
+            box.setEnabled(tailscale_on or self.window_.agent.place == "this PC")
+            box.toggled.connect(self.set_tailscale)
+            layout.addWidget(box)
+        usage = (state.get("usage") or {}).get("connections") or {}
+        if not state.get("relay"):
+            words, look = text("reach.home_only" if not tailscale_on else "reach.relay_off"), "sub"
+        elif not state.get("meeting_point_set"):
+            words, look = text("reach.no_address"), "problem"
+        elif state.get("state") in ("connected", "connecting"):
+            words, look = text(f"reach.{state['state']}"), "ok"
+        else:
+            words, look = text("reach.cant_reach"), "problem"
+        layout.addWidget(label(words, look))
+        if state.get("relay") and usage.get("limit"):
+            layout.addWidget(label(text("reach.used", **usage), "muted"))
+        return frame
+
+    def set_tailscale(self, on: bool) -> None:
+        if on:
+            self.window_.show_screen("Tailscale")
+            return
+        self.call(
+            "PUT",
+            "/apps-reach",
+            self.then_reload(text("reach.tailscale_off")),
+            body={"tailscale": False},
+        )
+
     # -------------------------------------------------------- Tailscale
     def show_tailscale(self, state: dict) -> None:
+        """Only in Technical mode, or while the agent is on Tailscale."""
+        if not (mode["technical"] or state.get("moved")):
+            self.fill("tailscale")
+            return
         frame, layout = card(text("security.tailscale"))
         connected = state.get("connected")
         layout.addWidget(
