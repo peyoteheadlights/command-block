@@ -7,6 +7,7 @@ import io.github.peyoteheadlights.mcsc.core.AgentClient
 import io.github.peyoteheadlights.mcsc.core.AlertState
 import io.github.peyoteheadlights.mcsc.core.IconCache
 import io.github.peyoteheadlights.mcsc.core.Pairer
+import io.github.peyoteheadlights.mcsc.core.Pairing
 import io.github.peyoteheadlights.mcsc.core.RequestLog
 import io.github.peyoteheadlights.mcsc.core.Strings
 import io.github.peyoteheadlights.mcsc.core.WidgetSnapshot
@@ -50,6 +51,11 @@ class AppGraph(private val context: Context) {
         return AgentClient(pairing, token = vault::token, onSignedOut = ::signedOutByPc, log = log, baseClient = http)
             .also { cached = it }
     }
+
+    /** Another PC of the account: the same sign-in, its own pinned certificate.
+     * A 401 there never signs this phone out of the paired PC. */
+    fun clientFor(pairing: Pairing): AgentClient =
+        AgentClient(pairing, token = vault::token, log = log, strict = true, baseClient = http)
 
     fun pairer(): Pairer = Pairer(shared.apiRange, http, log)
 

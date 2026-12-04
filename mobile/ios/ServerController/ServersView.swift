@@ -60,6 +60,9 @@ struct ServersListView: View {
                         }
                     }
                 }
+                if !model.elsewhere.others.isEmpty || (!(model.rented.list.value?.servers ?? []).isEmpty && !model.servers.isEmpty) {
+                    Section(model.elsewhere.hereName(model.strings)) {}
+                }
                 ForEach(grouped.indices, id: \.self) { index in
                     let group = grouped[index]
                     Section {
@@ -80,6 +83,7 @@ struct ServersListView: View {
                     }
                 }
                 RentedSection()
+                ElsewhereSection(search: search)
             }
             .refreshable {
                 await model.refreshServers()

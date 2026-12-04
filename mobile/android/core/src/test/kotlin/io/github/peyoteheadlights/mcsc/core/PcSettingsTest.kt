@@ -292,6 +292,31 @@ class PcSettingsTest {
         }
     }
 
+    @Test
+    fun `other PCs are asked only where the paired PC lists an address and a fingerprint`() {
+        val list = Json { ignoreUnknownKeys = true }.decodeFromString(
+            YourPcs.serializer(),
+            """{"this_pc": "a", "joined": true, "pcs": [
+                {"id": "a", "name": "Main PC", "address": "10.0.0.1", "port": 8765, "fingerprint": "${"a".repeat(64)}", "this": true, "reach": {}},
+                {"id": "b", "name": "Gaming PC", "address": "10.0.0.2", "port": 9000, "fingerprint": "${"b".repeat(64)}", "this": false, "reach": {}},
+                {"id": "c", "name": "Old laptop", "address": null, "port": null, "fingerprint": null, "this": false, "reach": {}}]}""",
+        )
+        assertEquals(listOf("b"), OtherPcs.reachable(list).map { it.id })
+        assertEquals(Pairing("10.0.0.2", 9000, "b".repeat(64)), OtherPcs.pairing(OtherPcs.reachable(list).single()))
+        assertEquals("Main PC", OtherPcs.hereName(strings, list))
+        assertEquals(strings.t("desktop.pcs.this_pc"), OtherPcs.hereName(strings, YourPcs()))
+    }
+
+    @Test
+    fun `another PC's server gets the button that PC takes now`() {
+        val row = ServerRow(id = "s", name = "Survival")
+        assertEquals("stop" to true, OtherPcs.mainAction(row.copy(label = "online", can = listOf("stop", "restart"))))
+        assertEquals("force_stop" to true, OtherPcs.mainAction(row.copy(label = "stopping", can = listOf("force_stop"))))
+        assertEquals("start" to true, OtherPcs.mainAction(row.copy(label = "offline", can = listOf("start"))))
+        assertEquals("start" to false, OtherPcs.mainAction(row.copy(label = "crashed")))
+        assertEquals("stop" to false, OtherPcs.mainAction(row.copy(label = "starting")))
+    }
+
     // ------------------------------------------------------------ the app update
     private val upToDate = UpdateStatus(current = "1.9.0", checkedAt = 1.0, canInstall = true)
     private val ready = upToDate.copy(available = true, latest = Release("1.10.0", notes = "- Faster\n\n* Moderators\n"))

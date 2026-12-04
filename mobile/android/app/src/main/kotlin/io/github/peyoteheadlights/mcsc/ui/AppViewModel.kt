@@ -215,6 +215,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var rented = RentedPages(accountScope, { client() }, { prefs.lastProblem = it.key })
         private set
 
+    /** The owner's other PCs and their servers (All servers). */
+    var elsewhere = ElsewherePages(accountScope, { client() }, graph::clientFor)
+        private set
+
     private fun newAccountScope() = CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[Job]))
 
     /** Drops every page of the account that was signed in. */
@@ -229,6 +233,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         pcSettings = PcPages(accountScope, { client() }, { prefs.lastProblem = it.key })
         discord = DiscordPages(accountScope, { client() }, { prefs.lastProblem = it.key })
         rented = RentedPages(accountScope, { client() }, { prefs.lastProblem = it.key })
+        elsewhere = ElsewherePages(accountScope, { client() }, graph::clientFor)
     }
 
     /** An invite scanned or pasted: opened once the phone is paired with its PC. */
@@ -518,6 +523,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshServers() {
         val client = client() ?: return
         servers = servers.copy(refreshing = true)
+        elsewhere.load()
         viewModelScope.launch {
             try {
                 val list = client.servers()

@@ -299,6 +299,33 @@ final class PcSettingsTests: XCTestCase {
         return status
     }
 
+    func testOtherPCsAreAskedOnlyWhereThePairedPCListsAnAddressAndAFingerprint() throws {
+        let a = String(repeating: "a", count: 64), b = String(repeating: "b", count: 64)
+        let list = try JSONDecoder().decode(YourPcs.self, from: Data("""
+            {"this_pc": "a", "joined": true, "pcs": [
+              {"id": "a", "name": "Main PC", "address": "10.0.0.1", "port": 8765, "fingerprint": "\(a)", "this": true, "reach": {}},
+              {"id": "b", "name": "Gaming PC", "address": "10.0.0.2", "port": 9000, "fingerprint": "\(b)", "this": false, "reach": {}},
+              {"id": "c", "name": "Old laptop", "address": null, "port": null, "fingerprint": null, "this": false, "reach": {}}]}
+            """.utf8))
+        XCTAssertEqual(OtherPcs.reachable(list).map(\.id), ["b"])
+        XCTAssertEqual(OtherPcs.pairing(OtherPcs.reachable(list)[0]), Pairing(host: "10.0.0.2", port: 9000, fingerprint: b))
+        XCTAssertEqual(OtherPcs.hereName(strings, list), "Main PC")
+        XCTAssertEqual(OtherPcs.hereName(strings, YourPcs()), strings.t("desktop.pcs.this_pc"))
+    }
+
+    func testAnotherPCsServerGetsTheButtonThatPCTakesNow() throws {
+        func row(_ label: String, _ can: [String] = []) throws -> ServerRow {
+            let json = #"{"id": "s", "name": "Survival", "state": "x", "label": "\#(label)", "can": \#(can)}"#
+            return try JSONDecoder().decode(ServerRow.self, from: Data(json.utf8))
+        }
+        func pick(_ r: ServerRow) -> String { let (action, can) = OtherPcs.mainAction(r); return "\(action) \(can)" }
+        XCTAssertEqual(pick(try row("online", ["stop", "restart"])), "stop true")
+        XCTAssertEqual(pick(try row("stopping", ["force_stop"])), "force_stop true")
+        XCTAssertEqual(pick(try row("offline", ["start"])), "start true")
+        XCTAssertEqual(pick(try row("crashed")), "start false")
+        XCTAssertEqual(pick(try row("starting")), "stop false")
+    }
+
     func testTheUpdateScreensStates() {
         XCTAssertEqual(PcUpdate.shows(upToDate), .upToDate)
         XCTAssertEqual(PcUpdate.shows(ready), .ready)

@@ -60,6 +60,9 @@ fun ServersScreen(
     val inMode = if (vm.technical) ui.list else ui.list.filter { !it.test }
     val shownIds = grouped.flatMap { (_, rows) -> rows.map { it.id } }
     val owner = vm.me?.isOwner != false
+    val rentedCount = vm.rented.list.value?.servers?.size ?: 0
+    // The search box shows once there are two servers anywhere: here, rented or on other PCs.
+    val everywhere = inMode.size + rentedCount + vm.elsewhere.others.sumOf { it.rows?.size ?: 0 }
     // Rented servers: an agent without them answers 404 and none show.
     LaunchedEffect(vm.me?.user) { vm.rented.load() }
     Binder(vm, current = null) {
@@ -88,7 +91,7 @@ fun ServersScreen(
                 LazyColumn(contentPadding = ScreenPadding, verticalArrangement = Gap, modifier = Modifier.fillMaxSize()) {
                     ui.problem?.let { problem -> item { ProblemNote(problem, onRetry = { vm.refreshServers() }) } }
                     if (ui.problem?.key == "mobile.error.unreachable" || vm.wake.waking || vm.wake.awake) item { WakeCard(vm) }
-                    if (inMode.size >= 2) {
+                    if (everywhere >= 2) {
                         item {
                             OutlinedTextField(
                                 value = search,
@@ -98,6 +101,8 @@ fun ServersScreen(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                             )
                         }
+                    }
+                    if (inMode.size >= 2) {
                         item {
                             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = { vm.allServers("start", shownIds) }, enabled = shownIds.isNotEmpty()) {
@@ -121,6 +126,7 @@ fun ServersScreen(
                             Note(t(if (vm.me?.isOwner == false) "mobile.servers.helper_none" else "servers.none"))
                         }
                     }
+                    if (vm.elsewhere.others.isNotEmpty() || (rentedCount > 0 && ui.list.isNotEmpty())) item(key = "pc:here") { SectionTitle(vm.elsewhere.hereName(vm.strings)) }
                     for ((group, rows) in grouped) {
                         if (grouped.size > 1 || group.isNotEmpty()) {
                             item(key = "group:$group") { SectionTitle(group.ifEmpty { t("servers.no_group") }) }
@@ -143,6 +149,7 @@ fun ServersScreen(
                         }
                     }
                     rentedSection(vm, onOpen = onRented, onConnect = onConnectRented)
+                    elsewhereSection(vm, search)
                     ui.checkedAt?.let { at ->
                         item { Note(t("mobile.servers.checked", "when" to Display.ago(vm.strings, at, now))) }
                     }

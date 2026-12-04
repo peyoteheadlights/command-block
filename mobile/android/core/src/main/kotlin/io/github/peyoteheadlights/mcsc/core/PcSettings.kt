@@ -178,9 +178,48 @@ data class PcJoinAsk(val id: String, val name: String = "", @SerialName("created
 @Serializable
 data class PcResetAsk(val pc: String, val name: String = "")
 
-/** The part of GET /api/pcs the phones show: what waits for the owner. */
+/** One of the account's PCs: where it answers and the certificate to pin there. */
 @Serializable
-data class YourPcs(val joins: List<PcJoinAsk> = emptyList(), val resets: List<PcResetAsk> = emptyList())
+data class YourPc(
+    val id: String,
+    val name: String = "",
+    val address: String? = null,
+    val port: Int? = null,
+    val fingerprint: String? = null,
+    /** The PC this phone is paired with. */
+    @SerialName("this") val here: Boolean = false,
+)
+
+/** The part of GET /api/pcs the phones show: the account's PCs and what waits for the owner. */
+@Serializable
+data class YourPcs(
+    val pcs: List<YourPc> = emptyList(),
+    val joins: List<PcJoinAsk> = emptyList(),
+    val resets: List<PcResetAsk> = emptyList(),
+)
+
+/**
+ * All servers on the account's other PCs, as on the desktop app: each one
+ * is asked with this phone's sign-in, which works on every PC of the
+ * account, and its certificate must match the fingerprint the paired PC lists.
+ */
+object OtherPcs {
+    /** The other PCs the phone can ask: an address, a port and a fingerprint to pin. */
+    fun reachable(list: YourPcs): List<YourPc> =
+        list.pcs.filter { !it.here && !it.address.isNullOrBlank() && it.port != null && it.fingerprint != null }
+
+    fun pairing(pc: YourPc): Pairing = Pairing(pc.address.orEmpty(), pc.port ?: DEFAULT_PORT, pc.fingerprint)
+
+    /** The paired PC's name, for its heading above its servers. */
+    fun hereName(strings: Strings, list: YourPcs): String =
+        list.pcs.firstOrNull { it.here }?.name?.ifBlank { null } ?: strings.t("desktop.pcs.this_pc")
+
+    /** The one button on another PC's server (Start, Stop or Force stop) and
+     * whether that PC takes it now, from the agent's can list. */
+    fun mainAction(row: ServerRow): Pair<String, Boolean> =
+        listOf("force_stop", "stop", "start").firstOrNull { it in row.can }?.let { it to true }
+            ?: ((if (row.label in setOf("offline", "crashed", "unknown")) "start" else "stop") to false)
+}
 
 @Serializable
 data class JoinAnswer(val ok: Boolean = false, val allowed: Boolean? = null)

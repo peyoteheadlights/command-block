@@ -284,17 +284,74 @@ public struct PcResetAsk: Decodable, Equatable, Sendable, Identifiable {
     }
 }
 
-/// The part of GET /api/pcs the phones show: what waits for the owner.
-public struct YourPcs: Decodable, Equatable, Sendable {
-    public var joins: [PcJoinAsk]
-    public var resets: [PcResetAsk]
+/// One PC of the owner's account, as the paired agent lists it.
+public struct YourPc: Decodable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var name: String
+    public var address: String?
+    public var port: Int?
+    public var fingerprint: String?
+    /// The paired PC itself.
+    public var here: Bool
 
-    enum CodingKeys: String, CodingKey { case joins, resets }
+    enum CodingKeys: String, CodingKey {
+        case id, name, address, port, fingerprint
+        case here = "this"
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        address = try c.decodeIfPresent(String.self, forKey: .address)
+        port = try c.decodeIfPresent(Int.self, forKey: .port)
+        fingerprint = try c.decodeIfPresent(String.self, forKey: .fingerprint)
+        here = try c.decodeIfPresent(Bool.self, forKey: .here) ?? false
+    }
+}
+
+/// GET /api/pcs: the owner's PCs and what waits for the owner.
+public struct YourPcs: Decodable, Equatable, Sendable {
+    public var pcs: [YourPc]
+    public var joins: [PcJoinAsk]
+    public var resets: [PcResetAsk]
+
+    enum CodingKeys: String, CodingKey { case pcs, joins, resets }
+
+    public init() {
+        pcs = []
+        joins = []
+        resets = []
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        pcs = try c.decodeIfPresent([YourPc].self, forKey: .pcs) ?? []
         joins = try c.decodeIfPresent([PcJoinAsk].self, forKey: .joins) ?? []
         resets = try c.decodeIfPresent([PcResetAsk].self, forKey: .resets) ?? []
+    }
+}
+
+/// The owner's other PCs on All servers, like the desktop app: only the ones
+/// the paired agent gave an address and fingerprint for are asked.
+public enum OtherPcs {
+    public static func reachable(_ list: YourPcs) -> [YourPc] {
+        list.pcs.filter { !$0.here && !($0.address ?? "").isEmpty && $0.port != nil && $0.fingerprint != nil }
+    }
+
+    public static func pairing(_ pc: YourPc) -> Pairing {
+        Pairing(host: pc.address ?? "", port: pc.port ?? DEFAULT_PORT, fingerprint: pc.fingerprint)
+    }
+
+    public static func hereName(_ strings: Strings, _ list: YourPcs) -> String {
+        if let name = list.pcs.first(where: { $0.here })?.name, !name.isEmpty { return name }
+        return strings.t("desktop.pcs.this_pc")
+    }
+
+    /// The one button another PC's server gets, and whether it can be pressed now.
+    public static func mainAction(_ row: ServerRow) -> (action: String, can: Bool) {
+        if let action = ["force_stop", "stop", "start"].first(where: { row.can.contains($0) }) { return (action, true) }
+        return (["offline", "crashed", "unknown"].contains(row.label) ? "start" : "stop", false)
     }
 }
 
