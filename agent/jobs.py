@@ -256,10 +256,8 @@ class JobTracker:
         if risky:
             current = self.risky_job(server_id)
             if current:
-                raise JobConflict(
-                    f"Wait for '{current.title}' to finish first. A server runs one "
-                    "change like this at a time."
-                )
+                why = " A server runs one change like this at a time." if server_id else ""
+                raise JobConflict(f"Wait for '{current.title}' to finish first.{why}")
         job = Job(
             id=uuid.uuid4().hex[:16],
             kind=kind,
