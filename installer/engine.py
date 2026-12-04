@@ -526,26 +526,10 @@ class Engine:
             return None
 
     def _record_result(self, result: Result) -> None:
-        """Where the apps read how the last update went."""
-        try:
-            folder = layout.updates_dir(self.c.data_root)
-            folder.mkdir(parents=True, exist_ok=True)
-            (folder / UPDATE_RESULT).write_text(
-                json.dumps({**result.to_dict(), "from_app": self.c.from_app}, indent=2),
-                encoding="utf-8",
-            )
-        except OSError:
-            pass
+        record_result(self.c, result)
 
     def _reopen_app(self) -> None:
-        """An update from the app closed the desktop app; open it again,
-        whether the update worked or was put back."""
-        if not self.c.from_app or self.c.agent_only:
-            return
-        try:
-            self.system.reopen_app(self.c.program_dir if self.c.connect_only else None)
-        except Exception as exc:
-            self.log.write("app_not_reopened", error=str(exc))
+        reopen_app(self.system, self.c, self.log)
 
     # ------------------------------------------------------------ steps
     def step_check(self) -> str | None:
@@ -1245,6 +1229,31 @@ class Engine:
             return False, "; ".join([*actions, f"then: {exc}"])
         self.log.write("rolled_back", actions=actions)
         return True, "; ".join(actions)
+
+
+def record_result(c: Choices, result: Result) -> None:
+    """Where the apps read how the last update went."""
+    try:
+        folder = layout.updates_dir(c.data_root)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / UPDATE_RESULT).write_text(
+            json.dumps({**result.to_dict(), "from_app": c.from_app}, indent=2),
+            encoding="utf-8",
+        )
+    except OSError:
+        pass
+
+
+def reopen_app(system: System, c: Choices, log: InstallLog | None = None) -> None:
+    """An update from the app closed the desktop app; open it again,
+    whether the update worked or was put back."""
+    if not c.from_app or c.agent_only:
+        return
+    try:
+        system.reopen_app(c.program_dir if c.connect_only else None)
+    except Exception as exc:
+        if log:
+            log.write("app_not_reopened", error=str(exc))
 
 
 def _rename_when_free(source: Path, target: Path, tries: int = 10) -> None:

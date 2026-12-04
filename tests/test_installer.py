@@ -45,9 +45,13 @@ class FakeSystem:
         self.start_count = 0
         self.task_launch = None
         self.task_enabled = True
+        self.other_setup_running = False
 
     def is_admin(self):
         return True
+
+    def hold_setup_lock(self):
+        return not self.other_setup_running
 
     def agent_answers(self, port, tls=True):
         self.hosts_asked.append(self.host)
@@ -1533,6 +1537,41 @@ def connect_wizard(program_files, system, **args):
     )
     values.update(args)
     return wizard.Wizard(argparse.Namespace(**values), system=system)
+
+
+def test_a_second_setup_waits_for_the_one_already_running(places, program_files, monkeypatch):
+    from installer import wizard
+
+    monkeypatch.setattr(
+        wizard.detect, "probe_windows", lambda: {"task_folder": None, "registry_folder": None}
+    )
+    make_installer_copy(places, "1.0.0")
+    system = FakeSystem()
+    system.other_setup_running = True
+    reopened = []
+    system.reopen_app = lambda program_dir=None: reopened.append(True)
+    args = wizard.build_parser().parse_args(
+        [
+            "--quiet",
+            "--update",
+            "--from-app",
+            "--program-dir",
+            str(places["program"]),
+            "--source",
+            str(program_files),
+        ]
+    )
+    w = wizard.Wizard(args, system=system)
+    assert w.start({})["problem"] == wizard.ALREADY_RUNNING
+    assert w.engine is None and not system.called("stop_agent")
+
+    # The quiet update from the app tells the app and opens it again.
+    assert wizard.quiet(w) == 1
+    assert reopened == [True]
+    last = json.loads((places["data"] / "updates" / engine.UPDATE_RESULT).read_text())
+    assert last["ok"] is False and last["from_app"] is True
+    assert last["message"] == wizard.ALREADY_RUNNING
+    assert (places["program"] / "CommandBlockAgent.exe").read_bytes() == b"old agent"
 
 
 def test_connect_only_goes_in_the_persons_own_folders_with_its_two_choices(

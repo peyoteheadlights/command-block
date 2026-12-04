@@ -29,6 +29,8 @@ from .detect import Found as FoundInstall
 from .installlog import InstallLog
 from .system import System
 
+ALREADY_RUNNING = "Another setup is already running. Let it finish, then try again."
+
 
 class Wizard:
     """What the screens know and what they asked for."""
@@ -306,6 +308,8 @@ class Wizard:
     def start(self, body: dict[str, Any]) -> dict[str, Any]:
         if self.thread and self.thread.is_alive():
             return {"ok": False, "problem": "It's already running."}
+        if not self.system.hold_setup_lock():
+            return {"ok": False, "problem": ALREADY_RUNNING}
         choices = self.choices_from(body)
         log = InstallLog(layout.logs_dir(choices.data_root))
         self.result = None
@@ -383,6 +387,9 @@ class Wizard:
     def uninstall(self, remove_data: bool) -> dict[str, Any]:
         from .uninstall import uninstall
 
+        if not self.system.hold_setup_lock():
+            return {"ok": False, "done": [], "problems": [ALREADY_RUNNING], "notes": []}
+
         return uninstall(
             Path(self.args.program_dir or appinfo.program_dir()),
             self.data_root,
@@ -422,7 +429,19 @@ def quiet(wizard: Wizard) -> int:
         "servers": [{"folder": f, "name": Path(f).name} for f in args.server_folder or []],
         "java_path": args.java,
     }
-    wizard.start(body)
+    started = wizard.start(body)
+    if not started["ok"]:
+        choices = wizard.choices_from(body)
+        failed = engine.Result(
+            ok=False, action=choices.action, version=__version__, message=started["problem"]
+        )
+        if args.from_app:
+            # The app was closed for this update and waits for its result.
+            engine.record_result(choices, failed)
+            engine.reopen_app(wizard.system, choices)
+        _write_result(args, failed.to_dict())
+        print(json.dumps({"ok": False, "message": started["problem"]}))
+        return 1
     assert wizard.thread is not None
     wizard.thread.join()
     assert wizard.result is not None
