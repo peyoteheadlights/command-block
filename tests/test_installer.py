@@ -397,6 +397,9 @@ def test_a_setup_ps1_install_is_moved_verified_and_left_in_place(tmp_path, place
         "version": "1.2.0",
         "data_root": str(places["data"]),
         "installed_by": "installer",
+        "start_with_pc": True,
+        "allow_devices": True,
+        "server_ports_only": True,
     }
     assert detect.classify(places["program"]).kind == detect.INSTALLER
 
@@ -1887,3 +1890,34 @@ def test_pausing_the_startup_task_turns_off_both_task_names():
             return 1, "", "Access is denied."
 
     assert Refused().pause_startup() is False
+
+
+def test_an_update_keeps_the_firewall_and_startup_answers_given_at_install(
+    tmp_path, places, program_files
+):
+    choices = new_install(places, start_with_pc=False, allow_devices=False, server_ports_only=False)
+    _, result, _ = run_engine(choices, program_files)
+    assert result.ok, result.message
+    record = json.loads((places["program"] / "install.json").read_text())
+    assert record["start_with_pc"] is False
+    assert record["allow_devices"] is False
+    assert record["server_ports_only"] is False
+
+    # An update asks nothing, so its choices hold the defaults.
+    found = detect.classify(places["program"])
+    system = FakeSystem()
+    system.running = True
+    system.task_launch = None  # the task was removed by hand since
+    update = Choices(
+        action=engine.UPDATE, program_dir=places["program"], data_root=places["data"], found=found
+    )
+    _, result, _ = run_engine(update, program_files, system, version="1.3.0")
+
+    assert result.ok, result.message
+    assert not system.called("firewall")
+    assert not system.called("server_ports")
+    assert ("register_startup", str(places["program"] / "CommandBlockAgent.exe"), "manual") in [
+        c[:3] for c in system.calls
+    ]
+    record = json.loads((places["program"] / "install.json").read_text())
+    assert record["allow_devices"] is False
