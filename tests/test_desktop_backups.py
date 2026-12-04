@@ -188,7 +188,14 @@ def test_on_another_pc_an_agent_only_pc_is_chosen_here_too(qapp, agent_http, mon
     window = open_window(qapp, agent_http)
     window.agent.place = "100.64.0.7"
     sign_in(qapp, window)
-    wait_for(qapp, lambda: window.screen_name == "All servers" and window.agent_only)
+    wait_for(
+        qapp,
+        lambda: (
+            window.screen_name == "All servers"
+            and window.agent_only
+            and "Survival" in shown_text(window)
+        ),
+    )
     open_server(qapp, window, "Survival")
     page = open_page(qapp, window, "Backups")
     wait_for(qapp, lambda: page.choose.isVisibleTo(page))
