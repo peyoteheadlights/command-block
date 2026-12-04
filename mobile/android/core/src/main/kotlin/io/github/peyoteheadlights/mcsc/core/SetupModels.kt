@@ -299,6 +299,25 @@ data class FolderListing(
 @Serializable
 data class OffsiteSaved(val directory: String = "")
 
+/** A server in an off-PC backup folder, with its newest copy. */
+@Serializable
+data class BackedUpServer(
+    val id: String,
+    val name: String,
+    @SerialName("type_name") val typeName: String? = null,
+    /** null: its copies don't say which version it ran. */
+    val minecraft: String? = null,
+    @SerialName("backup_at") val backupAt: Double = 0.0,
+    @SerialName("size_bytes") val sizeBytes: Long = 0,
+    /** A server on this PC has the same name. */
+    val here: Boolean = false,
+    /** Why it can't come back. */
+    val problem: String? = null,
+)
+
+@Serializable
+data class BackupFolderServers(val servers: List<BackedUpServer> = emptyList())
+
 /** A server folder already on the PC, now on the list. */
 @Serializable
 data class ServerAdded(val server: ServerRow, val warnings: List<String> = emptyList())

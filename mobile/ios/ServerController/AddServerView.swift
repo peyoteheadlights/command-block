@@ -5,13 +5,15 @@ import UniformTypeIdentifiers
 /// The "+" on All servers (mirrors AddServer.kt): a new server (Java or
 /// Bedrock, the kinds compared, a version, name, color, memory and folder,
 /// then Minecraft's rules ticked by the person), one from a modpack file on
-/// the phone, or one already on the PC. Nothing is started; the new server
+/// the phone, one already on the PC, or servers brought back from a backup
+/// folder. Nothing is started; the new server
 /// opens once it's there.
 struct AddServerView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
     @State private var pickingFolder = false
     @State private var pickingPack = false
+    @State private var pickingBackups = false
     @State private var web: WebLink?
 
     var body: some View {
@@ -37,6 +39,7 @@ struct AddServerView: View {
                     switch way {
                     case AddServer.NEW: newServer(adding, options)
                     case AddServer.MODPACK: fromModpack(adding, options)
+                    case AddServer.BACK: bringBack(adding, options)
                     default: alreadyThere(adding, options)
                     }
                     ForEach(adding.addedLines, id: \.self) { line in Text(line) }
@@ -48,6 +51,7 @@ struct AddServerView: View {
                         wayButton(adding, AddServer.NEW, "add.way_new", "mobile.add.way_new_hint")
                         wayButton(adding, AddServer.MODPACK, "add.way_modpack", "mobile.add.way_modpack_hint")
                         wayButton(adding, AddServer.HAVE, "add.way_have", "mobile.add.way_have_hint")
+                        wayButton(adding, AddServer.BACK, "back.title", "mobile.add.way_back_hint")
                     }
                 }
                 if let said = adding.said {
@@ -76,6 +80,11 @@ struct AddServerView: View {
             FolderPickerView(title: model.t("mobile.add.pick_folder"), start: adding.parent) { folder in
                 adding.parent = folder
                 adding.typedFolder = nil
+            }
+        }
+        .sheet(isPresented: $pickingBackups) {
+            FolderPickerView(title: model.t("back.folder"), start: adding.backFolder.nonEmpty) { folder in
+                adding.backFolder = folder
             }
         }
         .sheet(item: $web) { page in
@@ -318,6 +327,54 @@ struct AddServerView: View {
                     .disabled(!AddServer.ready(name: adding.name, folder: adding.folder, version: pack.minecraftVersion, ruled: adding.ruled)
                         || adding.busy != nil || adding.task != nil)
                 }
+            }
+        }
+    }
+
+    // MARK: - Bring servers back
+
+    @ViewBuilder
+    private func bringBack(_ adding: AddServerPages, _ options: NewServerOptions) -> some View {
+        Section {
+            Text(model.t("back.intro")).font(.footnote).foregroundStyle(.secondary)
+            TextField(model.t("back.folder"), text: Binding(get: { adding.backFolder }, set: { adding.backFolder = String($0.prefix(260)) }))
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+            Button(model.t("mobile.add.pick_folder")) { pickingBackups = true }
+            Button(model.t(adding.busy == "back_read" ? "bring.reading" : "bring.read")) {
+                let strings = model.strings
+                Task { await adding.readBackups(strings) }
+            }
+            .disabled(adding.busy != nil || adding.backFolder.trimmingCharacters(in: .whitespaces).isEmpty)
+        } header: {
+            Text(model.t("back.title"))
+        }
+        if let found = adding.backFound {
+            Section {
+                ForEach(found, id: \.id) { server in
+                    Toggle(isOn: Binding(get: { adding.backTicked[server.id] == true }, set: { adding.backTicked[server.id] = $0 })) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(server.name)
+                            Text(BringBack.about(model.strings, server, when: Display.dateTime(model.strings, server.backupAt)))
+                                .font(.footnote).foregroundStyle(server.problem == nil ? Color.secondary : Color.red)
+                        }
+                    }
+                    .disabled(server.problem != nil)
+                    if server.problem == nil && BringBack.needsVersion(server) {
+                        TextField(model.t("back.version"), text: Binding(get: { adding.backVersions[server.id] ?? "" }, set: { adding.backVersions[server.id] = String($0.prefix(64)) }))
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                    }
+                }
+            }
+            Section { folderRows(adding, label: "back.where", hint: "back.where_hint") }
+            rulesStep(adding, options, "java")
+            Section {
+                Button(model.t("back.button")) {
+                    let strings = model.strings
+                    Task { await adding.bringBack(strings) }
+                }
+                .disabled(adding.busy != nil)
             }
         }
     }

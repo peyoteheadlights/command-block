@@ -1,11 +1,14 @@
 package io.github.peyoteheadlights.mcsc.ui
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.peyoteheadlights.mcsc.core.AddServer
 import io.github.peyoteheadlights.mcsc.core.AgentClient
 import io.github.peyoteheadlights.mcsc.core.AgentException
+import io.github.peyoteheadlights.mcsc.core.BackedUpServer
+import io.github.peyoteheadlights.mcsc.core.BringBack
 import io.github.peyoteheadlights.mcsc.core.Job
 import io.github.peyoteheadlights.mcsc.core.ModSearch
 import io.github.peyoteheadlights.mcsc.core.ModpackInspected
@@ -23,8 +26,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /**
- * The "+" on All servers: a new server, one from a modpack, or one already
- * on the PC. Kept for the whole app, so a server being set up still shows
+ * The "+" on All servers: a new server, one from a modpack, one already
+ * on the PC, or servers brought back from a backup folder. Kept for the whole app, so a server being set up still shows
  * its progress when the screen is opened again. [opened] is the server to
  * open once it exists; the screen opens it and calls [openedShown].
  */
@@ -83,9 +86,16 @@ class AddServerPages(
     var added: ServerAdded? by mutableStateOf(null)
         private set
 
+    /** Bringing servers back: the backup folder on the PC, what it holds, which are ticked and their typed versions. */
+    var backFolder: String by mutableStateOf("")
+    var backFound: List<BackedUpServer>? by mutableStateOf(null)
+        private set
+    val backTicked = mutableStateMapOf<String, Boolean>()
+    val backVersions = mutableStateMapOf<String, String>()
+
     /** The folder that will be sent: the typed one, or a new one inside the picked one. */
     val folder: String
-        get() = typedFolder ?: parent?.let { if (way == AddServer.HAVE) it else AddServer.folderFor(it, name) }.orEmpty()
+        get() = typedFolder ?: parent?.let { if (way == AddServer.HAVE || way == AddServer.BACK) it else AddServer.folderFor(it, name) }.orEmpty()
 
     fun begin(chosen: String) {
         way = chosen
@@ -95,7 +105,7 @@ class AddServerPages(
         if (options.value == null) loadOptions()
     }
 
-    /** Back to the three ways; a pack read but not used is thrown away. */
+    /** Back to the ways; a pack read but not used is thrown away. */
     fun startOver() {
         dropPack()
         way = null
@@ -110,6 +120,10 @@ class AddServerPages(
         jar = ""
         packQuery = ""
         packsFound = null
+        backFolder = ""
+        backFound = null
+        backTicked.clear()
+        backVersions.clear()
         said = null
         addedLines = emptyList()
         added = null
@@ -259,6 +273,58 @@ class AddServerPages(
         }
     }
 
+    /** Reads which servers have copies in [backFolder]; the folder is only read. */
+    fun readBackups(strings: Strings) {
+        val c = client() ?: return
+        if (busy != null || backFolder.isBlank()) return
+        busy = "back_read"
+        said = null
+        backFound = null
+        scope.launch {
+            try {
+                val found = c.readBackupFolder(backFolder).servers
+                backTicked.clear()
+                backVersions.clear()
+                found.forEach { backTicked[it.id] = BringBack.ticked(it) }
+                backFound = found
+            } catch (e: AgentException) {
+                noted(e)
+                said = Said(Message.of(e).text(strings), good = false)
+            } finally {
+                busy = null
+            }
+        }
+    }
+
+    /** Starts one task per ticked server, each in a new folder named after it inside the picked one. */
+    fun bringBack(strings: Strings) {
+        val c = client() ?: return
+        val chosen = backFound.orEmpty().filter { it.problem == null && backTicked[it.id] == true }
+        val where = typedFolder ?: parent.orEmpty()
+        BringBack.blocked(strings, chosen.size, where, ruled)?.let {
+            said = Said(it, good = false)
+            return
+        }
+        if (busy != null) return
+        busy = "back"
+        said = null
+        val source = backFolder
+        scope.launch {
+            try {
+                for (server in chosen) {
+                    val version = backVersions[server.id].takeIf { BringBack.needsVersion(server) }
+                    c.bringBack(source, server, AddServer.folderFor(where, server.name), version, eulaAccepted = true)
+                    said = Said(strings.t("bring.started", "name" to server.name), good = true)
+                }
+            } catch (e: AgentException) {
+                noted(e)
+                said = Said(Message.of(e).text(strings), good = false)
+            } finally {
+                busy = null
+            }
+        }
+    }
+
     fun inspect(file: PickedFile, strings: Strings) {
         val c = client() ?: return
         if (busy != null) return
@@ -351,6 +417,7 @@ class AddServerPages(
     }
 
     fun onTask(job: Job) {
+        if (job.kind == "bring_in" && job.state == "succeeded") onListChanged()
         if (job.kind != "server_create") return
         task = job.takeIf { it.state == "running" }
         if (job.state == "succeeded") onListChanged()

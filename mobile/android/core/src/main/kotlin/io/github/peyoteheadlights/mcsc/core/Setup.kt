@@ -563,7 +563,8 @@ object AddServer {
     const val NEW = "new"
     const val MODPACK = "modpack"
     const val HAVE = "have"
-    val WAYS = listOf(NEW, MODPACK, HAVE)
+    const val BACK = "back"
+    val WAYS = listOf(NEW, MODPACK, HAVE, BACK)
 
     /** Memory after More or Less: at least 1 GB, and no more than the PC has (64 GB when that's unknown). */
     fun nudged(memoryMb: Int, stepMb: Int, totalMb: Int?): Int =
@@ -658,5 +659,36 @@ object AddServer {
     /** What adding said: the server's name, then the agent's own warnings. */
     fun addedLines(strings: Strings, added: ServerAdded): List<String> =
         listOf(strings.t("add.added", "name" to added.server.name)) + added.warnings
+}
+
+/**
+ * Bring servers back from a backup folder (back_card in new_server.py): on
+ * a new PC, each ticked server is rebuilt from its newest off-PC copy in a
+ * new folder named after it. The backup folder is only read.
+ */
+object BringBack {
+    /** Ticked at first: those that can come back and aren't here already. */
+    fun ticked(server: BackedUpServer): Boolean = server.problem == null && !server.here
+
+    /** "Paper 1.21.1 · newest copy 14:05, 2 GB", or why it can't come back. */
+    fun about(strings: Strings, server: BackedUpServer, `when`: String): String {
+        server.problem?.let { return it }
+        val parts = listOf(
+            listOfNotNull(server.typeName, server.minecraft).joinToString(" "),
+            strings.t("back.newest", "when" to `when`, "size" to Display.bytes(strings, server.sizeBytes)),
+        ).filter { it.isNotEmpty() }
+        val line = parts.joinToString("  ·  ")
+        return if (server.here) line + "  ·  " + strings.t("back.here") else line
+    }
+
+    /** Asks for a version only when its copies don't say which it ran. */
+    fun needsVersion(server: BackedUpServer): Boolean = server.minecraft == null
+
+    /** Why Bring them back can't go yet, in the shared words; null when it can. */
+    fun blocked(strings: Strings, picked: Int, parent: String, ruled: Boolean): String? = when {
+        picked == 0 || parent.isBlank() -> strings.t("back.need_pick")
+        !ruled -> strings.t("new.need_eula")
+        else -> null
+    }
 }
 

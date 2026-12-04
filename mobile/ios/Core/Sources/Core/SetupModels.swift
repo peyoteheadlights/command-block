@@ -841,6 +841,68 @@ public struct DuplicateOptions: Decodable, Equatable, Sendable {
     }
 }
 
+/// One server with copies in a backup folder.
+public struct BackedUpServer: Decodable, Equatable, Sendable {
+    public var id: String
+    public var name: String
+    public var typeName: String?
+    /// nil: its copies don't say which version it ran.
+    public var minecraft: String?
+    public var backupAt: Double
+    public var sizeBytes: Int64
+    /// A server on this PC has the same name.
+    public var here: Bool
+    /// Why it can't come back.
+    public var problem: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, minecraft, here, problem
+        case typeName = "type_name"
+        case backupAt = "backup_at"
+        case sizeBytes = "size_bytes"
+    }
+
+    public init(id: String, name: String, typeName: String? = nil, minecraft: String? = nil, backupAt: Double = 0, sizeBytes: Int64 = 0, here: Bool = false, problem: String? = nil) {
+        self.id = id
+        self.name = name
+        self.typeName = typeName
+        self.minecraft = minecraft
+        self.backupAt = backupAt
+        self.sizeBytes = sizeBytes
+        self.here = here
+        self.problem = problem
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = c.value(.name, "")
+        typeName = c.maybe(.typeName)
+        minecraft = c.maybe(.minecraft)
+        backupAt = c.value(.backupAt, 0)
+        sizeBytes = c.value(.sizeBytes, 0)
+        here = c.value(.here, false)
+        problem = c.maybe(.problem)
+    }
+}
+
+public struct BackupFolderServers: Decodable, Equatable, Sendable {
+    public var servers: [BackedUpServer]
+
+    enum CodingKeys: String, CodingKey {
+        case servers
+    }
+
+    public init(servers: [BackedUpServer]) {
+        self.servers = servers
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        servers = c.value(.servers, [])
+    }
+}
+
 public struct DuplicateStarted: Decodable, Equatable, Sendable {
     public var job: Job
 

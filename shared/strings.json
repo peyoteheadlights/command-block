@@ -2259,6 +2259,7 @@
 "mobile.add.way_new_hint": ["Download and set up a new server on your PC.", "Install a new server into an empty folder."],
 "mobile.add.way_modpack_hint": ["Make a server from a Modrinth modpack file on this phone.", "Create a server from a .mrpack."],
 "mobile.add.way_have_hint": ["A server folder that's already on your PC. Nothing in it changes.", "Register an existing server folder; no files change."],
+"mobile.add.way_back_hint": ["On a new PC: servers from the folder your backups were copied to.", "Restore servers from off-PC copies."],
 "mobile.add.pick_folder": ["Choose a folder on the PC", "Browse"],
 "mobile.add.new_folder": ["The server's own folder is made inside it: {folder}", "Target: {folder}"],
 "mobile.add.no_folder": ["No folder chosen yet.", "No folder."],

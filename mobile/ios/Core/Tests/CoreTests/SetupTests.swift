@@ -626,4 +626,38 @@ final class SetupTests: XCTestCase {
         let done = ConsoleFriends(available: true, on: true, gamertag: "SpareTag")
         XCTAssertTrue(ConsoleFriendsText.state(s, done)!.contains("SpareTag"))
     }
+
+    func testServersInABackupFolderAreTickedOnlyWhenTheyCanComeBackAndArentHere() throws {
+        let json = #"{"servers": [{"id": "a", "name": "Survival", "type": "paper", "type_name": "Paper", "minecraft": "1.21.1", "backup_name": "x.zip", "backup_at": 1.0, "size_bytes": 2048, "copies": 2, "here": false, "problem": null}, {"id": "b", "name": "Lobby", "type_name": null, "minecraft": null, "backup_name": "y.zip", "backup_at": 1.0, "size_bytes": 10, "copies": 1, "here": true}, {"id": "c", "name": "Old", "backup_name": "z.zip", "backup_at": 1.0, "size_bytes": 10, "copies": 1, "here": false, "problem": "Its newest copy can't be read."}]}"#
+        let servers = try JSONDecoder().decode(BackupFolderServers.self, from: Data(json.utf8)).servers
+        XCTAssertTrue(BringBack.ticked(servers[0]))
+        XCTAssertFalse(BringBack.ticked(servers[1]))
+        XCTAssertFalse(BringBack.ticked(servers[2]))
+        let newest = s.t("back.newest", ["when": "14:05", "size": Display.bytes(s, 2048)])
+        XCTAssertEqual(BringBack.about(s, servers[0], when: "14:05"), "Paper 1.21.1  ·  " + newest)
+        XCTAssertTrue(BringBack.about(s, servers[1], when: "14:05").hasSuffix("  ·  " + s.t("back.here")))
+        XCTAssertEqual(BringBack.about(s, servers[2], when: "14:05"), "Its newest copy can't be read.")
+        XCTAssertFalse(BringBack.needsVersion(servers[0]))
+        XCTAssertTrue(BringBack.needsVersion(servers[1]))
+    }
+
+    func testBringingServersBackNeedsAPickAFolderAndMinecraftsRules() {
+        XCTAssertEqual(BringBack.blocked(s, picked: 0, parent: "C:/Minecraft", ruled: true), s.t("back.need_pick"))
+        XCTAssertEqual(BringBack.blocked(s, picked: 1, parent: " ", ruled: true), s.t("back.need_pick"))
+        XCTAssertEqual(BringBack.blocked(s, picked: 1, parent: "C:/Minecraft", ruled: false), s.t("new.need_eula"))
+        XCTAssertNil(BringBack.blocked(s, picked: 1, parent: "C:/Minecraft", ruled: true))
+    }
+
+    func testABackupFolderIsReadThenEachServerBroughtBackThroughTheAgentsRoutes() async throws {
+        let c = client()
+        StubAgent.json(#"{"servers": [{"id": "a", "name": "Survival", "minecraft": null, "backup_name": "x.zip", "backup_at": 1.0, "size_bytes": 1, "copies": 1, "here": false}]}"#)
+        let server = try await c.readBackupFolder(" E:/Backups ").servers[0]
+        XCTAssertEqual(path(0), "/api/bring-back/read")
+        XCTAssertEqual(body(0), #"{"folder":"E:/Backups"}"#)
+        StubAgent.json(#"{"ok": true, "job": {"id": "j", "kind": "bring_in", "state": "running"}}"#)
+        let started = try await c.bringBack(folder: "E:/Backups", server: server, directory: "C:/Minecraft/Survival", minecraft: " 1.21.1 ", eulaAccepted: true)
+        XCTAssertEqual(started.job.id, "j")
+        XCTAssertEqual(path(1), "/api/bring-back")
+        XCTAssertEqual(body(1), #"{"directory":"C:/Minecraft/Survival","eula_accepted":true,"folder":"E:/Backups","minecraft_version":"1.21.1","name":"Survival","server":"a"}"#)
+    }
 }

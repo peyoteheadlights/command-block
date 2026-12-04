@@ -3,7 +3,8 @@ import Foundation
 import Observation
 
 /// The "+" on All servers (mirrors AddServerPages.kt): a new server, one
-/// from a modpack, or one already on the PC. Kept for the whole app, so a
+/// from a modpack, one already on the PC, or servers brought back from a
+/// backup folder. Kept for the whole app, so a
 /// server being set up still shows its progress when the screen is opened
 /// again. `opened` is the server to open once it exists.
 @MainActor
@@ -51,12 +52,17 @@ final class AddServerPages {
     private(set) var opened: String?
     /// A server already on the PC that came with warnings: it opens when the person is ready.
     private(set) var added: ServerAdded?
+    /// Bringing servers back: the backup folder on the PC, what it holds, which are ticked and their typed versions.
+    var backFolder = ""
+    private(set) var backFound: [BackedUpServer]?
+    var backTicked: [String: Bool] = [:]
+    var backVersions: [String: String] = [:]
 
     /// The folder that will be sent: the typed one, or a new one inside the picked one.
     var folder: String {
         if let typedFolder { return typedFolder }
         guard let parent else { return "" }
-        return way == AddServer.HAVE ? parent : AddServer.folderFor(parent, name)
+        return way == AddServer.HAVE || way == AddServer.BACK ? parent : AddServer.folderFor(parent, name)
     }
 
     var choices: [OfferedVersion] {
@@ -72,7 +78,7 @@ final class AddServerPages {
         if options.value == nil { await loadOptions() }
     }
 
-    /// Back to the three ways; a pack read but not used is thrown away.
+    /// Back to the ways; a pack read but not used is thrown away.
     func startOver() async {
         await dropPack()
         way = nil
@@ -87,6 +93,10 @@ final class AddServerPages {
         jar = ""
         packQuery = ""
         packsFound = nil
+        backFolder = ""
+        backFound = nil
+        backTicked = [:]
+        backVersions = [:]
         said = nil
         addedLines = []
         added = nil
@@ -223,6 +233,50 @@ final class AddServerPages {
         } catch {}
     }
 
+    /// Reads which servers have copies in `backFolder`; the folder is only read.
+    func readBackups(_ strings: Strings) async {
+        guard let client = client(), busy == nil, !backFolder.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        busy = "back_read"
+        said = nil
+        backFound = nil
+        defer { busy = nil }
+        do {
+            let found = try await client.readBackupFolder(backFolder).servers
+            backTicked = Dictionary(uniqueKeysWithValues: found.map { ($0.id, BringBack.ticked($0)) })
+            backVersions = [:]
+            backFound = found
+        } catch let problem as AgentError {
+            noted(problem)
+            said = Said(text: problem.message(strings), good: false)
+        } catch {}
+    }
+
+    /// Starts one task per ticked server, each in a new folder named after it inside the picked one.
+    func bringBack(_ strings: Strings) async {
+        guard let client = client() else { return }
+        let chosen = (backFound ?? []).filter { $0.problem == nil && backTicked[$0.id] == true }
+        let place = typedFolder ?? parent ?? ""
+        if let blocked = BringBack.blocked(strings, picked: chosen.count, parent: place, ruled: ruled) {
+            said = Said(text: blocked, good: false)
+            return
+        }
+        guard busy == nil else { return }
+        busy = "back"
+        said = nil
+        defer { busy = nil }
+        let source = backFolder
+        do {
+            for server in chosen {
+                let version = BringBack.needsVersion(server) ? backVersions[server.id] : nil
+                _ = try await client.bringBack(folder: source, server: server, directory: AddServer.folderFor(place, server.name), minecraft: version, eulaAccepted: true)
+                said = Said(text: strings.t("bring.started", ["name": server.name]), good: true)
+            }
+        } catch let problem as AgentError {
+            noted(problem)
+            said = Said(text: problem.message(strings), good: false)
+        } catch {}
+    }
+
     func inspect(_ file: PickedFile, _ strings: Strings) async {
         guard let client = client(), busy == nil else { return }
         busy = "inspect"
@@ -310,6 +364,7 @@ final class AddServerPages {
     }
 
     func onTask(_ job: Job) {
+        if job.kind == "bring_in" && job.state == "succeeded" { Task { await listChanged() } }
         guard job.kind == "server_create" else { return }
         task = job.state == "running" ? job : nil
         if job.state == "succeeded" { Task { await listChanged() } }

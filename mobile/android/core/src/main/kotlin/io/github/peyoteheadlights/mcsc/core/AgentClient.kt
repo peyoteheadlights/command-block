@@ -626,6 +626,26 @@ class AgentClient(
         ServerAdded.serializer(),
     )
 
+    /** The servers whose off-PC copies are in [folder] on the PC. Only read. */
+    suspend fun readBackupFolder(folder: String): BackupFolderServers = call(
+        post("/api/bring-back/read", buildJsonObject { put("folder", folder.trim()) }),
+        BackupFolderServers.serializer(),
+        slow = true,
+    )
+
+    /** Rebuilds one server from its newest copy in [folder], as a task. [minecraft]: only when its copies don't say. */
+    suspend fun bringBack(folder: String, server: BackedUpServer, directory: String, minecraft: String?, eulaAccepted: Boolean): DuplicateStarted = call(
+        post("/api/bring-back", buildJsonObject {
+            put("folder", folder.trim())
+            put("server", server.id)
+            put("name", server.name)
+            put("directory", directory)
+            minecraft?.trim()?.takeIf { it.isNotEmpty() }?.let { put("minecraft_version", it) }
+            put("eula_accepted", eulaAccepted)
+        }),
+        DuplicateStarted.serializer(),
+    )
+
     /** Makes a new server from a pack already read by [inspectModpack]. [ownJars]: its own jars were shown and said yes to. */
     suspend fun modpackServer(token: String, name: String, directory: String, memoryMb: Int?, color: String?, eulaAccepted: Boolean, ownJars: Boolean = false): ServerCreated = call(
         post("/api/modpacks/${path(token)}/new-server", buildJsonObject {

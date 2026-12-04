@@ -651,4 +651,56 @@ class SetupTest {
             assertEquals("""{"enabled":true,"accept_risks":true}""", sent.body.readUtf8())
         }
     }
+
+    @Test
+    fun `servers in a backup folder are ticked only when they can come back and aren't here`() {
+        val read = json.decodeFromString(BackupFolderServers.serializer(), """{"servers": [
+            {"id": "a", "name": "Survival", "type": "paper", "type_name": "Paper", "minecraft": "1.21.1", "backup_name": "x.zip",
+             "backup_at": 1.0, "size_bytes": 2048, "copies": 2, "here": false, "problem": null},
+            {"id": "b", "name": "Lobby", "type_name": null, "minecraft": null, "backup_name": "y.zip",
+             "backup_at": 1.0, "size_bytes": 10, "copies": 1, "here": true},
+            {"id": "c", "name": "Old", "backup_name": "z.zip", "backup_at": 1.0, "size_bytes": 10, "copies": 1, "here": false,
+             "problem": "Its newest copy can't be read."}]}""")
+        val (a, b, c) = read.servers
+        assertTrue(BringBack.ticked(a))
+        assertFalse(BringBack.ticked(b))
+        assertFalse(BringBack.ticked(c))
+        val newest = strings.t("back.newest", "when" to "14:05", "size" to Display.bytes(strings, 2048))
+        assertEquals("Paper 1.21.1  ·  $newest", BringBack.about(strings, a, "14:05"))
+        assertTrue(BringBack.about(strings, b, "14:05").endsWith("  ·  " + strings.t("back.here")))
+        assertEquals("Its newest copy can't be read.", BringBack.about(strings, c, "14:05"))
+        assertFalse(BringBack.needsVersion(a))
+        assertTrue(BringBack.needsVersion(b))
+    }
+
+    @Test
+    fun `bringing servers back needs a pick, a folder and Minecraft's rules`() {
+        assertEquals(strings.t("back.need_pick"), BringBack.blocked(strings, 0, "C:\\Minecraft", true))
+        assertEquals(strings.t("back.need_pick"), BringBack.blocked(strings, 1, " ", true))
+        assertEquals(strings.t("new.need_eula"), BringBack.blocked(strings, 1, "C:\\Minecraft", false))
+        assertNull(BringBack.blocked(strings, 1, "C:\\Minecraft", true))
+    }
+
+    @Test
+    fun `a backup folder is read, then each server brought back through the agent's routes`() = runBlocking {
+        TestAgent().use { agent ->
+            val c = client(agent)
+            agent.server.enqueue(agent.json("""{"servers": [{"id": "a", "name": "Survival", "minecraft": null,
+                "backup_name": "x.zip", "backup_at": 1.0, "size_bytes": 1, "copies": 1, "here": false}]}"""))
+            val server = c.readBackupFolder(" E:\\Backups ").servers.single()
+            val read = agent.server.takeRequest()
+            assertEquals("/api/bring-back/read", read.path)
+            assertEquals("""{"folder":"E:\\Backups"}""", read.body.readUtf8())
+
+            agent.server.enqueue(agent.json("""{"ok": true, "job": {"id": "j", "kind": "bring_in", "state": "running"}}"""))
+            assertEquals("j", c.bringBack("E:\\Backups", server, "C:\\Minecraft\\Survival", " 1.21.1 ", eulaAccepted = true).job.id)
+            val back = agent.server.takeRequest()
+            assertEquals("/api/bring-back", back.path)
+            assertEquals(
+                """{"folder":"E:\\Backups","server":"a","name":"Survival","directory":"C:\\Minecraft\\Survival","minecraft_version":"1.21.1","eula_accepted":true}""",
+                back.body.readUtf8(),
+            )
+        }
+    }
 }
+
