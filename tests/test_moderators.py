@@ -501,6 +501,16 @@ def test_without_a_pairing_code_the_invite_says_why(multi_client, owner):
     assert invite["ok"] is False and invite["reason"] and invite["url"] is None
 
 
+def test_a_reset_without_a_pairing_code_changes_nothing(multi_client, owner):
+    sam = add_helper(multi_client, owner)
+    response = multi_client.post(
+        "/api/accounts/sam/invite", json={"forget_password": True}, headers=owner
+    )
+    assert response.status_code == 400 and response.json()["detail"]
+    assert multi_client.get("/api/auth/me", headers=sam).status_code == 200
+    sign_in(multi_client, "sam", HELPER_PASSWORD)
+
+
 def test_start_the_agent_is_given_for_the_whole_pc(multi_client, owner):
     sam = add_helper(multi_client, owner)
     response = multi_client.put("/api/accounts/sam", json={"pc": ["agent.start"]}, headers=owner)

@@ -145,6 +145,10 @@ async def new_invite(
     ``forget_password``, for one who forgot theirs: that also signs them
     out everywhere. Older invites stop working."""
     forget = bool(payload and payload.forget_password)
+    if forget:  # a reset signs them out: only once the new link can be made
+        code = pairing.pairing_code(core.config)
+        if not code["ok"]:
+            raise HTTPException(status_code=400, detail=code["reason"])
     try:
         made = core.auth.invite(username, by=principal.user, forget_password=forget)
     except AccountError as exc:
