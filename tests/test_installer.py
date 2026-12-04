@@ -784,6 +784,45 @@ def test_a_rolled_back_update_turns_the_startup_task_back_on(places, program_fil
     )
 
 
+def test_a_roll_back_that_fails_halfway_still_turns_the_startup_task_back_on(
+    places, program_files, monkeypatch
+):
+    found = make_installer_copy(places, "1.0.0")
+    system = FakeSystem()
+    system.running = True
+    system.fail_start = True
+
+    def broken(point):
+        raise OSError("the settings copy is gone")
+
+    monkeypatch.setattr(engine.restorepoint, "restore", broken)
+    choices = Choices(
+        action=engine.UPDATE, program_dir=places["program"], data_root=places["data"], found=found
+    )
+    _, result, _ = run_engine(choices, program_files, system)
+
+    assert result.rolled_back is False
+    assert system.task_enabled
+
+
+def test_an_update_that_crashes_turns_the_startup_task_back_on(places, program_files):
+    found = make_installer_copy(places, "1.0.0")
+    system = FakeSystem()
+    system.running = True
+
+    def crash(port, tls):
+        raise RuntimeError("something nobody expected")
+
+    system.stop_agent = crash
+    choices = Choices(
+        action=engine.UPDATE, program_dir=places["program"], data_root=places["data"], found=found
+    )
+    _, result, _ = run_engine(choices, program_files, system)
+
+    assert not result.ok and "unexpected" in result.message
+    assert system.task_enabled
+
+
 def test_an_update_failing_before_anything_changed_turns_the_startup_task_back_on(
     places, program_files
 ):
