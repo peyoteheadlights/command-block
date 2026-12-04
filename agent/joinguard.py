@@ -149,6 +149,11 @@ def at_home(host: str) -> bool:
     return any(ip in net for net in HOME_NETS if net.version == ip.version)
 
 
+# The guard's thread and the agent's thread both change the block lists and
+# the join log: they take this lock first.
+STATE_LOCK = threading.RLock()
+
+
 # ---------------------------------------------------------------- the rules
 class Rules:
     """One server's limits, blocks, burst rule and Join queue."""
@@ -228,27 +233,31 @@ class Rules:
     def block(
         self, key: str, until: float | None, why: str, by: str, times: int | None = None
     ) -> None:
-        old = self.blocks.get(key) or {}
-        self.blocks[key] = {
-            "until": until,
-            "times": times if times is not None else old.get("times", 0),
-            "why": why,
-            "by": by,
-            "since": self.clock(),
-        }
-        self.on_block(key, self.blocks[key])
+        with STATE_LOCK:
+            old = self.blocks.get(key) or {}
+            self.blocks[key] = {
+                "until": until,
+                "times": times if times is not None else old.get("times", 0),
+                "why": why,
+                "by": by,
+                "since": self.clock(),
+            }
+            self.on_block(key, self.blocks[key])
 
     def unblock(self, key: str) -> bool:
-        if self.blocks.pop(key, None) is None:
-            return False
-        self.on_block(key, None)
-        return True
+        with STATE_LOCK:
+            if self.blocks.pop(key, None) is None:
+                return False
+            self.on_block(key, None)
+            return True
 
     def block_list(self) -> list[dict[str, Any]]:
         now = self.clock()
+        with STATE_LOCK:
+            found = sorted(self.blocks.items())
         return [
             {"address": key, **block}
-            for key, block in sorted(self.blocks.items())
+            for key, block in found
             if block["until"] is None or block["until"] > now
         ]
 
@@ -800,8 +809,9 @@ class Listener:
 
     def remember(self, name: str, key: str, result: str) -> None:
         row = {"name": name, "address": key, "result": result, "ts": time.time()}
-        self.log.append(row)
-        self.unsaved.append(row)
+        with STATE_LOCK:
+            self.log.append(row)
+            self.unsaved.append(row)
 
 
 class _Prefixed:
@@ -1358,7 +1368,8 @@ class GuardHub:
         from .whitelist import mask
 
         for server_id, listener in self.listeners.items():
-            rows, listener.unsaved = listener.unsaved, []
+            with STATE_LOCK:
+                rows, listener.unsaved = listener.unsaved, []
             if not rows:
                 continue
             db = self.core.db
@@ -1395,7 +1406,9 @@ class GuardHub:
     def address_of(self, ctx: ServerContext, name: str) -> str | None:
         """The address a name last joined from on this run, or None."""
         listener = self.listeners.get(ctx.server_id)
-        for row in reversed(listener.log if listener else ()):
+        with STATE_LOCK:
+            rows = list(listener.log) if listener else []
+        for row in reversed(rows):
             if row["name"].lower() == name.lower():
                 return str(row["address"])
         return None
