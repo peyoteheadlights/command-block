@@ -348,6 +348,28 @@ class Engine:
 
     # ------------------------------------------------------------ run
     def run(self) -> Result:
+        """Every way out gives a Result: the window, the quiet run and the
+        apps (last-update.json) all wait for one."""
+        try:
+            return self._run()
+        except Exception as exc:
+            result = Result(
+                ok=False,
+                action=self.c.action,
+                version=self.version,
+                message="Something unexpected went wrong. The log has the details.",
+                details=self.log.scrub(f"{type(exc).__name__}: {exc}"),
+                log_path=str(self.log.path),
+            )
+            self._record_result(result)
+            self._reopen_app()
+            try:
+                self.log.write("install_crashed", traceback=traceback.format_exc()[-4000:])
+            except Exception:
+                pass
+            return result
+
+    def _run(self) -> Result:
         self.log.write(
             "install_started",
             version=self.version,
