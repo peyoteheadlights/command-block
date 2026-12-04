@@ -70,4 +70,51 @@ final class PairingLinkTests: XCTestCase {
         XCTAssertFalse(current.samePc(Pairing(host: "my-pc.tail1234.ts.net", port: 9001, fingerprint: nil)))
         XCTAssertFalse(current.samePc(Pairing(host: "other-pc.tail1234.ts.net", port: 9000, fingerprint: nil)))
     }
+
+    private let id = "abcdefghijklmnopqrstuvwxyz"
+    private var link: String { "https://my-pc:8765/?pair=1&fp=\(fp)" }
+
+    func testANewerCodeAlsoGivesThePcIdItsCaHomeAddressAndMeetingPoint() throws {
+        let p = try PairingLink.parse("\(link)&id=\(id)&ca=\(String(repeating: "CD", count: 32))&home=192.168.1.20&mp=https://Meet.example.workers.dev/")
+        XCTAssertEqual(p.pcId, id)
+        XCTAssertEqual(p.ca, String(repeating: "cd", count: 32))
+        XCTAssertEqual(p.home, "192.168.1.20")
+        XCTAssertEqual(p.meetingPoint, "wss://meet.example.workers.dev")
+        XCTAssertNil(try PairingLink.parse(link).pcId)
+        XCTAssertNil(try PairingLink.parse("\(link)&id=&mp=").meetingPoint)
+    }
+
+    func testHomeAddressesMustBeHomeWifiOnes() throws {
+        for good in ["10.0.0.5", "172.16.0.1", "172.31.255.255", "192.168.0.10"] {
+            XCTAssertEqual(try PairingLink.parse("\(link)&home=\(good)").home, good)
+        }
+        for bad in ["8.8.8.8", "172.32.0.1", "192.169.0.1", "10.0.0.256", "10.0.0", "my-pc", "fd00::1"] {
+            XCTAssertEqual(problem("\(link)&home=\(bad)"), .badFingerprint, bad)
+        }
+    }
+
+    func testABrokenIdCaOrMeetingPointRefusesTheWholeCode() {
+        let bad = [
+            "id=ABCDEFGHIJKLMNOPQRSTUVWXYZ", "id=abc", "id=abcdefghijklmnopqrstuvwxy1",
+            "ca=abc", "ca=\(String(repeating: "zz", count: 32))",
+            "mp=http://meet.example.dev", "mp=ftp://meet.example.dev", "mp=https://meet.example.dev/path",
+            "mp=https://meet.example.dev/?x=1", "mp=https://user@meet.example.dev", "mp=meet.example.dev",
+        ]
+        for extra in bad {
+            XCTAssertEqual(problem("\(link)&\(extra)"), .badFingerprint, extra)
+        }
+    }
+
+    func testAPlainMeetingPointIsOnlyAllowedOnThisDevice() {
+        XCTAssertEqual(PairingLink.meetingPointUrl("http://127.0.0.1:8787"), "ws://127.0.0.1:8787")
+        XCTAssertEqual(PairingLink.meetingPointUrl("wss://meet.example.dev:444"), "wss://meet.example.dev:444")
+        XCTAssertNil(PairingLink.meetingPointUrl("ws://192.168.1.2:8787"))
+    }
+
+    func testOldSavedPairingsStillLoad() throws {
+        let old = #"{"host":"my-pc","port":8765,"fingerprint":null}"#
+        let p = try JSONDecoder().decode(Pairing.self, from: Data(old.utf8))
+        XCTAssertNil(p.pcId)
+        XCTAssertNil(p.meetingPoint)
+    }
 }
