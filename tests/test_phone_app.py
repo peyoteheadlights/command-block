@@ -594,3 +594,15 @@ def test_every_android_xml_file_is_well_formed():
     assert files
     for path in files:
         ET.parse(path)
+
+
+def test_every_android_screen_shows_words_through_streamer_mode():
+    """The screens use the package's own Text (StreamerText.kt), which hides
+    addresses in streamer mode; importing material3's Text would skip it."""
+    ui = ROOT / "mobile/android/app/src/main/kotlin/io/github/peyoteheadlights/mcsc/ui"
+    skipping = [
+        f.name
+        for f in sorted(ui.glob("*.kt"))
+        if "import androidx.compose.material3.Text\n" in f.read_text(encoding="utf-8")
+    ]
+    assert skipping == []
