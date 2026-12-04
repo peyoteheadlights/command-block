@@ -1003,6 +1003,74 @@ def test_the_setup_file_refuses_paths_outside_its_folder(tmp_path):
     assert not (tmp_path / "evil.txt").exists()
 
 
+def test_a_setup_file_that_cant_unpack_during_an_app_update_says_so_and_reopens_the_app(
+    tmp_path, places, monkeypatch
+):
+    from installer import bootstrap
+
+    make_installer_copy(places, "1.0.0")
+    shown, reopened = [], []
+    monkeypatch.setattr(bootstrap, "bundle_dir", lambda: tmp_path / "empty")  # no payload
+    monkeypatch.setattr(bootstrap, "message", shown.append)
+    monkeypatch.setattr(bootstrap, "reopen_app", lambda: reopened.append(True))
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "setup.exe",
+            bootstrap.RELAUNCHED,
+            "--update",
+            "--quiet",
+            "--from-app",
+            "--program-dir",
+            str(places["program"]),
+        ],
+    )
+
+    assert bootstrap.main() == 3
+    assert shown == []  # nobody sees a box under the update task
+    assert reopened == [True]
+    last = json.loads((places["data"] / "updates" / engine.UPDATE_RESULT).read_text())
+    assert last["ok"] is False and last["from_app"] is True
+    assert last["failed_step"] == "unpack" and "couldn't be opened" in last["message"]
+
+
+def test_the_setup_file_names_the_same_places_as_the_installer():
+    from installer import bootstrap
+
+    assert bootstrap.REOPEN_TASK == layout.REOPEN_TASK
+    assert bootstrap.RESULT_FILE == engine.UPDATE_RESULT
+    assert layout.updates_dir(Path("x")) == Path("x") / bootstrap.UPDATES
+
+
+def test_a_crash_outside_the_steps_still_ends_with_a_result_and_reopens_the_app(
+    places, program_files, monkeypatch
+):
+    found = make_installer_copy(places, "1.0.0")
+    system = FakeSystem()
+    system.running = True
+    reopened = []
+    system.reopen_app = lambda program_dir=None: reopened.append(True)
+    choices = Choices(
+        action=engine.UPDATE,
+        program_dir=places["program"],
+        data_root=places["data"],
+        found=found,
+        from_app=True,
+    )
+    eng = Engine(choices, program_files, system=system, version="1.2.0")
+
+    def broken():
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(eng.progress, "complete", broken)
+    result = eng.run()
+
+    assert not result.ok and "disk full" in result.details
+    assert reopened == [True]
+    last = json.loads((places["data"] / "updates" / engine.UPDATE_RESULT).read_text())
+    assert last["ok"] is False and last["from_app"] is True
+
+
 def test_a_failed_lock_down_fails_the_password_step_and_rolls_back(
     tmp_path, places, program_files, monkeypatch
 ):
