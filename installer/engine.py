@@ -52,6 +52,8 @@ from .uninstall import servers_inside
 INSTALL, UPDATE, REPAIR, MIGRATE = "install", "update", "repair", "migrate"
 OLD_COPY_RECORD = "old-copy.json"
 UPDATE_RESULT = "last-update.json"
+# Install answers kept in the install record for updates and repairs.
+REMEMBERED_ANSWERS = ("start_with_pc", "allow_devices", "server_ports_only")
 # Kept in the data folder while a new install is unfinished: only then may
 # the password it saved be replaced by the one typed on a try again.
 INSTALL_UNFINISHED = "install-unfinished"
@@ -277,6 +279,7 @@ class Engine:
         self.server_user_made = False  # set once step_server_user made it
         self.starter_stopped = False  # the starter service, stopped to replace its files
         self.notes: list[str] = []
+        self._keep_install_answers()
         self._plan()
 
     # ------------------------------------------------------------ paths
@@ -291,6 +294,16 @@ class Engine:
     @property
     def existing(self) -> bool:
         return self.c.action in (UPDATE, REPAIR, MIGRATE)
+
+    def _keep_install_answers(self) -> None:
+        """Updates and repairs don't ask these again, so the answers given at
+        install (kept in the install record) are used instead of defaults."""
+        if not (self.existing and self.c.found):
+            return
+        record = appinfo.install_record(self.c.found.program_dir) or {}
+        for key in REMEMBERED_ANSWERS:
+            if isinstance(record.get(key), bool):
+                setattr(self.c, key, record[key])
 
     # ------------------------------------------------------------ plan
     def _plan(self) -> None:
@@ -632,6 +645,7 @@ class Engine:
             "version": self.version,
             "data_root": str(self.c.data_root),
             "installed_by": "installer",
+            **{key: getattr(self.c, key) for key in REMEMBERED_ANSWERS},
         }
         if self.c.connect_only:
             record["connect_only"] = True
