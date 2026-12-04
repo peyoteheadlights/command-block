@@ -72,7 +72,7 @@ def something_wrong(core: AgentCore) -> bool:
         if backups and backups[0].get("status") != "ok":
             return True
         found = recommendations.evaluate(recommendations.gather(ctx))
-        shown = recommendations.visible(ctx.db, found)["recommendations"]
+        shown = recommendations.visible(ctx.db, found, save=False)["recommendations"]
         if any(r["id"] in PROBLEMS for r in shown):
             return True
     read = core.auth.alerts_read(core.config.admin_username)
