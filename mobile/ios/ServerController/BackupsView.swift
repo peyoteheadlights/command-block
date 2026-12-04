@@ -725,6 +725,12 @@ struct WorldRestoreView: View {
             } message: {
                 Text(model.t("season.confirm_body"))
             }
+            .sheet(item: $world.moving) { ask in
+                MoveSheet(ask: ask) { startAfter in
+                    let strings = model.strings
+                    Task { await world.move(ask, startAfter: startAfter, strings) }
+                }
+            }
             .alert(model.t("confirm.stop_title"), isPresented: $stopping) {
                 Button(model.t("action.stop"), role: .destructive) { stop() }
                 Button(model.t("mobile.common.cancel"), role: .cancel) {}
@@ -800,6 +806,13 @@ struct WorldRestoreView: View {
         Text(model.t("world.lead"))
             .foregroundStyle(palette.textPrimary)
         SaidRow(said: world.said, palette: palette)
+        if world.said?.undo == true, model.can(Permissions.BACKUPS_RESTORE) {
+            Presses(presses: [
+                Press(title: model.t("changes.undo"), danger: true, enabled: world.busy == nil && world.changes != nil) {
+                    world.askMove("undo")
+                },
+            ], palette: palette)
+        }
         if let problem = world.timeline.problem {
             // Whether the server is off is a current state: not shown after a failed read.
             ProblemCard(problem: problem, palette: palette) { await world.loadTimeline() }

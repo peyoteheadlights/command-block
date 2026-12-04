@@ -2,10 +2,12 @@ import Core
 import Foundation
 import Observation
 
-/// What a button did, said once it is done: good news or a problem.
+/// What a button did, said once it is done: good news or a problem;
+/// `undo` offers Undo next to it until something else is said.
 struct Said: Equatable {
     let text: String
     let good: Bool
+    var undo = false
 }
 
 /// A restore waiting for "yes": the backup and what the agent says will happen.
@@ -438,11 +440,11 @@ final class WorldPages {
         let announce = seasonAnnounce
         await work("season", strings, reload: { [weak self] in
             await self?.loadTimeline()
-            if self?.backups.value != nil { await self?.loadBackups() }
+            await self?.loadBackups()
         }) { client, id in
-            _ = try await client.newSeason(serverId: id, seed: seed, announce: announce)
+            let done = try await client.newSeason(serverId: id, seed: seed, announce: announce)
             seasonSeed = ""
-            return Said(text: strings.t("season.done"), good: true)
+            return Said(text: strings.t("season.done"), good: true, undo: done.undo != nil || done.safetyBackup != nil)
         }
     }
 

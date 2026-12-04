@@ -546,6 +546,10 @@ fun WorldRestoreScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit) {
                     onDismiss = { stopping = false },
                 )
             }
+            world.moving?.let { ask ->
+                val (title, body) = ChangeList.ask(strings, ask.direction, ask.change, rememberNow())
+                StartAfterDialog(title, body, t("changes.${ask.direction}"), onConfirm = { world.move(it, strings) }, onDismiss = world::cancelMove)
+            }
             if (season) {
                 Confirm(
                     title = t("season.confirm_title", "name" to (vm.servers.list.firstOrNull { it.id == serverId }?.name ?: serverId)),
@@ -574,6 +578,9 @@ fun WorldRestoreScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit) {
         val timeline = read.value
         item { Note(t("world.lead"), color = LocalColors.current.text, modifier = Modifier.padding(top = 8.dp)) }
         item { SaidNote(world.said) }
+        if (world.said?.undo == true && vm.canDo(Permissions.BACKUPS_RESTORE)) item {
+            Presses(listOf(Press(t("changes.undo"), { world.askMove("undo") }, danger = true, enabled = world.busy == null && world.changes != null)))
+        }
         val problem = read.problem
         when {
             problem != null -> item { ProblemNote(problem, world::loadTimeline) }

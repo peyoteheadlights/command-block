@@ -43,8 +43,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 
-/** What a button did, said once it is done: good news or a problem. */
-data class Said(val text: String, val good: Boolean)
+/** What a button did, said once it is done: good news or a problem;
+ * [undo] offers Undo next to it until something else is said. */
+data class Said(val text: String, val good: Boolean, val undo: Boolean = false)
 
 /** A backup on its way to this phone: bytes so far and the size, when the PC said it. */
 data class Downloading(val name: String, val done: Long, val size: Long?)
@@ -389,11 +390,11 @@ class WorldPages(
     /** Backs the whole server up as a season and clears the world; Undo brings it back. */
     fun newSeason(strings: Strings) = work("season", strings, reload = {
         loadTimeline()
-        if (backups.loaded) loadBackups()
+        loadBackups()
     }) {
-        it.newSeason(serverId, seasonSeed, seasonAnnounce)
+        val done = it.newSeason(serverId, seasonSeed, seasonAnnounce)
         seasonSeed = ""
-        Said(strings.t("season.done"), good = true)
+        Said(strings.t("season.done"), good = true, undo = done.undo != null || done.safetyBackup != null)
     }
 
     /** Packs the world as a zip, downloads it into [folder] (only the newest
