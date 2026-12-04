@@ -182,11 +182,12 @@ class Rules:
     # -- per address ------------------------------------------------------
     def refused(self, key: str, host: str) -> str | None:
         """Why this address may not connect at all, or None."""
-        block = self.blocks.get(key)
-        if block and block["until"] is not None and block["until"] <= self.clock():
-            block["until"] = 0.0  # ran out; "times" is kept so the next one is longer
-        if block and block["until"] != 0.0:
-            return "blocked"
+        with STATE_LOCK:
+            block = self.blocks.get(key)
+            if block and block["until"] is not None and block["until"] <= self.clock():
+                block["until"] = 0.0  # ran out; "times" is kept so the next one is longer
+            if block and block["until"] != 0.0:
+                return "blocked"
         if self.home_only and not at_home(host):
             return "home_only"
         return None
@@ -216,19 +217,20 @@ class Rules:
 
     def broke(self, key: str, why: str) -> bool:
         """Count one limit break. True when it blocked the address."""
-        now = self.clock()
-        self.count_away()
-        seen = self.breaks.setdefault(key, deque())
-        while seen and now - seen[0] >= BREAK_WINDOW:
-            seen.popleft()
-        seen.append(now)
-        if len(seen) < BREAKS_TO_BLOCK:
-            return False
-        seen.clear()
-        times = (self.blocks.get(key) or {}).get("times", 0) + 1
-        length = min(FIRST_BLOCK * 2 ** (times - 1), LONGEST_BLOCK)
-        self.block(key, now + length, why, "guard", times)
-        return True
+        with STATE_LOCK:
+            now = self.clock()
+            self.count_away()
+            seen = self.breaks.setdefault(key, deque())
+            while seen and now - seen[0] >= BREAK_WINDOW:
+                seen.popleft()
+            seen.append(now)
+            if len(seen) < BREAKS_TO_BLOCK:
+                return False
+            seen.clear()
+            times = (self.blocks.get(key) or {}).get("times", 0) + 1
+            length = min(FIRST_BLOCK * 2 ** (times - 1), LONGEST_BLOCK)
+            self.block(key, now + length, why, "guard", times)
+            return True
 
     def block(
         self, key: str, until: float | None, why: str, by: str, times: int | None = None
@@ -254,12 +256,11 @@ class Rules:
     def block_list(self) -> list[dict[str, Any]]:
         now = self.clock()
         with STATE_LOCK:
-            found = sorted(self.blocks.items())
-        return [
-            {"address": key, **block}
-            for key, block in found
-            if block["until"] is None or block["until"] > now
-        ]
+            return [
+                {"address": key, **block}
+                for key, block in sorted(self.blocks.items())
+                if block["until"] is None or block["until"] > now
+            ]
 
     def count_away(self) -> None:
         day = time.strftime("%Y-%m-%d", time.localtime(self.clock()))
