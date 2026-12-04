@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from agent import datafolder
+from agent import appinfo, datafolder
 from agent.config import SECRET_ENV_KEYS
 from agent.security.auth import hash_password
 from installer import detect, engine, fileops, layout, restorepoint, uninstall
@@ -1077,11 +1077,62 @@ def test_a_setup_file_that_cant_unpack_during_an_app_update_says_so_and_reopens_
     assert last["failed_step"] == "unpack" and "couldn't be opened" in last["message"]
 
 
+def test_a_setup_that_cant_start_during_an_app_update_says_so_and_reopens_the_app(
+    tmp_path, places, monkeypatch
+):
+    from installer import bootstrap
+
+    make_installer_copy(places, "1.0.0")
+    (tmp_path / "bundle").mkdir()
+    (tmp_path / "bundle" / "payload.json").write_text('{"version": "2.0.0"}')
+    reopened = []
+    monkeypatch.setattr(bootstrap, "bundle_dir", lambda: tmp_path / "bundle")
+    monkeypatch.setattr(bootstrap, "unpack", lambda *a: tmp_path / "program")
+    monkeypatch.setattr(bootstrap, "reopen_app", lambda program=None: reopened.append(program))
+
+    def blocked(*a, **k):
+        raise OSError("blocked by antivirus")
+
+    monkeypatch.setattr(bootstrap.subprocess, "call", blocked)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "setup.exe",
+            bootstrap.RELAUNCHED,
+            "--update",
+            "--quiet",
+            "--from-app",
+            "--program-dir",
+            str(places["program"]),
+        ],
+    )
+
+    assert bootstrap.main() == 3
+    assert reopened == [None]
+    last = json.loads((places["data"] / "updates" / engine.UPDATE_RESULT).read_text())
+    assert last["ok"] is False and last["version"] == "2.0.0"
+    assert "blocked by antivirus" in last["message"]
+
+
+def test_a_failed_update_of_a_connect_only_copy_opens_the_app_itself(places, monkeypatch):
+    from installer import bootstrap
+
+    make_installer_copy(places, "1.0.0")
+    record = json.loads((places["program"] / "install.json").read_text())
+    (places["program"] / "install.json").write_text(json.dumps({**record, "connect_only": True}))
+    reopened = []
+    monkeypatch.setattr(bootstrap, "reopen_app", lambda program=None: reopened.append(program))
+
+    bootstrap.update_failed(["--program-dir", str(places["program"])], "2.0.0", "broken")
+    assert reopened == [places["program"]]  # a connect-only copy has no reopen task
+
+
 def test_the_setup_file_names_the_same_places_as_the_installer():
     from installer import bootstrap
 
     assert bootstrap.REOPEN_TASK == layout.REOPEN_TASK
     assert bootstrap.RESULT_FILE == engine.UPDATE_RESULT
+    assert bootstrap.DESKTOP_EXE == appinfo.DESKTOP_EXE
     assert layout.updates_dir(Path("x")) == Path("x") / bootstrap.UPDATES
 
 
@@ -1611,6 +1662,41 @@ def test_a_second_setup_waits_for_the_one_already_running(places, program_files,
     assert last["ok"] is False and last["from_app"] is True
     assert last["message"] == wizard.ALREADY_RUNNING
     assert (places["program"] / "CommandBlockAgent.exe").read_bytes() == b"old agent"
+
+
+def test_a_quiet_update_that_cant_start_tells_the_app_and_opens_it_again(
+    places, program_files, monkeypatch
+):
+    from installer import wizard
+
+    monkeypatch.setattr(
+        wizard.detect, "probe_windows", lambda: {"task_folder": None, "registry_folder": None}
+    )
+    make_installer_copy(places, "1.0.0")
+    system = FakeSystem()
+    reopened = []
+    system.reopen_app = lambda program_dir=None: reopened.append(True)
+
+    def no_log(folder):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(wizard, "InstallLog", no_log)
+    args = wizard.build_parser().parse_args(
+        [
+            "--quiet",
+            "--update",
+            "--from-app",
+            "--program-dir",
+            str(places["program"]),
+            "--source",
+            str(program_files),
+        ]
+    )
+
+    assert wizard.quiet(wizard.Wizard(args, system=system)) == 1
+    assert reopened == [True]
+    last = json.loads((places["data"] / "updates" / engine.UPDATE_RESULT).read_text())
+    assert last["ok"] is False and "disk full" in last["message"]
 
 
 def test_connect_only_goes_in_the_persons_own_folders_with_its_two_choices(

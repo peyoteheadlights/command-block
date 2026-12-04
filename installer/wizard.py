@@ -429,7 +429,10 @@ def quiet(wizard: Wizard) -> int:
         "servers": [{"folder": f, "name": Path(f).name} for f in args.server_folder or []],
         "java_path": args.java,
     }
-    started = wizard.start(body)
+    try:
+        started = wizard.start(body)
+    except Exception as exc:
+        started = {"ok": False, "problem": f"Setup couldn't start: {exc}"}
     if not started["ok"]:
         choices = wizard.choices_from(body)
         failed = engine.Result(
