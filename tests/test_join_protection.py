@@ -806,6 +806,25 @@ def test_blocks_can_be_added_and_removed_and_are_kept(agent):
     assert agent.get(f"{BASE}/join-protection").json()["blocks"] == []
 
 
+def test_blocks_made_by_the_guard_and_the_owner_at_once_are_all_kept(agent):
+    import threading
+
+    ctx = ctx_of(agent)
+    hub = ctx.core.guard
+
+    def blocks(first: int) -> None:
+        for n in range(first, first + 25):
+            hub.block(ctx, f"198.51.100.{n}", "admin")
+
+    threads = [threading.Thread(target=blocks, args=(n * 25,)) for n in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(hub.technical(ctx)["blocks"]) == 200
+    assert len(ctx.db.get_setting("join_blocks")) == 200
+
+
 def test_size_follows_who_its_for_and_the_owners_pick(agent):
     ctx = ctx_of(agent)
     assert joinguard.size(ctx) == "small"
