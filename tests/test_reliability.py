@@ -221,6 +221,9 @@ def test_live_events_arrive_in_a_shape_the_apps_recognise(client):
             Event(type="console", message="[10:00:00] hello", data={"raw": "[10:00:00] hello"}),
         )
         message = ws.receive_json()
+        # The agent's own metrics tick can come first.
+        while (message.get("event") or {}).get("type") == "metrics":
+            message = ws.receive_json()
         assert message["type"] == "event"
         assert message["event"]["type"] == "console"
         assert message["event"]["message"] == "[10:00:00] hello"
