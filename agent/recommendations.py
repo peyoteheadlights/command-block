@@ -845,9 +845,11 @@ def matching_advisories(ctx, type_id: str, minecraft: str | None) -> list[dict[s
 STATE_KEY = "recommendations"
 
 
-def visible(db, found: list[Recommendation]) -> dict[str, Any]:
+def visible(db, found: list[Recommendation], save: bool = True) -> dict[str, Any]:
     """Apply the person's dismissals and snoozes. A snooze ends when the
-    rule's evidence changes or when the rule stops firing."""
+    rule's evidence changes or when the rule stops firing. With save=False
+    the ended snoozes are kept, for callers whose ``found`` leaves some rules
+    out (the support card's problem check skips the add-on suggestions)."""
     saved = db.get_setting(STATE_KEY, {}) or {}
     dismissed = set(saved.get("dismissed", []))
     snoozed = dict(saved.get("snoozed", {}))
@@ -855,7 +857,7 @@ def visible(db, found: list[Recommendation]) -> dict[str, Any]:
     still = {
         rid: fp for rid, fp in snoozed.items() if rid in firing and firing[rid].fingerprint == fp
     }
-    if still != snoozed:
+    if save and still != snoozed:
         db.set_setting(STATE_KEY, {"dismissed": sorted(dismissed), "snoozed": still})
     shown = [r for r in found if r.id not in dismissed and r.id not in still]
     # At most one add-on suggestion at a time; the next shows once it's handled.
