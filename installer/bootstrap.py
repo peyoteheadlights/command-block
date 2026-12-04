@@ -40,6 +40,7 @@ UPDATE_FOLDER_SUFFIX = ".update"
 UPDATES = "updates"
 RESULT_FILE = "last-update.json"
 REOPEN_TASK = "Command Block reopen"
+DESKTOP_EXE = "CommandBlock.exe"
 
 
 def bundle_dir() -> Path:
@@ -81,15 +82,25 @@ def message(text: str) -> None:
         print(text, file=sys.stderr)
 
 
-def reopen_app() -> None:
+def reopen_app(program: Path | None = None) -> None:
+    """Open the desktop app again with its reopen task. A copy for
+    connecting only has no task, so it starts the app from ``program``."""
     if os.name != "nt":
         return
     try:
-        subprocess.run(
-            ["schtasks.exe", "/Run", "/TN", REOPEN_TASK],
-            capture_output=True,
-            creationflags=NO_WINDOW,
-        )
+        if program is None:
+            subprocess.run(
+                ["schtasks.exe", "/Run", "/TN", REOPEN_TASK],
+                capture_output=True,
+                creationflags=NO_WINDOW,
+            )
+        else:
+            detached = 0x00000008
+            subprocess.Popen(
+                [str(program / DESKTOP_EXE), "--after-update"],
+                creationflags=detached,
+                close_fds=True,
+            )
     except OSError:
         pass
 
@@ -112,7 +123,20 @@ def update_failed(args: list[str], version: str, text: str) -> None:
         "from_app": True,
     }
     (folder / RESULT_FILE).write_text(json.dumps(result, indent=2), encoding="utf-8")
-    reopen_app()
+    reopen_app(program if record.get("connect_only") else None)
+
+
+def failed(args: list[str], manifest: dict, text: str) -> int:
+    """Show why setup.exe stopped, or, for an update from the app, tell the
+    app and open it again."""
+    if "--from-app" not in args:
+        message(text)
+        return 3
+    try:
+        update_failed(args, str(manifest.get("version") or ""), text)
+    except Exception:
+        reopen_app()
+    return 3
 
 
 def remove_leftovers(folder: Path, tries: int = 120, wait: float = 0.5) -> int:
@@ -171,19 +195,15 @@ def main() -> int:
         program = unpack(folder / "payload.zip", manifest, staging)
     except Exception as exc:
         text = f"The setup file couldn't be opened: {exc}"
-        if "--from-app" not in args:
-            message(text)
-            return 3
-        try:
-            update_failed(args, str(manifest.get("version") or ""), text)
-        except Exception:
-            reopen_app()
-        return 3
+        return failed(args, manifest, text)
     try:
         return subprocess.call(
             [str(program / "mcsc.exe"), "setup", "--setup-exe", str(me), *args],
             creationflags=NO_WINDOW,
         )
+    except OSError as exc:
+        text = f"The setup couldn't start: {exc}"
+        return failed(args, manifest, text)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
 
