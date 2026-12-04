@@ -1,10 +1,11 @@
 # Windows Firewall rules for the Command Block agent.
 # Run in an Administrator PowerShell:  .\installer\firewall.ps1
 #
-# This does NOT disable the firewall. It creates one narrow inbound rule that
-# allows the agent port only from the Tailscale CGNAT range (100.64.0.0/10),
-# which is the only range your tailnet peers can come from. Anything arriving
-# from your LAN or from the internet is still blocked by the default policy.
+# This does NOT disable the firewall. It creates narrow inbound rules for the
+# agent port: one from the Tailscale CGNAT range (100.64.0.0/10), the only
+# range your tailnet peers can come from, and one from your own home network
+# (local subnet) that Windows uses only on networks marked Private, never on
+# public Wi-Fi. Anything from the internet is still blocked.
 
 #
 # With -ServerPorts "TCP:25565,UDP:19132" it does the other job instead: one
@@ -21,6 +22,7 @@ param(
 
 $RuleName  = "Command Block (HTTPS, Tailscale only)"
 $RedirName = "Command Block (HTTP redirect, Tailscale only)"
+$HomeName  = "Command Block (HTTPS, home network)"
 $GameRule  = "Command Block game port"
 $JavaNote  = "Turned off by Command Block, which uses one rule per server port instead."
 
@@ -31,6 +33,7 @@ function Remove-GamePorts {
 if ($Remove) {
     Remove-NetFirewallRule -DisplayName $RuleName  -ErrorAction SilentlyContinue
     Remove-NetFirewallRule -DisplayName $RedirName -ErrorAction SilentlyContinue
+    Remove-NetFirewallRule -DisplayName $HomeName  -ErrorAction SilentlyContinue
     Remove-GamePorts
     # Put back the Java rules this script turned off.
     Get-NetFirewallRule -Direction Inbound | Where-Object { $_.Description -eq $JavaNote } |
@@ -68,6 +71,7 @@ if ($ServerPorts) {
 
 Remove-NetFirewallRule -DisplayName $RuleName  -ErrorAction SilentlyContinue
 Remove-NetFirewallRule -DisplayName $RedirName -ErrorAction SilentlyContinue
+Remove-NetFirewallRule -DisplayName $HomeName  -ErrorAction SilentlyContinue
 # The rules' names from before the rename to Command Block.
 Remove-NetFirewallRule -DisplayName "Minecraft Server Control (HTTPS, Tailscale only)" -ErrorAction SilentlyContinue
 Remove-NetFirewallRule -DisplayName "Minecraft Server Control (HTTP redirect, Tailscale only)" -ErrorAction SilentlyContinue
@@ -86,14 +90,24 @@ New-NetFirewallRule `
     -RemoteAddress 100.64.0.0/10 `
     -Profile Any | Out-Null
 
+# Only HTTPS from the home network: the agent never listens there for plain HTTP.
+New-NetFirewallRule `
+    -DisplayName $HomeName `
+    -Description "Allows the Command Block agent over HTTPS from this home network only, never on public networks." `
+    -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port `
+    -RemoteAddress LocalSubnet `
+    -Profile Private | Out-Null
+
 Write-Host ""
-Write-Host "Created two inbound rules:"
+Write-Host "Created three inbound rules:"
 Write-Host "  $RuleName"
 Write-Host "    TCP $Port, remote address 100.64.0.0/10 (Tailscale only)"
 Write-Host "  $RedirName"
 Write-Host "    TCP $RedirectPort, remote address 100.64.0.0/10 (Tailscale only)"
+Write-Host "  $HomeName"
+Write-Host "    TCP $Port, local subnet, Private networks only"
 Write-Host ""
-Write-Host "Nothing was opened to your LAN or to the internet, and the firewall"
+Write-Host "Nothing was opened to public networks or to the internet, and the firewall"
 Write-Host "itself remains enabled. Verify with:"
 Write-Host "  Get-NetFirewallRule -DisplayName '$RuleName' | Get-NetFirewallAddressFilter"
 Write-Host ""

@@ -477,11 +477,12 @@ def test_version_says_when_the_pc_is_agent_only(multi_client, monkeypatch, tmp_p
 def test_the_pairing_code_holds_the_address_fingerprint_and_api_version(config, monkeypatch):
     from agent.pairing import pairing_code
     from agent.security import certs
-    from agent.security.tls import fingerprint
+    from agent.security.tls import fingerprint, local_ca_fingerprint
 
     certs.issue_server_certificate(config.cert_dir, ["pc.ts.net"], [])
     monkeypatch.setattr(type(config), "tls_hostname", property(lambda self: "pc.ts.net"))
     monkeypatch.setattr(type(config), "tls_enabled", property(lambda self: True))
+    monkeypatch.setattr("agent.pairing.home_address", lambda: None)
     monkeypatch.setenv("MCSC_ADMIN_PASSWORD_HASH", "pbkdf2$secret-hash")
     monkeypatch.setenv("MCSC_API_TOKEN", "secret-token-value")
     code = pairing_code(config)
@@ -489,7 +490,11 @@ def test_the_pairing_code_holds_the_address_fingerprint_and_api_version(config, 
     expected = fingerprint(config.tls_certificate).replace(":", "").lower()
     assert code["fingerprint"] == expected and len(expected) == 64
     port = config.network.port
-    assert code["url"] == f"https://pc.ts.net:{port}/?pair=1&fp={expected}&api={API_VERSION}"
+    ca = local_ca_fingerprint(config.tls_certificate, config.tls_ca_certificate)
+    assert ca and len(ca) == 64
+    assert code["url"] == (
+        f"https://pc.ts.net:{port}/?pair=1&fp={expected}&api={API_VERSION}&ca={ca}"
+    )
     rows = code["qr"]
     assert len(rows) == len(rows[0]) >= 21 and set("".join(rows)) == {"0", "1"}
     text = json.dumps(code)

@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from agent.config import Config
 from agent.datafolder import use_data_in_use
+from agent.meetingpoint import known_pc_id, pc_name
 from agent.security.certs import (
     provision,
     secure_directory,
@@ -92,8 +93,15 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(f"  Tailscale CLI    : not found ({status.get('error')})")
 
+    # Once this PC has an id, the apps pin its own CA, so a Tailscale
+    # certificate would lock them out.
+    pc_id = known_pc_id()
     report = provision(
-        cert_dir, extra_hostnames=args.host, extra_ips=args.ip, prefer_tailscale=not args.local_ca
+        cert_dir,
+        extra_hostnames=args.host,
+        extra_ips=args.ip,
+        prefer_tailscale=not args.local_ca and pc_id is None,
+        pc_name=pc_name(pc_id) if pc_id else None,
     )
     result = report["result"]
 

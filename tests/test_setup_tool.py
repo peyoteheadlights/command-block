@@ -220,6 +220,7 @@ def test_admin_only_steps_are_reported_not_attempted(root, monkeypatch):
     r, _ = root
     monkeypatch.setattr(setup_tool, "IS_WINDOWS", True)
     monkeypatch.setattr(setup_tool, "firewall_rule_scope", lambda: None)
+    monkeypatch.setattr(setup_tool, "home_rule_scope", lambda: None)
     monkeypatch.setattr("installer.autostart.is_admin", lambda: False)
     ctx, out = ctx_for(r)
     ctx.skip_firewall = False

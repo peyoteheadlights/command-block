@@ -345,19 +345,32 @@ def _run_redirect_listener(host: str, http_port: int, https_port: int) -> thread
     return thread
 
 
-def listen_sockets(host: str, port: int, address_ready: bool) -> list[socket.socket]:
+def listen_sockets(
+    host: str, port: int, address_ready: bool, home: str | None = None
+) -> list[socket.socket]:
     """The sockets the API listens on. A Tailscale address also gets
     127.0.0.1, so the desktop app on this PC still works when Tailscale is
-    down; before the address appears, 127.0.0.1 is used alone."""
+    down; before the address appears, 127.0.0.1 is used alone. ``home`` (the
+    home network address, HTTPS only) is added too, so apps on the same
+    Wi-Fi connect straight to this PC. If it can't be used, it is skipped."""
     if host in LOOPBACK or host in ("0.0.0.0", "::"):
         hosts = [host]
     else:
         hosts = ["127.0.0.1", host] if address_ready else ["127.0.0.1"]
+    if home and host not in ("0.0.0.0", "::") and home not in hosts:
+        hosts.append(home)
     sockets = []
     for name in hosts:
         sock = socket.socket(socket.AF_INET6 if ":" in name else socket.AF_INET)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        sock.bind((name, port))
+        try:
+            sock.bind((name, port))
+        except OSError as exc:
+            sock.close()
+            if name != home:
+                raise
+            log.warning("Not listening on the home network address: %s", exc)
+            continue
         sock.set_inheritable(True)
         sockets.append(sock)
     return sockets
@@ -625,7 +638,12 @@ def _main(argv: list[str] | None = None) -> int:
         threading.Thread(
             target=_restart_when_address_appears, args=(server, host, restart), daemon=True
         ).start()
-    server.run(sockets=listen_sockets(host, port, address_ready))
+    # Plain HTTP never leaves this PC, so the home address is for HTTPS only.
+    home = pairing.home_address() if ssl_files else None
+    sockets = listen_sockets(host, port, address_ready, home)
+    bound = {sock.getsockname()[0] for sock in sockets}
+    pairing.listening_on_home(home if bound & {home, "0.0.0.0", "::"} else None)
+    server.run(sockets=sockets)
     return 3 if restart else 0
 
 

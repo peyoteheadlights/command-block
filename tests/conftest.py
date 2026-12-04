@@ -353,6 +353,9 @@ def clean_fake_env():
         "FAKE_CHECK_EULA",
         "FAKE_BEDROCK_VERSION",
         "FAKE_SAVE_QUERY",
+        # This PC's meeting point id and secret: setup makes them.
+        "MCSC_RELAY_PC_ID",
+        "MCSC_RELAY_SECRET",
     ]
     saved = {k: os.environ.pop(k, None) for k in keys}
     yield

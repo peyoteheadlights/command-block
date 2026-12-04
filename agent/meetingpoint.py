@@ -82,6 +82,21 @@ STEADY_SECONDS = 60.0  # a socket up this long counts as working: the wait start
 OFF = "off"
 
 
+def known_pc_id() -> str | None:
+    """This PC's id if it has one already. Never makes one. An id without a
+    working secret doesn't count, because identity() replaces both."""
+    value = os.environ.get(PC_ID_ENV, "")
+    secret = os.environ.get(SECRET_ENV, "")
+    return value if PC_ID.fullmatch(value) and SECRET.fullmatch(secret) else None
+
+
+def pc_name(pc_id: str) -> str:
+    """The name on the agent's certificate that the apps check, whatever
+    address they used. A .invalid name never resolves, so it can only ever
+    mean this PC's certificate."""
+    return f"{pc_id}.commandblock.invalid"
+
+
 def identity(env_path: Path | None) -> tuple[str, str]:
     """This PC's id and secret at the meeting point, made once and kept in
     .env. If either is missing or broken both are made new: the meeting point

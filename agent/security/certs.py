@@ -432,8 +432,12 @@ def provision(
     extra_hostnames: list[str] | None = None,
     extra_ips: list[str] | None = None,
     prefer_tailscale: bool = True,
+    pc_name: str | None = None,
 ) -> dict[str, Any]:
     """Get a usable certificate, preferring Tailscale, falling back to the CA.
+
+    ``pc_name`` (agent/meetingpoint.py ``pc_name``) goes on a local CA
+    certificate as its last name: the apps check it, never the address.
 
     Returns a report describing what was actually done, including why
     Tailscale was not used when that is the case.
@@ -461,6 +465,8 @@ def provision(
         if status.get("hostname"):
             hostnames.append(status["hostname"])
     hostnames += local_hostnames()
+    if pc_name:
+        hostnames.append(pc_name)
     ips = list(extra_ips or []) + list(status.get("addresses") or []) + ["127.0.0.1"]
     report["result"] = issue_server_certificate(
         cert_dir, [h for h in dict.fromkeys(hostnames) if h], list(dict.fromkeys(ips))

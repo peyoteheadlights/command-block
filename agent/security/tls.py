@@ -307,6 +307,22 @@ def fingerprint(cert_path: str | Path) -> str | None:
         return None
 
 
+def local_ca_fingerprint(cert_path: str | Path | None, ca_path: str | Path | None) -> str | None:
+    """The local CA's SHA-256 (64 lowercase hex digits), but only when that CA
+    signed the certificate the agent serves (the first one in its file).
+    New apps pin this instead of the certificate, so a renewed certificate
+    needs no new scan."""
+    if not HAVE_CRYPTOGRAPHY or cert_path is None or ca_path is None:  # pragma: no cover
+        return None
+    try:
+        leaf = x509.load_pem_x509_certificate(Path(cert_path).read_bytes())
+        ca = x509.load_pem_x509_certificate(Path(ca_path).read_bytes())
+        leaf.verify_directly_issued_by(ca)
+    except Exception:  # unreadable, not a certificate, or signed by someone else
+        return None
+    return ca.fingerprint(hashes.SHA256()).hex()
+
+
 class WrongCertificate(OSError):
     """The PC answered with a certificate other than the one pinned."""
 
