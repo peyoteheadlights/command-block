@@ -262,9 +262,19 @@ class ModManager:
             return source, record.get("modrinth_project") or mod.modrinth_project or mod.mod_id
         return source, record.get("project")
 
-    def remember(self, mod_id: str, source: str, version: dict[str, Any] | None = None) -> None:
-        """Note where an add-on came from, for its updates."""
+    def remember(
+        self,
+        mod_id: str,
+        source: str,
+        version: dict[str, Any] | None = None,
+        sha256: str | None = None,
+    ) -> None:
+        """Note where an add-on came from, for its updates. ``sha256`` is the
+        file this version was saved as, so a roll back or Undo that puts
+        another file back is not taken for this version."""
         record: dict[str, Any] = {"source": source}
+        if sha256:
+            record["sha256"] = sha256
         if version:
             record.update(
                 project=version.get("project_id"),
@@ -864,7 +874,10 @@ class ModManager:
             detail=f"{LABELS[source]} {version['version_number']} ({version['release_type']})",
         )
         self.remember(
-            installed.mod_id, source, {**version, "project_id": version.get("project_id") or plain}
+            installed.mod_id,
+            source,
+            {**version, "project_id": version.get("project_id") or plain},
+            sha256=installed.sha256,
         )
         self.done_needing(version.get("project_id") or plain)
         self._cache = None
@@ -1064,7 +1077,7 @@ class ModManager:
         where = (version or {}).get("file", {}).get("url") or "upload"
         self.archive(target, installed, source="uploaded" if source == "file" else where)
         self.record("install", user, installed, source=where, detail=f"Added {filename}")
-        self.remember(installed.mod_id, source, version)
+        self.remember(installed.mod_id, source, version, sha256=installed.sha256)
         if source == "curseforge" and version:
             self.done_needing(version["project_id"])
         self._cache = None
@@ -1316,10 +1329,12 @@ class ModManager:
             not latest["version_number"]
             or latest["version_number"] == mod.version
             or self._is_installed_file(mod, latest)
-            # A release tag ("v1.3") rarely matches the jar's own version.
+            # A release tag ("v1.3") rarely matches the jar's own version,
+            # so the saved release counts while its file is still the one there.
             or (
                 record.get("source") == "github"
                 and latest["version_id"] == record.get("version_id")
+                and record.get("sha256") in (None, mod.sha256)
             )
         ):
             if not saved:
@@ -1462,6 +1477,7 @@ class ModManager:
             installed.mod_id,
             source,
             {**version, "project_id": version.get("project_id") or project},
+            sha256=installed.sha256,
         )
         self.db.set_setting(f"mod_update:{installed.mod_id}", None)
         self._cache = None
