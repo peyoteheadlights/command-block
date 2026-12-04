@@ -62,8 +62,12 @@ def open_row(qapp, dialog, words: str) -> None:
     QTest.mouseDClick(dialog.listed.viewport(), Qt.MouseButton.LeftButton, pos=spot)
 
 
-def walk_to(qapp, dialog, path: Path) -> None:
-    """Clicks from the drives down to ``path``, one folder at a time."""
+def walk_to(qapp, dialog, path: Path, start: Path | None = None) -> None:
+    """Clicks a drive in the drives list, then clicks down to ``path`` one
+    folder at a time from ``start``. The list shows at most 500 folders, and
+    the shared pytest folder above ``start`` can hold more than that, so
+    the walk jumps to ``start`` (a folder the test made) instead of clicking
+    through it."""
     from desktop.words import text
 
     if dialog.listing.get("path") is not None:
@@ -73,7 +77,11 @@ def walk_to(qapp, dialog, path: Path) -> None:
     open_row(qapp, dialog, text("folders.drive", name=name))
     here = Path(path.anchor)
     wait_for(qapp, lambda: listing_shows(dialog, here))
-    for part in path.parts[1:]:
+    if start is not None:
+        dialog.open_folder(str(start))
+        here = start
+        wait_for(qapp, lambda: listing_shows(dialog, here))
+    for part in path.relative_to(here).parts:
         open_row(qapp, dialog, part)
         here = here / part
         wait_for(qapp, lambda h=here: listing_shows(dialog, h))
@@ -102,7 +110,7 @@ def test_on_another_pc_the_second_copy_folder_is_chosen_from_the_servers_pc(
     assert dialog.windowTitle() == "Where should the second copies go?"
     assert "This PC" in dialog.where.text()
     assert not button(dialog, "Use this folder").isEnabled(), "the drives aren't a folder"
-    walk_to(qapp, dialog, usb)
+    walk_to(qapp, dialog, usb, start=tmp_path)
     assert window.pc.picker_titles == [], "Windows' own box shows the wrong PC"
     button(dialog, "Use this folder").click()
     wait_for(qapp, lambda: "New backups are also copied to" in shown_text(page))
@@ -117,10 +125,12 @@ def test_up_one_folder_goes_back_and_a_drives_root_goes_back_to_the_drives(
     page = open_page(qapp, window, "Backups")
     wait_for(qapp, lambda: page.choose.isVisibleTo(page))
     page.choose.click()
+    inner = tmp_path / "Inner"
+    inner.mkdir()
     dialog = the_dialog(qapp, window)
-    walk_to(qapp, dialog, tmp_path)
+    walk_to(qapp, dialog, inner, start=tmp_path)
     click(qapp, dialog, "Up one folder")
-    wait_for(qapp, lambda: listing_shows(dialog, tmp_path.parent))
+    wait_for(qapp, lambda: listing_shows(dialog, tmp_path))
     walk_to(qapp, dialog, Path(tmp_path.anchor))
     click(qapp, dialog, "Up one folder")
     wait_for(qapp, lambda: dialog.listing.get("path") is None)
@@ -134,13 +144,15 @@ def test_a_folder_the_agent_refuses_keeps_the_last_list_and_says_why(qapp, agent
     page = open_page(qapp, window, "Backups")
     wait_for(qapp, lambda: page.choose.isVisibleTo(page))
     page.choose.click()
+    inner = tmp_path / "Inner"
+    inner.mkdir()
     dialog = the_dialog(qapp, window)
-    walk_to(qapp, dialog, tmp_path)
-    dialog.typed.setText(str(tmp_path / "not-there"))
+    walk_to(qapp, dialog, inner, start=tmp_path)
+    dialog.typed.setText(str(inner / "not-there"))
     button(dialog, "Go").click()
     wait_for(qapp, lambda: dialog.problem.isVisibleTo(dialog))
     assert dialog.problem.text()
-    assert listing_shows(dialog, tmp_path)
+    assert listing_shows(dialog, inner)
     assert button(dialog, "Select").isEnabled()
 
 
@@ -179,7 +191,7 @@ def test_on_another_pc_a_server_already_there_is_found_with_browse(qapp, agent_h
     ], "a zip on this PC isn't on the server's PC"
     button(screen, "Choose a folder").click()
     dialog = the_dialog(qapp, window)
-    walk_to(qapp, dialog, folder)
+    walk_to(qapp, dialog, folder, start=tmp_path)
     button(dialog, "Use this folder").click()
     box = next(b for b in screen.findChildren(QtWidgets.QLineEdit) if b.text() == str(folder))
     assert box.isVisibleTo(screen)
