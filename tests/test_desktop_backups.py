@@ -236,7 +236,7 @@ def test_a_world_folder_on_another_pc_is_zipped_and_sent(qapp, agent_http, tmp_p
     open_server(qapp, window, "Survival")
     page = open_page(qapp, window, "Backups")
     questions = asked(window)
-    button(page, "Choose a folder").click()
+    page.choose_folder.click()  # the second copies card has a "Choose a folder" button too
     wait_for(qapp, lambda: "World brought in" in page.note.text(), 60)
     assert questions[0][0] == 'Use "Farm" as this server\'s world?'
 
@@ -308,8 +308,7 @@ def test_a_folder_without_level_dat_is_not_sent(qapp, agent_http, tmp_path):
     wait_for(qapp, lambda: window.screen_name == "All servers" and "Survival" in shown_text(window))
     open_server(qapp, window, "Survival")
     page = open_page(qapp, window, "Backups")
-    wait_for(qapp, lambda: buttons_named(page, "Choose a folder"))
-    button(page, "Choose a folder").click()
+    page.choose_folder.click()  # the second copies card has a "Choose a folder" button too
     assert "isn't a Minecraft world" in page.note.text()
 
 
