@@ -89,6 +89,8 @@ async def install(
         job = core.updates.start_install(principal.user)
     except (UpdateError, JobConflict) as exc:
         audit(core, request, "app_update", result="refused", detail=str(exc))
+        if isinstance(exc, JobConflict):
+            raise  # 409: an update is already running
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     audit(core, request, "app_update", target=job.title)
     return {"ok": True, "job": job.to_dict()}

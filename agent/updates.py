@@ -435,7 +435,7 @@ class Updater:
             }
 
         return self.core.jobs.start(
-            "update", f"Updating to version {release.version}", run, user=user
+            "update", f"Updating to version {release.version}", run, risky=True, user=user
         )
 
     def _backup(self, version: str) -> Path:
