@@ -927,6 +927,13 @@ def test_a_crash_alert_has_a_restart_button_that_restarts_the_server(qapp, agent
     window.agent.server_action = lambda sid, action: (
         asked.append((sid, action)) or real(sid, action)
     )
+    # Restart counts down first, and Cancel there leaves the server as it is.
+    counted = []
+    window.restart_countdown = lambda: counted.append("cancelled") and False
+    pc.click_alert("Restart", crashed)
+    qapp.processEvents()
+    assert counted == ["cancelled"] and asked == []
+    window.restart_countdown = lambda: True  # left to run out
     pc.click_alert("Restart", crashed)
     wait_for(qapp, lambda: asked == [("survival", "restart")])
     wait_for(qapp, lambda: server_state(agent_http, "survival", headers) == "ONLINE", 30, 0.2)
