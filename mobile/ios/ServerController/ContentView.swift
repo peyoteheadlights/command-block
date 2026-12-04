@@ -185,7 +185,13 @@ struct ContentView: View {
                 confirm: strings.t("desktop.mods.unknown_add"),
                 cancel: { content.throwAway(ask) }
             ) {
-                Task { await content.uploadMod(ask.file, strings, confirm: true) }
+                Task {
+                    if ask.forPlayers {
+                        await content.uploadForPlayers(ask.file, strings, confirm: true)
+                    } else {
+                        await content.uploadMod(ask.file, strings, confirm: true)
+                    }
+                }
             }
         }
         return nil
@@ -355,7 +361,7 @@ struct ContentView: View {
                         Task { await content.removePack(strings) }
                     },
                 ]), palette: palette)
-                Text(hiding: model.t("pack.tailscale_only")).foregroundStyle(palette.textSecondary)
+                Text(hiding: model.t("pack.who_gets_it")).foregroundStyle(palette.textSecondary)
             }
         }
         .task(id: serverId) { await content.loadLink() }

@@ -132,6 +132,11 @@ async def router_open(ctx: ServerContext) -> None:
             await ROUTER.outside_test(ctx)
     except Exception:  # a router that won't answer must never stop a start
         log.exception("could not open the router port for %s", ctx.server_id)
+    try:
+        # The download link's own router port: its internet address may be new.
+        await ctx.core.download_link.ensure(router=True)
+    except Exception:
+        log.exception("could not open the download link's router port")
 
 
 async def router_close(ctx: ServerContext) -> None:

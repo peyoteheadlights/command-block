@@ -189,6 +189,10 @@ class Playit:
         self.last = await asyncio.wait_for(asyncio.to_thread(read_program), ANSWER_WAIT)
         if self.on:
             self.fill_addresses()
+        try:
+            await self.core.download_link.ensure()  # its tunnel may have come or gone
+        except Exception:  # the link must never break playit's card
+            log.exception("could not update the download link for playit.gg")
         return self.last
 
     # ------------------------------------------------------------ one server's part

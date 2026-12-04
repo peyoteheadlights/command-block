@@ -593,6 +593,9 @@ object DownloadLinks {
             lines += strings.t("link.not_listening", "why" to link.whyNot)
         } else if (link.on) {
             lines += link.modpackUrl?.let { strings.t("link.modpack", "url" to it) } ?: strings.t("link.no_modpack")
+            link.route?.let { lines += strings.t("link.via_$it") }
+            link.internetProblem?.let { lines += strings.t("link.internet_problem", "why" to it) }
+            link.tunnelPort?.let { lines += strings.t("link.playit_tunnel", "port" to it.toString()) }
             lines += strings.t("link.speed", "speed" to Display.bytes(strings, link.speedCapBytes))
             lines += strings.t("link.new_hint")
         } else if (link.whyNot != null) {

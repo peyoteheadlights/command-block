@@ -91,7 +91,8 @@ ALLOWED_HOSTS = frozenset(
         "api.spiget.org",
         # GeyserMC
         "download.geysermc.org",
-        # Eclipse Temurin (Adoptium's Java), for the installer only
+        # Eclipse Temurin (Adoptium's Java), for the installer and Diagnose
+        # server's "Install Java N" (agent/diagnosefix.py)
         "api.adoptium.net",
         # GitHub: this app's own releases (the updater) and Temurin's
         # files. Only the paths in GITHUB_PATHS are allowed there; the

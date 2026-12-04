@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .folders import choose_folder
 from .overview import card
 from .parts import IconButton, Row
 from .ui import Page, clock, duration, label, push, refill, size
@@ -145,7 +146,6 @@ class BackupsPage(Page):
         layout.addWidget(label(text("offsite.lead"), "sub"))
         self.offsite_words = label()
         self.offsite_folder = label(kind="muted")
-        self.offsite_elsewhere = label(text("desktop.backups.offsite_elsewhere"), "sub")
         buttons = QHBoxLayout()
         self.choose = push("")
         self.choose.clicked.connect(self.choose_offsite)
@@ -154,12 +154,12 @@ class BackupsPage(Page):
         buttons.addWidget(self.choose)
         buttons.addWidget(self.turn_off)
         buttons.addStretch()
-        for widget in (self.offsite_words, self.offsite_folder, self.offsite_elsewhere):
+        for widget in (self.offsite_words, self.offsite_folder):
             layout.addWidget(widget)
         layout.addLayout(buttons)
         self.column.addWidget(self.offsite_card)
         # Until the agent answers, nothing says what may be done.
-        for hidden in (self.offsite_elsewhere, self.choose, self.turn_off, self.stop_first):
+        for hidden in (self.choose, self.turn_off, self.stop_first):
             hidden.hide()
 
         self.import_card, layout = card(text("import.title"))
@@ -679,19 +679,12 @@ class BackupsPage(Page):
         owner = self.window_.role in (None, "owner")  # pc.settings is the owner's alone
         self.choose.setText(text("offsite.change" if folder else "offsite.choose"))
         self.choose.setAccessibleName(f"{text('offsite.title')}: {self.choose.text()}")
-        self.choose.setVisible(owner and self.here)
+        self.choose.setVisible(owner)
         self.turn_off.setVisible(owner and bool(folder))
-        self.offsite_elsewhere.setText(
-            text("desktop.backups.offsite_agent_only", pc=self.window_.agent.place)
-            if self.window_.agent_only
-            else text("desktop.backups.offsite_elsewhere")
-        )
-        self.offsite_elsewhere.setVisible(owner and not self.here)
 
     def choose_offsite(self) -> None:
-        folder = self.window_.pc.pick_folder(text("offsite.pick_title"))
-        if folder:
-            self.set_offsite(folder)
+        start = self.offsite.get("directory")
+        choose_folder(self.window_, text("offsite.pick_title"), start, self.set_offsite)
 
     def set_offsite(self, folder: str) -> None:
         def done(_r) -> None:

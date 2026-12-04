@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .folders import can_choose, choose_folder
 from .mods import find_pack, pack_lines
 from .overview import card
 from .parts import Segmented
@@ -148,25 +149,21 @@ class NewServerScreen(QScrollArea):
 
     # ------------------------------------------------------------ helpers
     def folder_field(self, words: str, hint: str, placeholder: str) -> tuple[QWidget, QLineEdit]:
-        """A folder box, with Windows' own picker when the agent is on this
-        PC (a moderator's PC would show the wrong PC's folders)."""
+        """A folder box with Browse, which looks through the server's PC's
+        folders (desktop/folders.py)."""
         box = QLineEdit()
         box.setMaxLength(400)
         box.setPlaceholderText(placeholder)
-        if self.window_.agent.place != "this PC":
+        if not can_choose(self.window_):
             return field(words, box, hint), box
         row = QWidget()
         h = QHBoxLayout(row)
         h.setContentsMargins(0, 0, 0, 0)
         h.addWidget(box, 1)
         browse = push(text("desktop.browse"))
-
-        def pick() -> None:
-            found = self.window_.pc.pick_folder(words)
-            if found:
-                box.setText(found)
-
-        browse.clicked.connect(pick)
+        browse.clicked.connect(
+            lambda: choose_folder(self.window_, words, box.text().strip(), box.setText)
+        )
         h.addWidget(browse)
         made = field(words, row, hint)
         box.setAccessibleName(words)
@@ -676,15 +673,21 @@ class NewServerScreen(QScrollArea):
         path.setPlaceholderText("C:\\Downloads\\MyServer.zip")
         row = QHBoxLayout()
         row.addWidget(path, 1)
+        if can_choose(self.window_):
+            folder = push(text("bring.pick_folder"))
+            folder.clicked.connect(
+                lambda: choose_folder(
+                    self.window_, text("bring.path"), path.text().strip(), path.setText
+                )
+            )
+            row.addWidget(folder)
         if self.window_.agent.place == "this PC":
             pc = self.window_.pc
-            for words, picker in (
-                ("bring.pick_folder", lambda: pc.pick_folder(text("bring.path"))),
-                ("bring.pick_zip", lambda: pc.pick_file(text("bring.path"), "Zip (*.zip)")),
-            ):
-                button = push(text(words))
-                button.clicked.connect(lambda _=False, p=picker: path.setText(p() or path.text()))
-                row.addWidget(button)
+            zipped = push(text("bring.pick_zip"))
+            zipped.clicked.connect(
+                lambda: path.setText(pc.pick_file(text("bring.path"), "Zip (*.zip)") or path.text())
+            )
+            row.addWidget(zipped)
         read = push(text("bring.read"), "primary")
         row.addWidget(read)
         layout.addWidget(label(text("bring.path"), "sub"))

@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
 from . import motd
 from .agent import AgentError
 from .editor import edit_file
+from .folders import can_choose, choose_folder
 from .gamerules import RulesCard
 from .overview import card
 from .parts import BigNumber, Box, InfoDot, Segmented, SnapSlider, Switch
@@ -1428,11 +1429,11 @@ class SettingsPage(Page):
         box.setAccessibleName(text("test.build_title"))
         row = QHBoxLayout()
         row.addWidget(box, 1)
-        if self.window_.agent.place == "this PC":
+        if can_choose(self.window_):
             browse = push(text("desktop.browse"))
             browse.clicked.connect(
-                lambda: box.setText(
-                    self.window_.pc.pick_folder(text("test.build_title")) or box.text()
+                lambda: choose_folder(
+                    self.window_, text("test.build_title"), box.text().strip(), box.setText
                 )
             )
             row.addWidget(browse)

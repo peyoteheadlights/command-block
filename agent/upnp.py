@@ -4,8 +4,9 @@ router's internet address. Only file that uses the UPnP library
 
 Nothing is guessed (house rule 1): a port counts as open only when the
 router lists it back, and the internet address is the one the router says.
-No program runs; the agent's own port is never opened (only the ports
-agent/internet.py asks for, which are game ports).
+No program runs; the agent's own port is never opened (only the game ports
+agent/internet.py asks for, and the download link's own port from
+agent/downloadlink.py).
 """
 
 from __future__ import annotations

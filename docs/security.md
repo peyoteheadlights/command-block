@@ -372,6 +372,22 @@ runs `System32\netsh.exe` with a fixed argument list as Administrator
 server's id, protocol and port, so nothing typed reaches it. Router ports
 aren't opened (UPnP comes later): the list says which port to forward.
 
+When the server didn't start, two more changes. "Stop the leftover copy of
+this server" (risky: it is killed, so what it hadn't saved is lost) is only
+offered for a Java program (or a program in the server's folder) running
+with the server's folder as its working folder, that isn't one of the
+agent's own servers. A game port held by any other program only gets a "Do
+it yourself" line naming it; nothing else is stopped. The Java the server
+needs, read from its Minecraft version or from the game's own "class file
+version" error, is either one already on this PC (safe, the closest version
+that is new enough) or "Install Java N (Eclipse Temurin)" (risky, Windows
+only, house rule 2's Diagnose exception): the same download as the
+installer's, from Adoptium's API over HTTPS and checked against the SHA-256
+Adoptium publishes, then `msiexec` with a fixed argument list as
+Administrator (Windows asks first; No means not made). The installer file
+is deleted after. Both only change the server's Java setting, which is put
+back when it didn't help; an installed Java stays.
+
 The join with all mods (`agent/fullmods.py`) runs the real Minecraft game
 through HeadlessMC (MIT, `agent/headlessmc.py`), only after the owner said
 yes in a Diagnose they started (house rule 2's Diagnose exception). Its
@@ -933,7 +949,8 @@ Nothing downloaded is executed by the agent, with the documented exceptions
 under Command injection: the loader installer, Chunker (shipped with the
 app, never downloaded), Mojang's Bedrock server program, deep scan's outside scanners (MCAntiMalware,
 jNeedle and ClamAV), the owner's own server jar (picked by the owner, never
-downloaded), and an update of this app, which runs only after its signature and
+downloaded), Java (Eclipse Temurin) in Diagnose server's "Install Java N",
+checked like the installer's, and an update of this app, which runs only after its signature and
 checksum check out.
 
 Bedrock add-ons (`.mcpack`, `.mcaddon`, `.mctemplate`) are only unpacked,
@@ -945,6 +962,8 @@ and version before it is written into `behavior_packs/` or `resource_packs/`
 The installer downloads one more thing, on the PC with you present: Java
 (Eclipse Temurin) from Adoptium's API over HTTPS, checked against the
 SHA-256 Adoptium publishes before it is installed (`installer/java_setup.py`).
+Diagnose server's "Install Java N" uses the same download and check, only
+after the owner picked it (see Diagnose server above).
 
 The desktop app downloads Tailscale's Windows setup in its Tailscale step,
 after a click, from `pkgs.tailscale.com/stable/tailscale-setup-*` only.

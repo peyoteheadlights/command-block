@@ -285,12 +285,16 @@ data class ResourcePack(
     val served: Boolean = false,
 )
 
-/** The Download link card. [whyNot]: why it can't be turned on (no Tailscale yet). */
+/** The Download link card. [whyNot]: why it can't be turned on (no way in yet).
+ * [route]: playit, internet or tailscale, the way the link friends get uses. */
 @Serializable
 data class DownloadLink(
     val on: Boolean = false,
     @SerialName("why_not") val whyNot: String? = null,
     val listening: Boolean = false,
+    val route: String? = null,
+    @SerialName("internet_problem") val internetProblem: String? = null,
+    @SerialName("tunnel_port") val tunnelPort: Int? = null,
     @SerialName("modpack_url") val modpackUrl: String? = null,
     @SerialName("speed_cap_bytes") val speedCapBytes: Long = 0,
     @SerialName("resource_pack") val resourcePack: ResourcePack? = null,

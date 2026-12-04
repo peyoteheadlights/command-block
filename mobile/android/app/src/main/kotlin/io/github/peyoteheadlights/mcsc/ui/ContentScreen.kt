@@ -1187,7 +1187,7 @@ private fun DownloadLinkCard(vm: AppViewModel, content: ContentPages, idle: Bool
                 Press(t("pack.remove"), { content.removePack(strings) }, enabled = idle && game).takeIf { link.resourcePack != null },
             ),
         )
-        Note(t("pack.tailscale_only"))
+        Note(t("pack.who_gets_it"))
     }
 }
 

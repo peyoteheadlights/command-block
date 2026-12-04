@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
 WHERE = ("join", "console", "crash")
 # The changes a problem may point at. A new one needs code in diagnosefix.py.
-CHANGES = ("", "restart", "eula", "memory", "whitelist", "unban")
+CHANGES = ("", "restart", "eula", "memory", "whitelist", "unban", "leftover")
 MAX_PATTERN = 200
 # Only the start of a long line is searched.
 MAX_TEXT = 2000
@@ -68,6 +68,24 @@ BUILT_IN = [
         r"^(Nothing answers on that port|No answer from that address)\.$",
         "Nothing answered on the server's game port from this PC.",
         "restart",
+    ),
+    # Java "**** FAILED TO BIND TO PORT!" / BindException, Bedrock "Network
+    # port occupied, can't start server.".
+    _p(
+        "port-in-use",
+        "console",
+        r"FAILED TO BIND TO PORT|Address already in use|BindException|port occupied",
+        "The server couldn't open its game port: another program has it.",
+        "leftover",
+    ),
+    # Java "/world/session.lock: already locked (possibly by other Minecraft
+    # instance?)".
+    _p(
+        "world-locked",
+        "console",
+        r"session\.lock|already locked",
+        "The world is open in another copy of the server, so this one can't use it.",
+        "leftover",
     ),
     _p(
         "out-of-memory",

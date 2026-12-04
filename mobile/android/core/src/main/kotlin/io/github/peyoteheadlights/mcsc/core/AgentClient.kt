@@ -819,9 +819,10 @@ class AgentClient(
         return call(post("${server(serverId)}/mods/side", body), ModSideChanged.serializer())
     }
 
-    /** A mod, resource pack or shader pack for players only. */
-    suspend fun uploadForPlayers(serverId: String, file: PickedFile): PlayerFileAdded =
-        call(upload("${server(serverId)}/mods/player-only/upload?confirm=true", file), PlayerFileAdded.serializer(), slow = true)
+    /** A mod, resource pack or shader pack for players only. A file no site lists is
+     *  refused with a "confirm" problem (the warning) until [confirm] is true. */
+    suspend fun uploadForPlayers(serverId: String, file: PickedFile, confirm: Boolean = false): PlayerFileAdded =
+        call(upload("${server(serverId)}/mods/player-only/upload?confirm=$confirm", file), PlayerFileAdded.serializer(), slow = true)
 
     /** A missing player-only file, downloaded again from Modrinth and checked by its hash. */
     suspend fun fetchForPlayers(serverId: String, filename: String): PlayerFileAdded =
@@ -1220,6 +1221,18 @@ class AgentClient(
     /** The commands the running server's help lists; empty while it's stopped. */
     suspend fun consoleCommands(serverId: String): CommandList =
         get("${server(serverId)}/console/commands", CommandList.serializer())
+
+    /** The Console page's named buttons. */
+    suspend fun commandButtons(serverId: String): CommandButtons =
+        get("${server(serverId)}/command-buttons", CommandButtons.serializer())
+
+    /** Replaces this server's buttons; the agent checks each command. */
+    suspend fun saveCommandButtons(serverId: String, buttons: List<CommandButton>): CommandButtons {
+        val body = buildJsonObject {
+            put("buttons", JsonArray(buttons.map { buildJsonObject { put("name", it.name); put("command", it.command) } }))
+        }
+        return call(request("${server(serverId)}/command-buttons").put(body.toBody()).build(), CommandButtons.serializer())
+    }
 
     /** Minecraft's own log files (logs/), newest first. */
     suspend fun logFiles(serverId: String): LogFiles = get("${server(serverId)}/logs/files", LogFiles.serializer())
