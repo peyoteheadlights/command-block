@@ -101,6 +101,9 @@ agent/              the server agent
   keepawake.py      keeping Windows awake while a server runs
   memory.py         the memory slider's limits against the PC's RAM
   filebrowse.py     the folder picker (folder names only)
+  meetingpoint.py   the agent's side of the meeting point: answers apps'
+                    WebRTC offers (aiortc), signed with the local CA key
+  databridge.py     one data channel = one connection to the agent's own port
   main.py           entry point
 installer/          the Windows installer and the on-PC tools:
   app/              the setup window (PySide6), styled from the
