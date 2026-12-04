@@ -272,6 +272,7 @@ class Engine:
         self.previous_launch: dict[str, str] | None = None
         self.stopped_servers: list[str] = []
         self.agent_stopped = False
+        self.startup_paused = False
         self.certificate_renewed = False
         self.server_user_made = False  # set once step_server_user made it
         self.starter_stopped = False  # the starter service, stopped to replace its files
@@ -559,7 +560,20 @@ class Engine:
             self.system.remove_old_startup()
         return skipped
 
+    def _pause_startup(self) -> None:
+        # The task's keep-alive starts the app again within a minute, even
+        # one that wasn't running, so it is off until the install is done.
+        self.startup_paused = True
+        if not self.system.pause_startup():
+            self.log.write("startup_task_not_paused")
+
+    def _resume_startup(self) -> None:
+        if self.startup_paused and not self.system.resume_startup():
+            self.log.write("startup_task_not_resumed")
+        self.startup_paused = False
+
     def _stop(self) -> str | None:
+        self._pause_startup()
         port, tls, token = self._settings()
         if not self.system.agent_answers(port, tls):
             return "The server panel wasn't running."
@@ -1016,6 +1030,7 @@ class Engine:
             "working_directory": str(self.c.program_dir),
         }
         self.system.register_startup(launch, mode)
+        self.startup_paused = False  # registering makes an enabled task
         self.log.write("startup_task", mode=mode, **launch)
         return None
 
@@ -1128,10 +1143,12 @@ class Engine:
         done). None means nothing had been changed that needed it."""
         changed = self.new_program_created or self.created_settings
         if not changed and not self.agent_stopped and not self.stopped_servers:
+            self._resume_startup()
             return None, "Nothing had been changed yet."
         actions = []
         try:
             if not changed and not self.agent_stopped:
+                self._resume_startup()
                 # Only Minecraft servers were stopped, through the app,
                 # which is still running: start them again.
                 port, tls, token = self._settings()
@@ -1141,6 +1158,7 @@ class Engine:
                 self.log.write("rolled_back", actions=actions)
                 return True, "; ".join(actions)
             port, tls, _ = self._settings()
+            self._pause_startup()
             self.system.stop_agent(port, tls)
             if self.new_program_created:
                 shutil.rmtree(self.c.program_dir, ignore_errors=True)
@@ -1173,6 +1191,7 @@ class Engine:
                 self.system.register_startup(launch, self.previous_launch.get("mode") or "manual")
                 actions.append("pointed the startup task back at the old copy")
             if self.existing:
+                self._resume_startup()
                 self.system.start_agent()
                 port, tls, token = self._settings()
                 if self.system.wait_for_agent(port, tls):

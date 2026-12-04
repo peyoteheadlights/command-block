@@ -188,6 +188,22 @@ class System:
                 f"schtasks /Run exited {code}: {(err or out).strip()}",
             )
 
+    def pause_startup(self) -> bool:
+        """Turn the startup task off so its keep-alive can't start the app
+        while its files are replaced. False when Windows refused."""
+        return self._change_startup("/DISABLE")
+
+    def resume_startup(self) -> bool:
+        return self._change_startup("/ENABLE")
+
+    def _change_startup(self, switch: str) -> bool:
+        # The task may still carry the old copy's name.
+        codes = [
+            self.run(["schtasks.exe", "/Change", "/TN", name, switch])[0]
+            for name in (autostart.TASK_NAME, autostart.OLD_TASK_NAME)
+        ]
+        return 0 in codes
+
     # ------------------------------------------------------------ registration
     def register_startup(self, launch: dict[str, str], mode: str) -> dict[str, Any]:
         try:

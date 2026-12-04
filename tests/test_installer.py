@@ -22,6 +22,7 @@ from agent.config import SECRET_ENV_KEYS
 from agent.security.auth import hash_password
 from installer import detect, engine, fileops, layout, restorepoint, uninstall
 from installer import serveruser as serveruser_setup
+from installer import system as installer_system
 from installer.engine import Choices, Engine
 from installer.progress import Progress
 
@@ -43,6 +44,7 @@ class FakeSystem:
         self.fail_start = False
         self.start_count = 0
         self.task_launch = None
+        self.task_enabled = True
 
     def is_admin(self):
         return True
@@ -75,8 +77,21 @@ class FakeSystem:
         self.running = False
         return True
 
+    def pause_startup(self):
+        self.calls.append(("pause_startup",))
+        self.task_enabled = False
+        return True
+
+    def resume_startup(self):
+        self.calls.append(("resume_startup",))
+        self.task_enabled = True
+        return True
+
     def start_agent(self):
         self.calls.append(("start_agent",))
+        if not self.task_enabled:
+            # Like schtasks /Run on a disabled task.
+            raise installer_system.SystemError_("the startup task is disabled")
         self.start_count += 1
         # A failing update: the new version never answers, the old one does.
         self.running = not (self.fail_start and self.start_count == 1)
@@ -84,6 +99,7 @@ class FakeSystem:
     def register_startup(self, launch, mode):
         self.calls.append(("register_startup", launch["command"], mode))
         self.task_launch = {**launch, "mode": mode}
+        self.task_enabled = True  # schtasks /Create makes an enabled task
         return {}
 
     def previous_startup_launch(self):
@@ -715,6 +731,72 @@ def test_a_failed_update_rolls_back_to_the_restore_point(tmp_path, places, progr
     # the apps can tell what happened once it is back
     last = json.loads((places["data"] / "updates" / engine.UPDATE_RESULT).read_text())
     assert last["ok"] is False and last["rolled_back"] is True
+
+
+def test_the_startup_task_cannot_start_the_old_copy_while_it_is_replaced(places, program_files):
+    found = make_installer_copy(places, "1.0.0")
+    system = FakeSystem()
+    system.running = True
+    enabled_while_copying = []
+    real_close = system.close_app
+
+    def close_and_check():
+        enabled_while_copying.append(system.task_enabled)
+        real_close()
+
+    system.close_app = close_and_check
+    choices = Choices(
+        action=engine.UPDATE, program_dir=places["program"], data_root=places["data"], found=found
+    )
+    _, result, _ = run_engine(choices, program_files, system)
+
+    assert result.ok, result.message
+    assert enabled_while_copying == [False]
+    names = [c[0] for c in system.calls]
+    assert names.index("pause_startup") < names.index("stop_agent")
+    assert system.task_enabled
+
+
+def test_a_rolled_back_update_turns_the_startup_task_back_on(places, program_files):
+    found = make_installer_copy(places, "1.0.0")
+    system = FakeSystem()
+    system.running = True
+    system.fail_start = True
+    choices = Choices(
+        action=engine.UPDATE, program_dir=places["program"], data_root=places["data"], found=found
+    )
+    _, result, _ = run_engine(choices, program_files, system)
+
+    assert result.rolled_back is True, result.rollback_detail
+    assert system.task_enabled
+    names = [c[0] for c in system.calls]
+    last_stop = len(names) - 1 - names[::-1].index("stop_agent")
+    assert "pause_startup" in names[:last_stop]
+    assert names.index("resume_startup", last_stop) < len(names) - 1 - names[::-1].index(
+        "start_agent"
+    )
+
+
+def test_an_update_failing_before_anything_changed_turns_the_startup_task_back_on(
+    places, program_files
+):
+    found = make_installer_copy(places, "1.0.0")
+    system = FakeSystem()
+    system.running = True
+
+    def refuse(port, tls):
+        system.calls.append(("stop_agent",))
+        return False
+
+    system.stop_agent = refuse
+    choices = Choices(
+        action=engine.UPDATE, program_dir=places["program"], data_root=places["data"], found=found
+    )
+    _, result, _ = run_engine(choices, program_files, system)
+
+    assert not result.ok
+    assert system.called("pause_startup")
+    assert system.task_enabled
 
 
 # ====================================================================
@@ -1780,3 +1862,28 @@ def test_a_new_install_tried_again_uses_the_password_typed_last(places, program_
     env = (places["data"] / "config" / ".env").read_text()
     saved = env.split("MCSC_ADMIN_PASSWORD_HASH=")[1].split("\n")[0]
     assert verify_password("a different long password", saved)
+
+
+def test_pausing_the_startup_task_turns_off_both_task_names():
+    from installer import autostart
+    from installer.system import System
+
+    ran = []
+
+    class Recording(System):
+        def run(self, args, timeout=120):
+            ran.append(args)
+            # Only the current name is registered on this PC.
+            return (0, "", "") if args[3] == autostart.TASK_NAME else (1, "", "not found")
+
+    assert Recording().pause_startup() is True
+    assert Recording().resume_startup() is True
+    assert ["schtasks.exe", "/Change", "/TN", autostart.TASK_NAME, "/DISABLE"] in ran
+    assert ["schtasks.exe", "/Change", "/TN", autostart.OLD_TASK_NAME, "/DISABLE"] in ran
+    assert ["schtasks.exe", "/Change", "/TN", autostart.TASK_NAME, "/ENABLE"] in ran
+
+    class Refused(System):
+        def run(self, args, timeout=120):
+            return 1, "", "Access is denied."
+
+    assert Refused().pause_startup() is False
