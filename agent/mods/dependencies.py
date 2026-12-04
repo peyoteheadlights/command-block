@@ -359,7 +359,7 @@ class DependencyResolver:
             try:
                 found = await self.modrinth.search(mod_id, minecraft_version=None, limit=10)
             except ModrinthError:
-                found = {"hits": []}
+                return None  # not remembered: the next look tries again
             wanted = re.sub(r"[^a-z0-9]", "", mod_id.lower())
             for hit in found.get("hits", []):
                 if (
