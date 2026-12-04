@@ -261,7 +261,10 @@ final class WorldPages {
 
     func move(_ ask: MoveAsk, startAfter: Bool, _ strings: Strings) async {
         moving = nil
-        await work(ask.direction, strings, reload: loadBackups) { client, id in
+        await work(ask.direction, strings, reload: { [weak self] in
+            await self?.loadTimeline()
+            await self?.loadBackups()
+        }) { client, id in
             let moved = try await client.moveChange(serverId: id, direction: ask.direction, startAfter: startAfter)
             return Said(text: ChangeList.done(strings, ask.direction, moved), good: true)
         }

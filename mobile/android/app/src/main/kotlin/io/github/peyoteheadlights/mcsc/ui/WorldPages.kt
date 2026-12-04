@@ -244,7 +244,10 @@ class WorldPages(
     fun move(startAfter: Boolean, strings: Strings) {
         val ask = moving ?: return
         moving = null
-        work(ask.direction, strings, reload = ::loadBackups) {
+        work(ask.direction, strings, reload = {
+            loadTimeline()
+            loadBackups()
+        }) {
             Said(ChangeList.done(strings, ask.direction, it.moveChange(serverId, ask.direction, startAfter)), good = true)
         }
     }
