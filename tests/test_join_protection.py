@@ -749,6 +749,26 @@ def test_start_when_someone_joins_wakes_a_slept_server_once(agent):
         socket.create_connection(("127.0.0.1", public), timeout=1)
 
 
+def test_a_slept_server_that_wont_start_on_join_alerts_the_owner(agent, monkeypatch):
+    from agent.minecraft.process import ServerError
+
+    settings(agent, **{"server.start_on_join": True})
+    ctx = ctx_of(agent)
+    public = ctx.core.ports.port_of(ctx).port
+    ctx.server.stopped_for_sleep = True
+    wait_for(lambda: ctx.core.guard.status(ctx)["asleep"])
+
+    async def broken(**kwargs):
+        raise ServerError("Java isn't installed")
+
+    monkeypatch.setattr(ctx.server, "start", broken)
+    assert asyncio.run(join(public, "Steve"))[0] == "out"
+    failed = wait_for(lambda: alerts(agent, "start_failed"))[0]
+    assert "Java isn't installed" in failed["message"] and failed["level"] == "error"
+    starts = [r for r in ctx.db.audit_entries() if r.get("action") == "start_on_join"]
+    assert starts[0]["result"] == "failed"
+
+
 def test_launch_mode_needs_a_set_up_server_and_ends_by_itself(agent):
     (Path(ctx_of(agent).config.server_dir) / "world" / "level.dat").unlink()
     response = agent.post(f"{BASE}/join-protection/launch", json={"hours": 24, "players": 100})

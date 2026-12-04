@@ -1279,8 +1279,24 @@ class GuardHub:
                 return
             try:  # the port stays answered until the start takes it (before_launch)
                 await ctx.server.start(actor="someone joining")
-            except ServerError as exc:
-                log.info("a slept server couldn't be woken: %s", exc)
+            except Exception as exc:
+                if not isinstance(exc, ServerError):
+                    log.exception("start on join failed")
+                why = str(exc) or type(exc).__name__
+                ctx.db.audit(
+                    "start_on_join",
+                    user="someone joining",
+                    target=ctx.name,
+                    result="failed",
+                    detail=why,
+                )
+                await ctx.bus.publish(
+                    Event(
+                        type="start_failed",
+                        level="error",
+                        message=f"Someone tried to join, but the server didn't start: {why}",
+                    )
+                )
                 return
             ctx.db.audit("start_on_join", user="someone joining", target=ctx.name)
 
