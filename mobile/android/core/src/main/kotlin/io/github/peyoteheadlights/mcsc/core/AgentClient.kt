@@ -279,6 +279,9 @@ class AgentClient(
 
     suspend fun players(serverId: String): PlayersPage = get("${server(serverId)}/players", PlayersPage.serializer())
 
+    /** Players online by hour of the day, for the "When people play" graph. */
+    suspend fun playerHours(serverId: String): PlayerHours = get("${server(serverId)}/players/hours", PlayerHours.serializer())
+
     /** One of the player buttons. [confirm] is for kick and ban, after asking. */
     suspend fun playerAction(serverId: String, action: String, name: String, reason: String?, confirm: Boolean): PlayerActionResult {
         require(action in PlayerActions.ALL) { "Not a player action: $action" }

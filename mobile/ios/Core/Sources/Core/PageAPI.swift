@@ -48,6 +48,11 @@ extension AgentClient {
         try await call("GET", server(serverId) + "/players", as: PlayersPage.self)
     }
 
+    /// Players online by hour of the day, for the "When people play" graph.
+    public func playerHours(serverId: String) async throws -> PlayerHours {
+        try await call("GET", server(serverId) + "/players/hours", as: PlayerHours.self)
+    }
+
     /// One of the player buttons. `confirm` is for kick and ban, after asking.
     public func playerAction(serverId: String, action: String, name: String, reason: String?, confirm: Bool) async throws -> PlayerActionResult {
         guard PlayerActions.ALL.contains(action) else { throw NotAPageAction(action: action) }

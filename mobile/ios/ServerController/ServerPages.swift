@@ -372,6 +372,14 @@ final class ServerPages {
         await load(\.players) { client, id in try await client.players(serverId: id) }
     }
 
+    /// Players by hour of the day. Nil until read, and the card stays hidden if it can't be.
+    private(set) var hours: PlayerHours? = nil
+
+    func loadHours() async {
+        guard let client = client() else { return }
+        hours = try? await client.playerHours(serverId: serverId)
+    }
+
     /// What was sent to the server: this phone's own presses first, then
     /// the agent's list, each once.
     var recentActions: [PlayerAction] {

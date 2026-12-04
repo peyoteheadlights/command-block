@@ -195,6 +195,59 @@ public struct PlayerActionStatus: Decodable, Equatable, Sendable {
     public var action: PlayerAction
 }
 
+/// One hour of the day in GET /players/hours. `average` is nil when never measured.
+public struct PlayerHour: Decodable, Equatable, Sendable {
+    public var hour: Int
+    public var average: Double?
+    public var busiest: Int?
+    public var measuredDays: Int
+
+    enum CodingKeys: String, CodingKey {
+        case hour, average, busiest
+        case measuredDays = "measured_days"
+    }
+
+    public init(hour: Int, average: Double? = nil, busiest: Int? = nil, measuredDays: Int = 0) {
+        self.hour = hour
+        self.average = average
+        self.busiest = busiest
+        self.measuredDays = measuredDays
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        hour = c.value(.hour, 0)
+        average = c.maybe(.average)
+        busiest = c.maybe(.busiest)
+        measuredDays = c.value(.measuredDays, 0)
+    }
+}
+
+/// GET /players/hours: players online by hour of the day over `days` days.
+public struct PlayerHours: Decodable, Equatable, Sendable {
+    public var days: Int
+    public var hours: [PlayerHour]
+    public var quietestHour: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case days, hours
+        case quietestHour = "quietest_hour"
+    }
+
+    public init(days: Int, hours: [PlayerHour] = [], quietestHour: Int? = nil) {
+        self.days = days
+        self.hours = hours
+        self.quietestHour = quietestHour
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        days = c.value(.days, 0)
+        hours = c.each(.hours)
+        quietestHour = c.maybe(.quietestHour)
+    }
+}
+
 /// GET /players. `onlineCount` is nil until the list is established.
 public struct PlayersPage: Decodable, Equatable, Sendable {
     public var online: [OnlinePlayer]
@@ -706,6 +759,32 @@ public struct PlayerActionWatch: Sendable {
 
 /// Which player buttons show.
 public enum PlayerButtons {
+    /// The line under the hours graph: the quietest hour, or that nothing was measured yet.
+    public static func hoursLine(_ strings: Strings, _ hours: PlayerHours) -> String {
+        guard let quiet = hours.quietestHour else { return strings.t("activity.none") }
+        return strings.t("activity.line", ["hour": clock(quiet), "days": String(hours.days)])
+    }
+
+    /// What a screen reader says for the hours graph. An hour never measured reads Unknown, never 0.
+    public static func hoursSummary(_ strings: Strings, _ hours: PlayerHours) -> String {
+        guard hours.hours.contains(where: { $0.average != nil }) else { return strings.t("overview.not_measured") }
+        return hours.hours.map { h in
+            clock(h.hour) + " " + (h.average.map(hoursCount) ?? strings.t("state.unknown"))
+        }.joined(separator: ", ")
+    }
+
+    /// The top of the hours graph: the biggest average, at least 1.
+    public static func hoursTop(_ hours: PlayerHours) -> Double {
+        max(1, hours.hours.map { $0.average ?? 0 }.max() ?? 0)
+    }
+
+    public static func clock(_ hour: Int) -> String { String(format: "%02d:00", hour) }
+
+    /// A count as the desktop shows it: 3 or 2.5.
+    public static func hoursCount(_ v: Double) -> String {
+        v.truncatingRemainder(dividingBy: 1) == 0 ? String(Int64(v)) : String(v)
+    }
+
     /// The Companion's last check of this player, or nil if never checked.
     public static func modpack(_ strings: Strings, _ known: KnownPlayer) -> String? {
         guard let ok = known.modpackOk else { return nil }

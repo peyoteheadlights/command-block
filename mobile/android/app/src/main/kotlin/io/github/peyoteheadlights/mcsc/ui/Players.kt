@@ -1,10 +1,12 @@
 package io.github.peyoteheadlights.mcsc.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -21,11 +23,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import io.github.peyoteheadlights.mcsc.core.Community
 import io.github.peyoteheadlights.mcsc.core.Display
 import io.github.peyoteheadlights.mcsc.core.PlayerActions
 import io.github.peyoteheadlights.mcsc.core.PlayerButtons
+import io.github.peyoteheadlights.mcsc.core.PlayerHours
 import io.github.peyoteheadlights.mcsc.core.PlayerList
 import io.github.peyoteheadlights.mcsc.core.PlayersPage
 import io.github.peyoteheadlights.mcsc.core.Permissions
@@ -47,6 +59,7 @@ fun PlayersScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit) {
     var asking by remember { mutableStateOf<Asking?>(null) }
     LaunchedEffect(serverId) {
         pages.loadPlayers()
+        pages.loadHours()
         if (canManage) pages.loadCommunity()
     }
     val press: (String, String) -> Unit = { action, name ->
@@ -64,6 +77,7 @@ fun PlayersScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit) {
         refreshing = false,
         onRefresh = {
             pages.loadPlayers()
+            pages.loadHours()
             if (canManage) pages.loadCommunity()
         },
         overlay = {
@@ -131,6 +145,7 @@ private fun LazyListScope.playersPage(
     }
 
     if (canManage) item { AddByName(page, canOp, busy, press) }
+    pages.hours?.let { hours -> item { HoursCard(vm, hours) } }
 
     page.lists?.let { lists ->
         listCard("players.whitelist", "players.whitelist_empty", lists.whitelist, "whitelist", canManage, busy, press)
@@ -155,6 +170,60 @@ private fun LazyListScope.playersPage(
         }
     }
     item { Note(t("players.no_ip"), color = LocalColors.current.text3) }
+}
+
+/**
+ * When people play: one bar per hour of the day, the average busiest count.
+ * An hour never measured is a striped bar that reads Unknown, never 0.
+ */
+@Composable
+private fun HoursCard(vm: AppViewModel, hours: PlayerHours) {
+    val colors = LocalColors.current
+    val measurer = rememberTextMeasurer()
+    val tick = TextStyle(color = colors.text3, fontSize = 11.sp)
+    val top = PlayerButtons.hoursTop(hours)
+    val described = t("activity.graph") + ". " + PlayerButtons.hoursSummary(vm.strings, hours)
+    Card {
+        Text(t("activity.title"), color = colors.text, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
+        Canvas(
+            Modifier
+                .fillMaxWidth()
+                .height(140.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .semantics { contentDescription = described },
+        ) {
+            val left = 24.dp.toPx()
+            val bottom = 18.dp.toPx()
+            val h = size.height - bottom
+            val slot = (size.width - left) / 24f
+            val topLabel = measurer.measure(PlayerButtons.hoursCount(top), tick)
+            drawText(topLabel, topLeft = Offset(left - 4.dp.toPx() - topLabel.size.width, 0f))
+            val zero = measurer.measure("0", tick)
+            drawText(zero, topLeft = Offset(left - 4.dp.toPx() - zero.size.width, h - zero.size.height))
+            drawLine(colors.text3.copy(alpha = 0.4f), Offset(left, h), Offset(size.width, h), strokeWidth = 1f)
+            for (hour in hours.hours) {
+                val x = left + hour.hour * slot + slot * 0.15f
+                val w = slot * 0.7f
+                val average = hour.average
+                if (average == null) {
+                    // Not measured: a full-height striped bar.
+                    var y = 0f
+                    while (y < h) {
+                        drawLine(colors.text3.copy(alpha = 0.35f), Offset(x, minOf(h, y + w)), Offset(x + w, y), strokeWidth = 1.5f)
+                        y += 6.dp.toPx()
+                    }
+                } else {
+                    val bar = (average / top).toFloat() * h
+                    drawRect(colors.accentInk, topLeft = Offset(x, h - bar), size = Size(w, bar))
+                }
+                if (hour.hour % 6 == 0) {
+                    val label = measurer.measure(PlayerButtons.clock(hour.hour), tick)
+                    drawText(label, topLeft = Offset(x, size.height - label.size.height))
+                }
+            }
+        }
+        Note(PlayerButtons.hoursLine(vm.strings, hours), color = colors.text2, modifier = Modifier.padding(bottom = 12.dp))
+    }
 }
 
 /** One of Minecraft's lists, with Remove on each name for someone allowed. */

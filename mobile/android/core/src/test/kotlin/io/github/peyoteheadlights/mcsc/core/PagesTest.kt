@@ -224,4 +224,34 @@ class PagesTest {
         assertFalse(PlayerButtons.validName("double  space", "bedrock"))
         assertFalse(PlayerButtons.validName("trailing ", "bedrock"))
     }
+
+    @Test
+    fun `the hours graph reads the agent's hours, unknown hours stay unknown`() = runBlocking {
+        TestAgent().use { agent ->
+            agent.server.enqueue(
+                agent.json(
+                    """{"days":28,"hours":[{"hour":0,"average":2.5,"busiest":4,"measured_days":3},""" +
+                        """{"hour":1,"average":null,"busiest":null,"measured_days":0},""" +
+                        """{"hour":2,"average":0.0,"busiest":0,"measured_days":3}],""" +
+                        """"quietest_hour":2,"measured_hours":2,"total_hours":3}""",
+                ),
+            )
+            val hours = client(agent).playerHours("s1")
+            assertEquals("/api/servers/s1/players/hours", agent.server.takeRequest().path)
+            val strings = Strings(Shared.strings)
+            assertEquals("00:00 2.5, 01:00 Unknown, 02:00 0", PlayerButtons.hoursSummary(strings, hours))
+            assertTrue(PlayerButtons.hoursLine(strings, hours).contains("02:00"))
+            assertTrue(PlayerButtons.hoursLine(strings, hours).contains("28"))
+            assertEquals(2.5, PlayerButtons.hoursTop(hours), 0.0)
+        }
+    }
+
+    @Test
+    fun `an hours graph with nothing measured says so`() {
+        val strings = Strings(Shared.strings)
+        val empty = PlayerHours(days = 28, hours = (0..23).map { PlayerHour(it) })
+        assertEquals(strings.t("overview.not_measured"), PlayerButtons.hoursSummary(strings, empty))
+        assertEquals(strings.t("activity.none"), PlayerButtons.hoursLine(strings, empty))
+        assertEquals(1.0, PlayerButtons.hoursTop(empty), 0.0)
+    }
 }

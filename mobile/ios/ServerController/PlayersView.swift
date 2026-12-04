@@ -58,6 +58,7 @@ struct PlayersView: View {
 
     private func load(_ pages: ServerPages) async {
         await pages.loadPlayers()
+        await pages.loadHours()
         if canManage { await pages.loadCommunity() }
     }
 
@@ -69,6 +70,9 @@ struct PlayersView: View {
         recent(palette)
         if canManage {
             addByName(page, palette)
+        }
+        if let hours = pages.hours {
+            hoursCard(hours, palette)
         }
         if let lists = page.lists {
             listCard("players.whitelist", "players.whitelist_empty", lists.whitelist, "whitelist", canRemove: canManage, palette)
@@ -395,6 +399,57 @@ struct PlayersView: View {
             .foregroundStyle(palette.textPrimary)
             .padding(.top, 8)
             .accessibilityAddTraits(.isHeader)
+    }
+
+    /// When people play: one bar per hour of the day, the average busiest count.
+    /// An hour never measured is a striped bar that reads Unknown, never 0.
+    private func hoursCard(_ hours: PlayerHours, _ palette: Palette) -> some View {
+        let top = PlayerButtons.hoursTop(hours)
+        let bar = palette.accentInk
+        let faint = palette.textSecondary
+        return CardBox(palette: palette) {
+            Text(model.t("activity.title"))
+                .font(.body.weight(.medium))
+                .foregroundStyle(palette.textPrimary)
+            Canvas { context, size in
+                let left: CGFloat = 24
+                let bottom: CGFloat = 18
+                let h = size.height - bottom
+                let slot = (size.width - left) / 24
+                context.draw(Text(verbatim: PlayerButtons.hoursCount(top)).font(.caption2).foregroundStyle(faint), at: CGPoint(x: left - 4, y: 0), anchor: .topTrailing)
+                context.draw(Text(verbatim: "0").font(.caption2).foregroundStyle(faint), at: CGPoint(x: left - 4, y: h), anchor: .bottomTrailing)
+                var axis = Path()
+                axis.move(to: CGPoint(x: left, y: h))
+                axis.addLine(to: CGPoint(x: size.width, y: h))
+                context.stroke(axis, with: .color(faint.opacity(0.4)), lineWidth: 1)
+                for hour in hours.hours {
+                    let x = left + CGFloat(hour.hour) * slot + slot * 0.15
+                    let w = slot * 0.7
+                    if let average = hour.average {
+                        let height = CGFloat(average / top) * h
+                        context.fill(Path(CGRect(x: x, y: h - height, width: w, height: height)), with: .color(bar))
+                    } else {
+                        // Not measured: a full-height striped bar.
+                        var stripes = Path()
+                        var y: CGFloat = 0
+                        while y < h {
+                            stripes.move(to: CGPoint(x: x, y: Swift.min(h, y + w)))
+                            stripes.addLine(to: CGPoint(x: x + w, y: y))
+                            y += 6
+                        }
+                        context.stroke(stripes, with: .color(faint.opacity(0.35)), lineWidth: 1.5)
+                    }
+                    if hour.hour % 6 == 0 {
+                        context.draw(Text(verbatim: PlayerButtons.clock(hour.hour)).font(.caption2).foregroundStyle(faint), at: CGPoint(x: x, y: size.height), anchor: .bottomLeading)
+                    }
+                }
+            }
+            .frame(height: 130)
+            .accessibilityElement()
+            .accessibilityLabel(model.t("activity.graph"))
+            .accessibilityValue(PlayerButtons.hoursSummary(model.strings, hours))
+            hint(PlayerButtons.hoursLine(model.strings, hours), palette)
+        }
     }
 
     private func hint(_ text: String, _ palette: Palette) -> some View {

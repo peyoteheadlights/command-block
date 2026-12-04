@@ -294,4 +294,21 @@ final class PagesTests: XCTestCase {
         XCTAssertFalse(hidden.show)
         XCTAssertEqual(StubAgent.requests[1].request.url?.path, "/api/servers/survival/getting-started/dismiss")
     }
+
+    func testTheHoursGraphReadsTheAgentsHoursAndUnknownHoursStayUnknown() async throws {
+        StubAgent.json(#"{"days":28,"hours":[{"hour":0,"average":2.5,"busiest":4,"measured_days":3},{"hour":1,"average":null,"busiest":null,"measured_days":0},{"hour":2,"average":0.0,"busiest":0,"measured_days":3}],"quietest_hour":2,"measured_hours":2,"total_hours":3}"#)
+        let hours = try await client().playerHours(serverId: "s1")
+        XCTAssertEqual(StubAgent.requests[0].request.url?.path, "/api/servers/s1/players/hours")
+        XCTAssertEqual(PlayerButtons.hoursSummary(s, hours), "00:00 2.5, 01:00 Unknown, 02:00 0")
+        XCTAssertTrue(PlayerButtons.hoursLine(s, hours).contains("02:00"))
+        XCTAssertTrue(PlayerButtons.hoursLine(s, hours).contains("28"))
+        XCTAssertEqual(PlayerButtons.hoursTop(hours), 2.5)
+    }
+
+    func testAnHoursGraphWithNothingMeasuredSaysSo() {
+        let empty = PlayerHours(days: 28, hours: (0..<24).map { PlayerHour(hour: $0) })
+        XCTAssertEqual(PlayerButtons.hoursSummary(s, empty), s.t("overview.not_measured"))
+        XCTAssertEqual(PlayerButtons.hoursLine(s, empty), s.t("activity.none"))
+        XCTAssertEqual(PlayerButtons.hoursTop(empty), 1)
+    }
 }

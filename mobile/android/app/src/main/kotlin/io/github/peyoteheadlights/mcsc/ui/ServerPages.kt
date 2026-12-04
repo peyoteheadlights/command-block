@@ -22,6 +22,7 @@ import io.github.peyoteheadlights.mcsc.core.LogFileText
 import io.github.peyoteheadlights.mcsc.core.PlayerAction
 import io.github.peyoteheadlights.mcsc.core.PlayerActionWatch
 import io.github.peyoteheadlights.mcsc.core.PlayerActions
+import io.github.peyoteheadlights.mcsc.core.PlayerHours
 import io.github.peyoteheadlights.mcsc.core.PlayersPage
 import io.github.peyoteheadlights.mcsc.core.PickedFile
 import io.github.peyoteheadlights.mcsc.core.Recommendations
@@ -366,6 +367,15 @@ class ServerPages(
         private set
 
     fun loadPlayers() = load({ players }, { players = it }) { it.players(serverId) }
+
+    /** Players by hour of the day. Null until read, and the card stays hidden if it can't be. */
+    var hours: PlayerHours? by mutableStateOf(null)
+        private set
+
+    fun loadHours() {
+        val c = client() ?: return
+        scope.launch { hours = try { c.playerHours(serverId) } catch (e: AgentException) { null } }
+    }
 
     /** What was sent to the server: this phone's own presses first, then
      * the agent's list, each once. */

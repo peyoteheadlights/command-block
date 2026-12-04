@@ -122,6 +122,25 @@ data class PlayerActionResult(val result: String, val action: PlayerAction)
 @Serializable
 data class PlayerActionStatus(val action: PlayerAction)
 
+/** One hour of the day in GET /players/hours. [average] is null when never measured. */
+@Serializable
+data class PlayerHour(
+    val hour: Int,
+    val average: Double? = null,
+    val busiest: Int? = null,
+    @SerialName("measured_days") val measuredDays: Int = 0,
+)
+
+/** GET /players/hours: players online by hour of the day over [days] days. */
+@Serializable
+data class PlayerHours(
+    val days: Int,
+    val hours: List<PlayerHour> = emptyList(),
+    @SerialName("quietest_hour") val quietestHour: Int? = null,
+    @SerialName("measured_hours") val measuredHours: Int = 0,
+    @SerialName("total_hours") val totalHours: Int = 0,
+)
+
 /** GET /players. [onlineCount] is null until the list is established. */
 @Serializable
 data class PlayersPage(

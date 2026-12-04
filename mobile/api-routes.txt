@@ -28,6 +28,7 @@ POST /api/servers/{server_id}/server/command
 GET /api/servers/{server_id}/chat
 POST /api/servers/{server_id}/chat
 GET /api/servers/{server_id}/players
+GET /api/servers/{server_id}/players/hours
 POST /api/servers/{server_id}/players/actions
 GET /api/servers/{server_id}/players/actions/{action_id}
 GET /api/servers/{server_id}/events
