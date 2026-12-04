@@ -403,11 +403,19 @@ class Whitelist:
         if not names:
             return
         self.db.set_setting(key, waiting)
+        failed = []
         for name in names:
             try:
                 await ctx.player_actions.send(kind, name)
             except PlayerActionError as exc:
                 log.info("couldn't send %s for %s: %s", kind, name, exc)
+                failed.append(name)
+        if failed:  # tried again the next time the server is online
+            waiting = self.db.get_setting(key, {}) or {}
+            waiting[ctx.server_id] = list(
+                dict.fromkeys([*failed, *waiting.get(ctx.server_id, [])])
+            )[-MAX_REMOVALS:]
+            self.db.set_setting(key, waiting)
 
     async def _event(self, event: Event) -> None:
         ctx = self.core.servers.get(event.server_id or "")
@@ -606,17 +614,29 @@ class Whitelist:
         return pending
 
     def ignore(self, ctx: ServerContext, address_id: Any, by: str) -> None:
+        """Stop asking about a new address. An allowed one is on the
+        add-on's list, so it can only be removed."""
         row = self._row(ctx, address_id)
-        self.db.execute(
+        if not self.db.execute(
             "UPDATE ip_addresses SET state = 'ignored', answered_by = ?, answered_at = ? "
-            "WHERE id = ?",
+            "WHERE id = ? AND state = 'new'",
             (by, time.time(), row["id"]),
-        )
+        ).rowcount:
+            raise WhitelistError("Only a new address can be ignored. Remove this one instead.")
 
     async def drop(self, ctx: ServerContext, address_id: Any) -> None:
         """Remove: off the add-on's list (when it was allowed) and deleted."""
         row = self._row(ctx, address_id)
-        await self._unlist(ctx, [row])
+        addon = ip_addon(ctx)
+        if row["state"] == "allowed" and addon is not None:
+            if ctx.server.state.value != "ONLINE":
+                raise WhitelistError(
+                    f"Start {ctx.name} first: the add-on takes the address off its list itself."
+                )
+            key = await self.key()
+            if key is None:
+                raise WhitelistError("The addresses' key is missing from .env.")
+            await self._send(ctx, "address_remove", row["name"], addon.remove, self._open(key, row))
         self.db.execute("DELETE FROM ip_addresses WHERE id = ?", (row["id"],))
 
     async def forget(self, ctx: ServerContext, name: str) -> None:
