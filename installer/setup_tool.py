@@ -25,6 +25,7 @@ import re
 import secrets
 import shutil
 import sys
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -107,8 +108,18 @@ def read_env(path: Path) -> dict[str, str]:
     return values
 
 
+# The agent writes .env from more than one thread; one at a time, so no
+# write loses another's line.
+_ENV_LOCK = threading.Lock()
+
+
 def write_env_value(path: Path, key: str, value: str) -> None:
     """Set one KEY=value line, leaving every other line untouched."""
+    with _ENV_LOCK:
+        _write_env_value(path, key, value)
+
+
+def _write_env_value(path: Path, key: str, value: str) -> None:
     lines = (
         path.read_text(encoding="utf-8").splitlines()
         if path.is_file()

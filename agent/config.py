@@ -41,6 +41,40 @@ class ConfigError(RuntimeError):
     pass
 
 
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+def meeting_point_url(value: str) -> str:
+    """The meeting point's WebSocket address from network.meeting_point, or
+    "" when it is off. Only https/wss, so the PC secret is never sent in
+    the clear; http/ws only to this PC itself (wrangler dev, tests)."""
+    from urllib.parse import urlsplit
+
+    value = value.strip()
+    if not value:
+        return ""
+    problem = "network.meeting_point has to look like https://name.workers.dev"
+    try:
+        parts = urlsplit(value)
+        host = parts.hostname or ""
+        parts.port  # noqa: B018 - raises ValueError on a bad port
+    except ValueError:
+        raise ConfigError(f"{problem}. It says {value!r}.") from None
+    secure = {"https": "wss", "wss": "wss"}.get(parts.scheme)
+    plain = {"http": "ws", "ws": "ws"}.get(parts.scheme) if host in _LOCAL_HOSTS else None
+    scheme = secure or plain
+    if (
+        not scheme
+        or not host
+        or parts.path not in ("", "/")
+        or parts.query
+        or parts.fragment
+        or parts.username is not None
+    ):
+        raise ConfigError(f"{problem}. It says {value!r}.")
+    return f"{scheme}://{parts.netloc}"
+
+
 _BOOL_WORDS = {
     "1": True,
     "true": True,
@@ -231,6 +265,9 @@ class NetworkSettings(Section):
     # At boot the Tailscale address can appear seconds after the agent
     # starts. Wait this long for it rather than exiting.
     bind_wait_seconds: float = 300
+    # Where apps meet this PC when they aren't on the same Wi-Fi
+    # (agent/meetingpoint.py). Empty means off.
+    meeting_point: str = ""
 
 
 @dataclass(frozen=True)
@@ -504,6 +541,10 @@ DEFAULTS: dict[str, Any] = {name: cls().to_dict() for name, cls in SECTIONS.item
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 SECRET_ENV_KEYS = (
+    # This PC's id and secret at the meeting point (agent/meetingpoint.py).
+    # Anyone with the id can ask to connect, so it is kept like a secret too.
+    "MCSC_RELAY_PC_ID",
+    "MCSC_RELAY_SECRET",
     "MCSC_ADMIN_PASSWORD_HASH",
     "MCSC_API_TOKEN",
     "MCSC_SECRET_KEY",
@@ -709,6 +750,7 @@ class Config:
                     f"Two servers have the id '{settings.id}'. Each id must be unique."
                 )
             seen[key] = settings.id
+        meeting_point_url(self.network.meeting_point)
 
     def _apply_env_overrides(self) -> None:
         env = os.environ
