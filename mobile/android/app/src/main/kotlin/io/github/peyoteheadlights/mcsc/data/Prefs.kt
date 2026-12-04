@@ -17,16 +17,24 @@ class Prefs(context: Context) {
                 port = p.getInt("port", DEFAULT_PORT),
                 fingerprint = p.getString("fingerprint", null),
                 apiVersion = p.getInt("api", 0).takeIf { it > 0 },
+                pcId = p.getString("pc_id", null),
+                ca = p.getString("ca", null),
+                home = p.getString("home", null),
+                meetingPoint = p.getString("mp", null),
             )
         }
         set(value) = p.edit {
             if (value == null) {
-                for (key in listOf("host", "port", "fingerprint", "api")) remove(key)
+                for (key in listOf("host", "port", "fingerprint", "api", "pc_id", "ca", "home", "mp")) remove(key)
             } else {
                 putString("host", value.host)
                 putInt("port", value.port)
                 putString("fingerprint", value.fingerprint)
                 putInt("api", value.apiVersion ?: 0)
+                putString("pc_id", value.pcId)
+                putString("ca", value.ca)
+                putString("home", value.home)
+                putString("mp", value.meetingPoint)
             }
         }
 

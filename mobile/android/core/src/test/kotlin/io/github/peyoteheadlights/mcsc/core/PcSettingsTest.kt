@@ -167,7 +167,8 @@ class PcSettingsTest {
         var reads = 0
         val read = suspend {
             reads++
-            if (reads < 3) throw AgentException.Unreachable()
+            if (reads == 1) throw AgentException.Unreachable()
+            if (reads == 2) throw AgentException.MeetingPoint("mobile.error.meeting_busy") // away from home
             ExportJob("j", state = "running", step = "Copying", progress = 0.4)
         }
         assertEquals(PcSettings.Exporting.Running("Copying", 0.4), PcSettings.readExport(read) {})

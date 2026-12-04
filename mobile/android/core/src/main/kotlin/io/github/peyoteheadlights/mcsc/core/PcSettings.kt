@@ -411,7 +411,7 @@ object PcSettings {
             try {
                 return exporting(read())
             } catch (e: AgentException) {
-                if (e !is AgentException.Unreachable && e !is AgentException.StillWorking) throw e
+                if (e !is AgentException.Unreachable && e !is AgentException.StillWorking && e !is AgentException.MeetingPoint) throw e
             }
             pause()
         }
