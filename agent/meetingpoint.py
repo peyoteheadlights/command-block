@@ -485,12 +485,15 @@ class MeetingPoint:
         )
 
     def _may_go_direct(self, sdp: str, proof: Any) -> bool:
-        """Only a signed-in owner's app (or a moderator's, when the owner
-        allows it) gets this PC's own addresses. Anyone else only gets relay
-        candidates, so they never learn the home IP."""
+        """Only a signed-in owner's app, another of the owner's PCs (or a
+        moderator's app, when the owner allows it) gets this PC's own
+        addresses. Anyone else only gets relay candidates, so they never
+        learn the home IP."""
         auth = getattr(self.core, "auth", None)
         role = auth.direct_role(sdp, proof) if auth and proof else None
-        return role == "owner" or (role is not None and self.core.config.network.moderators_direct)
+        if role in ("owner", "pc"):
+            return True
+        return role is not None and self.core.config.network.moderators_direct
 
     def _current(self, session: Session) -> bool:
         """Still this session, not one that ended and a new one with its id."""

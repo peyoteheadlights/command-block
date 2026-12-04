@@ -32,15 +32,18 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import re
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
 from . import API_VERSION, appinfo
-from .meetingpoint import known_pc_id
+from .config import ConfigError, meeting_point_url
+from .meetingpoint import PC_ID, known_pc_id
 from .security.tls import fingerprint, local_ca_fingerprint
 
 PAIRING_FILE = "pairing.json"
+HOME_NETWORKS = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")  # home Wi-Fi addresses
 
 # The home address the running agent listens on; empty in other programs.
 _listening: list[str | None] = []
@@ -71,7 +74,8 @@ def home_address() -> str | None:
     if address is None:
         return None
     ip = ipaddress.ip_address(address)
-    return address if ip.is_private and not ip.is_link_local else None
+    # Only the ranges apps take (link_extras), so the link is never refused.
+    return address if any(ip in ipaddress.ip_network(net) for net in HOME_NETWORKS) else None
 
 
 def _full_name(hostname: str) -> bool:
@@ -99,6 +103,30 @@ def _address(config, home: str | None) -> tuple[str | None, str]:
     if home:
         return home, "this PC's home network address"
     return None, ""
+
+
+def link_extras(query: dict[str, list[str]]) -> dict[str, str]:
+    """The pairing link's optional parts (a parsed query string): ``id``
+    (the PC at the meeting point), ``ca`` (the SHA-256 of the PC's own CA),
+    ``home`` (its home Wi-Fi address) and ``mp`` (the meeting point).
+    ValueError when one is there but isn't right."""
+    extras = {k: (query.get(k) or [""])[0] for k in ("id", "ca", "home", "mp")}
+    extras["ca"] = extras["ca"].lower()
+    extras = {k: v for k, v in extras.items() if v}
+    if "id" in extras and not PC_ID.fullmatch(extras["id"]):
+        raise ValueError("id")
+    if "ca" in extras and not re.fullmatch(r"[0-9a-f]{64}", extras["ca"]):
+        raise ValueError("ca")
+    if "home" in extras:
+        home = ipaddress.IPv4Address(extras["home"])  # ValueError when it isn't one
+        if not any(home in ipaddress.IPv4Network(net) for net in HOME_NETWORKS):
+            raise ValueError("home")
+    if "mp" in extras:
+        try:
+            meeting_point_url(extras["mp"])
+        except ConfigError as exc:
+            raise ValueError("mp") from exc
+    return extras
 
 
 def pairing_code(config) -> dict[str, Any]:

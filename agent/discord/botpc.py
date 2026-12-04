@@ -38,14 +38,13 @@ from typing import Any
 import httpx
 
 from ..security.auth import AuthError
-from ..security.tls import pinned_context
 from ..yourpcs import PC_HEADER, PcError
 
 log = logging.getLogger("msc.botpc")
 
 BOT, SETTINGS, LINK, NEWS = "bot", "bot_settings", "bot_link", "bot_news"
 LINK_HEADER = "X-Command-Block-Bot-Link"
-CALL_SECONDS = 2.0  # to reach the other PC; after that it's "off"
+CALL_SECONDS = 2.0  # to reach the other PC directly; after that it's "off"
 ANSWER_SECONDS = 10.0  # reached, then this long for its answer
 WAITING = {"waiting": True}  # reached, but no answer yet: it may still be at it
 NEWS_EVERY = 60.0  # each PC says what it has at least this often
@@ -346,20 +345,14 @@ class BotPC:
         peer, key = self.records.get("pc", pc), self._key(pc)
         if peer is None or key is None or not self.records.get(LINK, pc):
             raise LinkRefused(f"{self.name_of(pc)} has no Bot link. The owner can add it back.")
-        where = peer["body"]
-        host, port = where["address"], int(where["port"])
         try:
-            context = await asyncio.wait_for(
-                asyncio.to_thread(pinned_context, host, port, where["fingerprint"], CALL_SECONDS),
-                CALL_SECONDS + 0.5,
-            )
+            # The meeting point's way, when it's needed, takes longer to open.
+            way = await self.core.pcs.ways.reach(peer["body"], CALL_SECONDS)
         except (OSError, TimeoutError) as exc:
             log.info("couldn't reach %s for the bot: %s", self.name_of(pc), type(exc).__name__)
             return None
         try:
-            answer = await asyncio.wait_for(
-                self._post(where, what, body, key, context), ANSWER_SECONDS
-            )
+            answer = await asyncio.wait_for(self._post(way, what, body, key), ANSWER_SECONDS)
         except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
             log.info("couldn't reach %s for the bot: %s", self.name_of(pc), type(exc).__name__)
             return None
@@ -373,8 +366,8 @@ class BotPC:
             )
         return answer.json()
 
-    async def _post(self, where, what: str, body, key: bytes, context) -> httpx.Response:
-        host, port = where["address"], int(where["port"])
+    async def _post(self, way, what: str, body, key: bytes) -> httpx.Response:
+        host, port, context = way
         async with httpx.AsyncClient(verify=context, timeout=ANSWER_SECONDS) as http:
             return await http.post(
                 f"https://{host}:{port}/api/sync/bot/{what}",
@@ -419,18 +412,8 @@ class BotPC:
         found = self.records.get("pc", pc)
         if found is None:
             return
-        where = found["body"]
         try:
-            await asyncio.wait_for(
-                asyncio.to_thread(
-                    pinned_context,
-                    where["address"],
-                    int(where["port"]),
-                    where["fingerprint"],
-                    CALL_SECONDS,
-                ),
-                CALL_SECONDS + 0.5,
-            )
+            await self.core.pcs.ways.reach(found["body"], CALL_SECONDS)
         except (OSError, TimeoutError) as exc:
             self.core.pcs._failed(pc, type(exc).__name__)
             return

@@ -359,13 +359,21 @@ class _NamedContext(ssl.SSLContext):
 
     name = ""
 
-    def wrap_socket(self, sock, *args, **kwargs):
-        kwargs["server_hostname"] = self.name
-        return super().wrap_socket(sock, *args, **kwargs)
+    def wrap_socket(
+        self,
+        sock,
+        server_side=False,
+        do_handshake_on_connect=True,
+        suppress_ragged_eofs=True,
+        server_hostname=None,
+        session=None,
+    ):
+        return super().wrap_socket(
+            sock, server_side, do_handshake_on_connect, suppress_ragged_eofs, self.name, session
+        )
 
-    def wrap_bio(self, incoming, outgoing, *args, **kwargs):
-        kwargs["server_hostname"] = self.name
-        return super().wrap_bio(incoming, outgoing, *args, **kwargs)
+    def wrap_bio(self, incoming, outgoing, server_side=False, server_hostname=None, session=None):
+        return super().wrap_bio(incoming, outgoing, server_side, self.name, session)
 
 
 def _served_chain(sock: ssl.SSLSocket) -> list[bytes]:

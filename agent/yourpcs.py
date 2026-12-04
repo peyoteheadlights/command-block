@@ -6,6 +6,9 @@ over their normal HTTPS port, pinned to the certificate each PC saw when it
 joined, and with this PC's own sync key. Like each Java client holding its
 own copy of a list and pushing edits to the others, with "newest wins".
 
+* Another PC is tried the way the apps try a PC: its home Wi-Fi address,
+  its address, then the meeting point (agent/meetingclient.py), and checked
+  by its own CA and name when its record has them.
 * A change here is sent at once to every PC; a PC that can't be reached is
   tried again later (5 s, 30 s, 2 min, then every 10 min) until it answers.
   Nothing runs while nothing changed.
@@ -29,7 +32,9 @@ import hmac
 import logging
 import platform
 import secrets
+import ssl
 import time
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlparse
 
@@ -37,8 +42,10 @@ import httpx
 
 from . import pairing
 from .events import Event
+from .meetingclient import Tunnel, WrongPC
+from .meetingpoint import pc_name
 from .security.auth import AuthError, verify_password
-from .security.tls import pinned_context
+from .security.tls import WrongCertificate, ca_pinned_context, pinned_context
 
 log = logging.getLogger("msc.yourpcs")
 
@@ -48,6 +55,7 @@ LINK_SECONDS = 10 * 60
 GIVE_UP_SECONDS = 24 * 60 * 60
 RETRY = (5, 30, 120, 600)
 HELLO_EVERY = 3
+HOME_SECONDS = 1.5  # the home Wi-Fi answers fast or the PC isn't on it
 PC_HEADER = "X-Command-Block-PC"
 KEY_HEADER = "X-Command-Block-Sync-Key"
 
@@ -85,7 +93,104 @@ def read_join_link(link: str) -> dict[str, Any]:
             "That isn't a join link. On your other PC open Settings > Your PCs > Add a PC "
             "and copy the link it shows."
         )
-    return {"host": parsed.hostname, "port": port, "fingerprint": fingerprint, "code": code}
+    try:
+        extras = pairing.link_extras(query)
+    except ValueError as exc:
+        raise PcError("That join link is damaged. Copy it again from your other PC.") from exc
+    return {
+        "host": parsed.hostname,
+        "port": port,
+        "fingerprint": fingerprint,
+        "code": code,
+        "extras": extras,
+    }
+
+
+def _extras(code: dict[str, Any], config) -> dict[str, str]:
+    """This PC's link extras (see pairing.link_extras), from its pairing code."""
+    extras = {"id": code["pc_id"], "ca": code["ca_fingerprint"], "home": code["home_address"]}
+    extras = {k: v for k, v in extras.items() if v}
+    if "id" in extras and "ca" in extras and config.network.relay:
+        if config.network.meeting_point.strip():
+            extras["mp"] = config.network.meeting_point.strip()
+    return extras
+
+
+def _reachable(me: dict[str, Any]) -> bool:
+    """Another PC can find this one: by its address, or the meeting point."""
+    extras = me.get("extras") or {}
+    return bool(me["fingerprint"]) and bool(
+        me["address"] or all(extras.get(k) for k in ("mp", "id", "ca"))
+    )
+
+
+class Ways:
+    """How this PC reaches another of the owner's PCs, in the order the apps
+    use: its home Wi-Fi address, its address, then the meeting point. The
+    meeting point's way stays open for the next call."""
+
+    def __init__(self, proof_key: Callable[[], str]) -> None:
+        self.proof_key = proof_key  # gets this PC the direct way (see direct_role)
+        self._tunnels: dict[str, Tunnel] = {}
+        self._lock = asyncio.Lock()
+
+    async def reach(
+        self, where: dict[str, Any], timeout: float = 5.0
+    ) -> tuple[str, int, ssl.SSLContext]:
+        """Host, port and pinned TLS context for that PC. OSError (a
+        WrongCertificate first) when no way reaches it."""
+        extras = where.get("extras") or {}
+        address, port, home = where.get("address") or "", int(where["port"]), extras.get("home")
+
+        def pin(host: str, port: int, seconds: float) -> ssl.SSLContext:
+            if extras.get("ca") and extras.get("id"):
+                return ca_pinned_context(host, port, extras["ca"], pc_name(extras["id"]), seconds)
+            return pinned_context(host, port, where["fingerprint"], seconds)
+
+        ways = [(home, min(HOME_SECONDS, timeout))] if home and home != address else []
+        if address:
+            ways.append((address, timeout))
+        problem: OSError | None = None
+        for host, seconds in ways:
+            try:
+                return host, port, await asyncio.to_thread(pin, host, port, seconds)
+            except OSError as exc:
+                if host == home and isinstance(exc, WrongCertificate):
+                    exc = OSError(f"Can't reach {home}:{port}.")  # another network's PC
+                if not isinstance(problem, WrongCertificate):
+                    problem = exc
+        if all(extras.get(k) for k in ("mp", "id", "ca")):
+            try:
+                local = await self._tunnel(extras)
+                return "127.0.0.1", local, await asyncio.to_thread(pin, "127.0.0.1", local, 15)
+            except OSError as exc:
+                await self._drop(extras["id"])
+                if not isinstance(problem, WrongCertificate):
+                    problem = exc
+        raise problem or OSError("No way to reach that PC.")
+
+    async def _tunnel(self, extras: dict[str, str]) -> int:
+        async with self._lock:
+            tunnel = self._tunnels.get(extras["id"])
+            if tunnel is not None and tunnel.working:
+                return tunnel.port
+            if tunnel is not None:
+                await asyncio.to_thread(tunnel.close)
+            tunnel = Tunnel(extras["mp"], extras["id"], extras["ca"], key=self.proof_key())
+            self._tunnels[extras["id"]] = tunnel
+            try:
+                return await asyncio.to_thread(tunnel.open)
+            except WrongPC as exc:
+                raise WrongCertificate(str(exc)) from exc
+
+    async def _drop(self, pc_id: str) -> None:
+        tunnel = self._tunnels.pop(pc_id, None)
+        if tunnel is not None:
+            await asyncio.to_thread(tunnel.close)
+
+    async def close(self) -> None:
+        for pc_id in list(self._tunnels):
+            await self._drop(pc_id)
 
 
 class YourPCs:
@@ -96,6 +201,7 @@ class YourPCs:
         self.records = core.auth.records
         self.records.applied["pc"] = self._apply_pc
         self.records.changed.append(self._soon)
+        self.ways = Ways(self.records.sync_key_hash)
         # Per other PC: how far it has our changes (pushed) and we its
         # (pulled), when it last answered, since when it doesn't.
         self.state: dict[str, dict[str, Any]] = self.db.get_setting("pcs_state", {}) or {}
@@ -134,13 +240,14 @@ class YourPCs:
             "port": code["port"],
             "fingerprint": code["fingerprint"],
             "sync_key_hash": self.records.sync_key_hash(),
+            "extras": _extras(code, self.core.config),
         }
 
     def _record_me(self) -> None:
         """Keep this PC's own record right (a new certificate, a new port)."""
         old = self.records.get("pc", self.pc)
         me = self._me()
-        if not me["address"] or not me["fingerprint"]:
+        if not _reachable(me):
             return
         if old is None or old["body"] != me:
             self.records.put("pc", self.pc, me)
@@ -205,6 +312,12 @@ class YourPCs:
                     "address": body.get("address"),
                     "port": body.get("port"),
                     "fingerprint": body.get("fingerprint"),
+                    # A moderator never learns the PC's home address.
+                    "extras": {
+                        k: v
+                        for k, v in (body.get("extras") or {}).items()
+                        if principal.is_owner or k != "home"
+                    },
                     "this": this,
                     "reach": {
                         "state": "this",
@@ -260,6 +373,7 @@ class YourPCs:
             if task is not None:
                 task.cancel()
         self._task = None
+        await self.ways.close()
 
     def _soon(self) -> None:
         loop, wake = self._loop, self._wake
@@ -328,8 +442,7 @@ class YourPCs:
     async def _call(
         self, where: dict[str, Any], method: str, path: str, body: Any = None, key: bool = True
     ) -> httpx.Response:
-        host, port, fp = where["address"], int(where["port"]), where["fingerprint"]
-        context = await asyncio.to_thread(pinned_context, host, port, fp)
+        host, port, context = await self.ways.reach(where)
         async with httpx.AsyncClient(verify=context, timeout=15) as http:
             return await http.request(
                 method,
@@ -518,16 +631,19 @@ class YourPCs:
                 "id": secrets.token_hex(8),
                 "pc": str(pc["id"])[:32],
                 "name": str(pc.get("name") or "A new PC")[:64],
-                "address": str(pc["address"])[:255],
+                "address": str(pc.get("address") or "")[:255],
                 "port": int(pc["port"]),
                 "fingerprint": str(pc["fingerprint"]).lower(),
+                "extras": pairing.link_extras(
+                    {str(k): [str(v)] for k, v in dict(pc.get("extras") or {}).items()}
+                ),
                 "sync_key_hash": hashlib.sha256(
                     base64.b64decode(str(payload["sync_key"]), validate=True)
                 ).hexdigest(),
             }
         except (KeyError, TypeError, ValueError) as exc:
             raise PcError("The new PC didn't say where it is.") from exc
-        if len(joining["fingerprint"]) != 64 or joining["pc"] == self.pc:
+        if len(joining["fingerprint"]) != 64 or joining["pc"] == self.pc or not _reachable(joining):
             raise PcError("The new PC didn't say where it is.")
         self.db.set_setting("pcs_join_codes", [c for c in codes if c is not code])
         joining.update(
@@ -566,7 +682,8 @@ class YourPCs:
         self._record_me()
         if self.records.get("pc", self.pc) is None:
             raise PcError("This PC's own address isn't known yet, so the new PC can't reach it.")
-        body = {k: found[k] for k in ("name", "address", "port", "fingerprint", "sync_key_hash")}
+        keys = ("name", "address", "port", "fingerprint", "sync_key_hash", "extras")
+        body = {k: found[k] for k in keys if k in found}
         self.records.put("pc", found["pc"], body)
         self.core.botpc.elect()
         self.core.botpc.update_soon()
@@ -588,7 +705,7 @@ class YourPCs:
             raise PcError("This PC already shares its accounts. Remove it from Your PCs first.")
         where = read_join_link(link)
         me = self._me()
-        if not me["address"] or not me["fingerprint"]:
+        if not _reachable(me):
             raise PcError(
                 "This PC's own address isn't known yet, so the other PC couldn't reach it. "
                 "Finish connecting this PC first, then try again."
@@ -597,12 +714,16 @@ class YourPCs:
             "address": where["host"],
             "port": where["port"],
             "fingerprint": where["fingerprint"],
+            "extras": where["extras"],
         }
         body = {
             "code": where["code"],
             "username": username,
             "password": password,
-            "pc": {"id": self.pc, **{k: me[k] for k in ("name", "address", "port", "fingerprint")}},
+            "pc": {
+                "id": self.pc,
+                **{k: me[k] for k in ("name", "address", "port", "fingerprint", "extras")},
+            },
             "sync_key": base64.b64encode(self.records.keys["sync"]).decode(),
         }
         try:

@@ -13,11 +13,9 @@ meeting point (``mp``, agent/meetingclient.py).
 
 from __future__ import annotations
 
-import ipaddress
 import json
 import logging
 import os
-import re
 import ssl
 import threading
 from pathlib import Path
@@ -28,7 +26,7 @@ from websockets.exceptions import InvalidHandshake
 from websockets.sync.client import ClientConnection, connect
 
 from agent import appinfo
-from agent.pairing import PAIRING_FILE
+from agent.pairing import PAIRING_FILE, link_extras  # noqa: F401 (desktop/connect.py)
 
 # websockets logs every frame at debug level, and the first one holds the
 # token, so the feed's own logger never goes below info.
@@ -44,7 +42,6 @@ CHUNK = 1024 * 1024
 # (that fails as "Can't reach the agent").
 KEEP_ALIVE = httpx.Limits(keepalive_expiry=2)
 HOME_SECONDS = 1.5  # the home Wi-Fi answers fast or the PC isn't on it
-HOME_NETWORKS = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")  # home Wi-Fi addresses
 WRONG_CERTIFICATE = (
     "This PC's certificate isn't the one in the pairing link, so Command Block "
     "won't connect. Get a new pairing link from the PC."
@@ -77,33 +74,6 @@ def local_pairing() -> dict[str, Any] | None:
         return json.loads((appinfo.settings_dir() / PAIRING_FILE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-
-
-def link_extras(query: dict[str, list[str]]) -> dict[str, str]:
-    """The pairing link's optional parts (a parsed query string): ``id``
-    (the PC at the meeting point), ``ca`` (the SHA-256 of the PC's own CA),
-    ``home`` (its home Wi-Fi address) and ``mp`` (the meeting point).
-    ValueError when one is there but isn't right."""
-    from agent.config import ConfigError, meeting_point_url
-    from agent.meetingpoint import PC_ID
-
-    extras = {k: (query.get(k) or [""])[0] for k in ("id", "ca", "home", "mp")}
-    extras["ca"] = extras["ca"].lower()
-    extras = {k: v for k, v in extras.items() if v}
-    if "id" in extras and not PC_ID.fullmatch(extras["id"]):
-        raise ValueError("id")
-    if "ca" in extras and not re.fullmatch(r"[0-9a-f]{64}", extras["ca"]):
-        raise ValueError("ca")
-    if "home" in extras:
-        home = ipaddress.IPv4Address(extras["home"])  # ValueError when it isn't one
-        if not any(home in ipaddress.IPv4Network(net) for net in HOME_NETWORKS):
-            raise ValueError("home")
-    if "mp" in extras:
-        try:
-            meeting_point_url(extras["mp"])
-        except ConfigError as exc:
-            raise ValueError("mp") from exc
-    return extras
 
 
 def pinned_context(
@@ -152,7 +122,8 @@ class AgentClient:
         If the agent isn't running yet, the certificate is checked on the
         first request instead, so the window can open and say so. A saved
         ``token`` goes in before that, so the meeting point's way can be direct."""
-        client = cls(None, "this PC" if host == "127.0.0.1" else host)
+        place = "this PC" if host == "127.0.0.1" else host or (extras or {}).get("id", "")
+        client = cls(None, place)
         client.address = (host, port, fingerprint or "", tls)
         client.extras = extras or {}
         client.token = token
@@ -170,7 +141,8 @@ class AgentClient:
         ways: list[tuple[str, int, float] | None] = []
         if home and home != host:
             ways.append((home, port, HOME_SECONDS))
-        ways.append((host, port, 5))
+        if host:  # a PC only the meeting point knows has none
+            ways.append((host, port, 5))
         if all(self.extras.get(k) for k in ("mp", "id", "ca")):
             ways.append(None)
         return ways

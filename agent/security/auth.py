@@ -829,7 +829,8 @@ class AuthManager:
         return self._session(token_hash(token))
 
     def direct_role(self, offer: str, proof: Any) -> str | None:
-        """The role of the signed-in app that made this WebRTC offer, or None.
+        """The role of the signed-in app that made this WebRTC offer, "pc"
+        for another of the owner's PCs, or None.
         The app proves its sign-in without sending it: an HMAC keyed with its
         session's token hash over the offer (see direct_proof)."""
         if not isinstance(proof, str) or len(proof) != 64:
@@ -843,6 +844,12 @@ class AuthManager:
                     return self._session(row["token_hash"]).role
                 except AuthError:
                     return None
+        # Another of the owner's PCs proves itself with its sync key's hash.
+        for pc in self.records.all("pc"):
+            key = str(pc["body"].get("sync_key_hash") or "")
+            if pc["key"] != self.records.pc and len(key) == 64:
+                if hmac.compare_digest(direct_proof(key, offer), proof):
+                    return "pc"
         return None
 
     def _session(self, digest: str) -> Principal:

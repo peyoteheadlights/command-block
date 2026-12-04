@@ -123,11 +123,18 @@ class Tunnel:
     127.0.0.1 that leads to the PC's own port."""
 
     def __init__(
-        self, meeting_point: str, pc_id: str, ca_sha256: str, token: str | None = None
+        self,
+        meeting_point: str,
+        pc_id: str,
+        ca_sha256: str,
+        token: str | None = None,
+        key: str | None = None,
     ) -> None:
         self.url = f"{meeting_point_url(meeting_point)}/v1/pc/{pc_id}/app"
         self.ca = ca_sha256.lower()
-        self.token = token  # signed in: proves who made the offer, for a direct way
+        # Proves who made the offer, for a direct way: an app's sign-in, or
+        # another of the owner's PCs (its sync key hash, see direct_role).
+        self.key = token_hash(token) if token else key
         self.port = 0
         self._pc: Any = None
         self._server: asyncio.Server | None = None
@@ -184,9 +191,9 @@ class Tunnel:
                     await pc.setLocalDescription(await pc.createOffer())
                     offer = pc.localDescription.sdp
                     message = {"type": "offer", "sdp": offer}
-                    if self.token:
+                    if self.key:
                         # Without it the PC answers with relay candidates only.
-                        message["direct"] = direct_proof(token_hash(self.token), offer)
+                        message["direct"] = direct_proof(self.key, offer)
                     await ws.send(json.dumps(message))
                     answer = await _next(ws)
                     while answer.get("type") != "answer":

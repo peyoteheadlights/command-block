@@ -1105,9 +1105,13 @@ class MainWindow(FramelessWindow):
         return (mine or {}).get("name") or text("desktop.pcs.this_pc")
 
     def _client_for(self, pc: dict) -> AgentClient:
-        client = AgentClient.connect(pc["address"], int(pc["port"]), pc["fingerprint"])
-        client.token = self.agent.token
-        return client
+        return AgentClient.connect(
+            pc["address"] or "",
+            int(pc["port"]),
+            pc["fingerprint"],
+            extras=pc.get("extras") or {},
+            token=self.agent.token,
+        )
 
     def _servers_of(self, pc: dict) -> list[dict]:
         return self._client_for(pc).servers()
