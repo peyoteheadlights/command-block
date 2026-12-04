@@ -356,10 +356,7 @@ class DependencyResolver:
                 "page": info["page"],
             }
         except ModrinthNotFound:
-            try:
-                found = await self.modrinth.search(mod_id, minecraft_version=None, limit=10)
-            except ModrinthError:
-                return None  # not remembered: the next look tries again
+            found = await self.modrinth.search(mod_id, minecraft_version=None, limit=10)
             wanted = re.sub(r"[^a-z0-9]", "", mod_id.lower())
             for hit in found.get("hits", []):
                 if (

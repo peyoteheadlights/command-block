@@ -335,7 +335,8 @@ async def test_a_failed_search_is_not_remembered_as_not_found(mods, config):
         raise ModrinthError("Modrinth isn't answering.")
 
     fake.project, fake.search = gone, down
-    assert await mods.deps.resolve_project("secret-lib") is None
+    with pytest.raises(ModrinthError):
+        await mods.deps.resolve_project("secret-lib")
     fake.project = real_project
     assert (await mods.deps.resolve_project("secret-lib"))["project_id"] == "P9"
 
