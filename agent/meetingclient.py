@@ -28,6 +28,7 @@ from . import downloads
 from .config import meeting_point_url
 from .databridge import Bridge
 from .meetingpoint import _SOCKET_LOG, MAX_CHANNELS, MAX_MESSAGE, SESSION, SIGNED_AS, _ice_servers
+from .security.auth import direct_proof, token_hash
 
 OPEN_SECONDS = 20.0  # the meeting point, the offer, the answer and WebRTC connecting
 CHANNEL_SECONDS = 15.0  # one new data channel opening
@@ -121,9 +122,12 @@ class Tunnel:
     """A way to one PC through the meeting point: open() gives a port on
     127.0.0.1 that leads to the PC's own port."""
 
-    def __init__(self, meeting_point: str, pc_id: str, ca_sha256: str) -> None:
+    def __init__(
+        self, meeting_point: str, pc_id: str, ca_sha256: str, token: str | None = None
+    ) -> None:
         self.url = f"{meeting_point_url(meeting_point)}/v1/pc/{pc_id}/app"
         self.ca = ca_sha256.lower()
+        self.token = token  # signed in: proves who made the offer, for a direct way
         self.port = 0
         self._pc: Any = None
         self._server: asyncio.Server | None = None
@@ -179,7 +183,11 @@ class Tunnel:
                     # aiortc gathers every candidate here, so they all go in the offer.
                     await pc.setLocalDescription(await pc.createOffer())
                     offer = pc.localDescription.sdp
-                    await ws.send(json.dumps({"type": "offer", "sdp": offer}))
+                    message = {"type": "offer", "sdp": offer}
+                    if self.token:
+                        # Without it the PC answers with relay candidates only.
+                        message["direct"] = direct_proof(token_hash(self.token), offer)
+                    await ws.send(json.dumps(message))
                     answer = await _next(ws)
                     while answer.get("type") != "answer":
                         answer = await _next(ws)

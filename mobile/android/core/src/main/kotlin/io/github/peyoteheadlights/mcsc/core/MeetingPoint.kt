@@ -20,6 +20,8 @@ import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 import kotlin.concurrent.thread
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -84,6 +86,8 @@ class MeetingPointTunnel(
     private val rtc: Rtc,
     private val client: OkHttpClient,
     private val openMillis: Long = OPEN_MILLIS,
+    /** The signed-in session's token: it proves who made the offer, so the PC may answer directly. */
+    private val token: () -> String? = { null },
 ) : Closeable {
     private val url = "$meetingPoint/v1/pc/$pcId/app"
 
@@ -163,7 +167,13 @@ class MeetingPointTunnel(
             peer = pc
             if (closed) throw NoWayException(AgentException.Unreachable()) // closed meanwhile: open() frees it
             val offer = pc.offer(left()) ?: throw problem("mobile.error.meeting_no_answer")
-            ws.send(buildJsonObject { put("type", "offer"); put("sdp", offer) }.toString())
+            val signedIn = token()
+            ws.send(buildJsonObject {
+                put("type", "offer")
+                put("sdp", offer)
+                // Without it the PC answers with relay candidates only.
+                if (signedIn != null) put("direct", directProof(sha256(signedIn.toByteArray()), offer))
+            }.toString())
             var answer = next()
             while (answer.text("type") != "answer") answer = next()
             val sdp = checkAnswer(answer, session, offer, ca)
@@ -260,6 +270,7 @@ class MeetingPointTunnel(
         const val SEND_HIGH = 1024 * 1024L
         const val WRITE_HIGH = 2 * 1024 * 1024L
         const val SIGNED_AS = "commandblock-webrtc-v1"
+        const val DIRECT_AS = "commandblock-direct-v1"
         private val SESSION = Regex("^[0-9a-f]{32}$")
         private val TIME = DateTimeFormatter.ofPattern("HH:mm")
 
@@ -269,6 +280,14 @@ class MeetingPointTunnel(
 
         private fun sha256(data: ByteArray): String =
             MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
+
+        /** HMAC-SHA256 of the offer, keyed with the session's token hash (agent/security/auth.py direct_proof). */
+        internal fun directProof(tokenHash: String, offer: String): String {
+            val mac = Mac.getInstance("HmacSHA256")
+            mac.init(SecretKeySpec(tokenHash.toByteArray(), "HmacSHA256"))
+            val message = "$DIRECT_AS\n${sha256(offer.toByteArray())}"
+            return mac.doFinal(message.toByteArray()).joinToString("") { "%02x".format(it) }
+        }
 
         /** "Paused until 23:00" in this phone's time, or "for today" when the time can't be read. */
         internal fun paused(until: String?, zone: ZoneId = ZoneId.systemDefault()): AgentException.MeetingPoint = try {

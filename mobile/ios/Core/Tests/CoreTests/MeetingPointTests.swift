@@ -29,10 +29,10 @@ final class MeetingPointTests: XCTestCase {
 
     private func tunnel(_ meeting: FakeSignalling, pin: String = CaPinTests.caB64, openWait: TimeInterval = MeetingPointTunnel.openWait) -> MeetingPointTunnel {
         let ca = certificateFingerprint(der: Data(base64Encoded: pin)!)
-        let made = MeetingPointTunnel(meetingPoint: "wss://meet.example.org", pcId: "abcdefghijklmnopqrstuvwxyz", ca: ca, rtc: rtc, openWait: openWait) { url in
+        let made = MeetingPointTunnel(meetingPoint: "wss://meet.example.org", pcId: "abcdefghijklmnopqrstuvwxyz", ca: ca, rtc: rtc, openWait: openWait, signalling: { url in
             meeting.url = url
             return meeting
-        }
+        })
         tunnels.append(made)
         return made
     }
@@ -109,6 +109,15 @@ final class MeetingPointTests: XCTestCase {
         XCTAssertEqual(failed?.key, "mobile.error.meeting_closed")
         failed = await problem(FakeSignalling(reply: { _ in nil }), openWait: 0.5)
         XCTAssertEqual(failed?.key, "mobile.error.meeting_no_answer")
+    }
+
+    func testTheDirectProofMatchesTheAgents() {
+        // The same token and offer as agent/security/auth.py direct_proof gives this for.
+        let tokenHash = "53bb395ebbf1b64d40a9dbb7d4ab65bc23f546a44c43be86cff3390d054cb56e"
+        XCTAssertEqual(
+            MeetingPointTunnel.directProof(tokenHash: tokenHash, offer: "v=0\r\no=- 1 1 IN IP4 0.0.0.0\r\n"),
+            "5d97cdaab851a7ab83787c6b9efd4eb7d398d0b19179ae0cf7bc5829f2deeb44"
+        )
     }
 
     func testAPauseShowsWhenItEndsInThisPhonesTime() {

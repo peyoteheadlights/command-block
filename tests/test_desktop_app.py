@@ -1538,37 +1538,78 @@ def test_a_pasted_pairing_link_connects_and_a_wrong_fingerprint_is_refused(qapp,
     assert pc.settings["pc_link"] == link  # connects there next time
 
 
-def test_a_moderators_first_run_sets_up_tailscale_then_opens_the_share_link(qapp):
+class ReachedPC:
+    """An agent that answers health, for links that wait on Tailscale."""
+
+    def health(self) -> dict:
+        return {"ok": True}
+
+
+TAILSCALE_LINK = f"https://100.101.102.103:8443/?pair=1&fp={'ab' * 32}&api=1"
+
+
+def test_a_link_to_a_tailscale_address_sets_up_tailscale_first_then_connects(qapp, monkeypatch):
+    from desktop import connect
+
+    monkeypatch.setattr(connect, "agent_for", lambda found: ReachedPC())
     pc = FakePC()
     pc.ts_state = {"cli_found": False, "connected": False, "error": "not found"}
     window = connect_window(qapp, pc)
+    assert window.findChild(QtWidgets.QLineEdit, "link").isVisible()  # the link box comes first
+    # The owner's share link opens in the browser; the pairing link comes next.
+    paste(qapp, window, "https://login.tailscale.com/admin/invite/abc123")
+    assert pc.opened[-1] == "https://login.tailscale.com/admin/invite/abc123"
+    assert "Accept it there, then paste the pairing link" in shown_text(window)
+    paste(qapp, window, TAILSCALE_LINK)
     wait_for(qapp, lambda: "First, Tailscale" in shown_text(window))
     assert not window.findChild(QtWidgets.QLineEdit, "link").isVisible()
     assert window.button.text() == "Install Tailscale"
     window.button.click()
     wait_for(qapp, lambda: pc.tailscale_ups == 1)
     assert pc.tailscale_installs == 1
-    wait_for(qapp, lambda: pc.opened == [pc.sign_in_page])
+    wait_for(qapp, lambda: pc.opened[-1] == pc.sign_in_page)
     assert window.button.text() == "Open the sign-in page again"
+    assert window.reached == []
     pc.ts_state = {"cli_found": True, "connected": True, "error": None}
     window.check_tailscale()  # what the poll does every few seconds
-    wait_for(qapp, lambda: window.findChild(QtWidgets.QLineEdit, "link").isVisible())
-    # The owner's share link opens in the browser; the pairing link comes next.
-    paste(qapp, window, "https://login.tailscale.com/admin/invite/abc123")
-    assert pc.opened[-1] == "https://login.tailscale.com/admin/invite/abc123"
-    assert "Accept it there, then paste the pairing link" in shown_text(window)
-    assert window.reached == []
+    # Back at the link box, so the owner's share can be accepted first.
+    wait_for(qapp, lambda: "Tailscale is ready" in shown_text(window))
+    window.tailscale_state(pc.ts_state)  # a late check result changes nothing
+    assert "Tailscale is ready" in shown_text(window) and window.reached == []
+    paste(qapp, window, TAILSCALE_LINK)
+    wait_for(qapp, lambda: bool(window.reached))
+    assert pc.settings["pc_link"] == TAILSCALE_LINK
 
 
-def test_tailscale_can_be_skipped_and_is_never_set_up_over_someone_elses(qapp):
+def test_a_link_with_the_meeting_point_never_asks_about_tailscale(qapp, monkeypatch):
+    from desktop import connect
+
+    monkeypatch.setattr(connect, "agent_for", lambda found: ReachedPC())
+    pc = FakePC()
+    pc.ts_state = {"cli_found": False, "connected": False, "error": "not found"}
+    window = connect_window(qapp, pc)
+    paste(qapp, window, TAILSCALE_LINK + "&mp=https%3A%2F%2Fmeet.example.com")
+    wait_for(qapp, lambda: bool(window.reached))
+    home = connect_window(qapp, pc)
+    paste(qapp, home, "https://192.168.1.20:8443/?pair=1&fp=" + "ab" * 32)
+    wait_for(qapp, lambda: bool(home.reached))
+    assert pc.tailscale_installs == 0 and pc.tailscale_ups == 0
+
+
+def test_tailscale_can_be_skipped_and_is_never_set_up_over_someone_elses(qapp, monkeypatch):
+    from desktop import connect
+
+    monkeypatch.setattr(connect, "agent_for", lambda found: ReachedPC())
     pc = FakePC()
     pc.ts_state = {"cli_found": True, "connected": False, "error": None}
     window = connect_window(qapp, pc)
+    paste(qapp, window, TAILSCALE_LINK)
     wait_for(qapp, lambda: window.button.text() == "Connect Tailscale")
     window.skip.click()
-    assert window.findChild(QtWidgets.QLineEdit, "link").isVisible()
+    wait_for(qapp, lambda: bool(window.reached))  # Skip still tries the link
     pc.ts_state = {"cli_found": True, "connected": False, "error": "in use by another user"}
     other = connect_window(qapp, pc)
+    paste(qapp, other, TAILSCALE_LINK)
     wait_for(qapp, lambda: "used by another Windows user" in shown_text(other))
     assert other.findChild(QtWidgets.QLineEdit, "link").isVisible()
     assert pc.tailscale_installs == 0 and pc.tailscale_ups == 0

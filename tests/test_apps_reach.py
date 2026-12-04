@@ -126,3 +126,14 @@ def test_an_app_cant_turn_off_the_road_it_came_in_on(client):
         far.headers["Authorization"] = client.headers["Authorization"]
         assert far.put("/api/apps-reach", json=body).status_code == 409
     assert client.app.state.core.config.network.relay is True
+
+
+def test_moderators_direct_is_off_by_default_and_saved_when_turned_on(client):
+    signed_in(client)
+    core = client.app.state.core
+    assert client.get("/api/apps-reach").json()["moderators_direct"] is False
+    state = client.put("/api/apps-reach", json={"moderators_direct": True}).json()
+    assert state["moderators_direct"] is True and core.config.network.moderators_direct is True
+    assert "moderators_direct: true" in core.config.source.read_text(encoding="utf-8")
+    details = [e["detail"] for e in client.get("/api/security/audit").json()["entries"]]
+    assert "moderators direct on" in details

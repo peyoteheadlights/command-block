@@ -666,8 +666,9 @@ class PCSettings(Section):
 
     # -------------------------------------------------------- how apps reach this PC
     def apps_reach_card(self, state: dict) -> QFrame:
-        """Relay (the meeting point), and in Technical mode Tailscale. Both
-        off means home network only."""
+        """Relay (the meeting point), and in Technical mode Tailscale and
+        whether moderators may connect directly. Relay and Tailscale both off
+        means home network only."""
         frame, layout = card(text("reach.title"))
         relay = QCheckBox(text("reach.relay"))
         relay.setChecked(bool(state.get("relay")))
@@ -688,6 +689,20 @@ class PCSettings(Section):
             box.setEnabled(tailscale_on or self.window_.agent.place == "this PC")
             box.toggled.connect(self.set_tailscale)
             layout.addWidget(box)
+        if mode["technical"]:
+            direct = QCheckBox(text("reach.moderators_direct"))
+            direct.setChecked(bool(state.get("moderators_direct")))
+            direct.toggled.connect(
+                lambda on: self.call(
+                    "PUT",
+                    "/apps-reach",
+                    self.then_reload(
+                        text("reach.moderators_direct_on" if on else "reach.moderators_direct_off")
+                    ),
+                    body={"moderators_direct": on},
+                )
+            )
+            layout.addWidget(direct)
         usage = (state.get("usage") or {}).get("connections") or {}
         if not state.get("relay"):
             words, look = text("reach.home_only" if not tailscale_on else "reach.relay_off"), "sub"

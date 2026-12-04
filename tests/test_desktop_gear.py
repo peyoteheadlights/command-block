@@ -179,6 +179,19 @@ def test_ticking_tailscale_in_technical_mode_opens_its_step(qapp, agent_http, mo
     assert window.screen_name == "Tailscale"
 
 
+def test_moderators_go_direct_only_when_ticked_in_technical_mode(qapp, agent_http):
+    window, page = gear(qapp, agent_http, "pc")
+    shows(qapp, page, "Relay: phone and desktop apps reach this PC from anywhere")
+    boxes = [b.text() for b in page.findChildren(QtWidgets.QCheckBox) if b.isVisibleTo(page)]
+    assert not any("connect directly" in words for words in boxes)  # Technical only
+    window.set_mode(True)
+    page.load()
+    shows(qapp, page, "Relay (meeting point, WebRTC)")
+    tick(page, "Moderators connect directly (shares this PC's address)")
+    core = agent_http.agent.app.state.core
+    wait_for(qapp, lambda: core.config.network.moderators_direct is True)
+
+
 def test_use_a_different_account_runs_from_the_tailscale_card(qapp, agent_http, monkeypatch):
     tailscale_ready(agent_http, monkeypatch)
     tailscale_is(monkeypatch, connected=True)
@@ -205,11 +218,17 @@ def test_updates_says_which_version_this_is(qapp, agent_http):
 
 
 # ------------------------------------------------------------ Moderators
+def in_tailscale_mode(agent_http, address="100.101.102.103"):
+    """The agent's address is its Tailscale one (it keeps listening where it was)."""
+    agent_http.agent.app.state.core.config.set("network.host", address)
+
+
 def test_adding_a_moderator_shows_the_invite_once_with_the_share_link(
     qapp, agent_http, monkeypatch
 ):
     tailscale_ready(agent_http, monkeypatch)  # an invite needs the pairing link
     tailscale_is(monkeypatch, connected=True)
+    in_tailscale_mode(agent_http)
     _window, page = gear(qapp, agent_http, "moderators")
     wait_for(qapp, lambda: "Their name" in shown_text(page))
     page.findChild(QtWidgets.QLineEdit, "moderatorName").setText("alex")
@@ -221,6 +240,18 @@ def test_adding_a_moderator_shows_the_invite_once_with_the_share_link(
     assert "invite=" in message and "https://login.tailscale.com/s/abc" in message
     accounts = agent_http.get("/api/accounts", headers=owner(agent_http)).json()["helpers"]
     assert [a["username"] for a in accounts] == ["alex"] and accounts[0]["invite_waiting"]
+
+
+def test_without_tailscale_mode_an_invite_has_no_tailscale_share(qapp, agent_http, monkeypatch):
+    tailscale_ready(agent_http, monkeypatch)
+    _window, page = gear(qapp, agent_http, "moderators")
+    wait_for(qapp, lambda: "Their name" in shown_text(page))
+    page.findChild(QtWidgets.QLineEdit, "moderatorName").setText("alex")
+    button(page, "Add moderator").click()
+    wait_for(qapp, lambda: "Invite alex" in shown_text(page), 20)
+    assert "Tailscale" not in shown_text(page)
+    button(page, "Copy invite").click()
+    assert "tailscale" not in QtWidgets.QApplication.clipboard().text().lower()
 
 
 def test_a_level_and_a_switch_are_saved_for_one_server(qapp, agent_http):
@@ -471,7 +502,7 @@ def test_start_the_agent_is_a_technical_switch_for_the_whole_pc(qapp, agent_http
 
 
 def test_a_saved_tailscale_key_makes_the_invites_share_link(qapp, agent_http, monkeypatch):
-    from .test_tailscale_share import TOKEN, mock_tailscale_api
+    from .test_tailscale_share import ADDRESS, TOKEN, mock_tailscale_api
 
     tailscale_ready(agent_http, monkeypatch)
     tailscale_is(monkeypatch, connected=True)
@@ -486,6 +517,7 @@ def test_a_saved_tailscale_key_makes_the_invites_share_link(qapp, agent_http, mo
     page.findChild(QtWidgets.QLineEdit, "shareSecret").setText(TOKEN)
     button(page, "Save key").click()
     wait_for(qapp, lambda: "API access token saved." in shown_text(page))
+    in_tailscale_mode(agent_http, ADDRESS)
     page.findChild(QtWidgets.QLineEdit, "moderatorName").setText("alex")
     button(page, "Add moderator").click()
     shows(qapp, page, "Make share link (API)", 20)

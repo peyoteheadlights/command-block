@@ -104,6 +104,16 @@ class MeetingPointTest {
     }
 
     @Test
+    fun `the direct proof matches the agent's`() {
+        // The same token and offer as agent/security/auth.py direct_proof gives this for.
+        val tokenHash = "53bb395ebbf1b64d40a9dbb7d4ab65bc23f546a44c43be86cff3390d054cb56e"
+        assertEquals(
+            "5d97cdaab851a7ab83787c6b9efd4eb7d398d0b19179ae0cf7bc5829f2deeb44",
+            MeetingPointTunnel.directProof(tokenHash, "v=0\r\no=- 1 1 IN IP4 0.0.0.0\r\n"),
+        )
+    }
+
+    @Test
     fun `a pause shows when it ends in this phone's time`() {
         val cairo = ZoneId.of("Africa/Cairo") // UTC+2 in December
         val paused = MeetingPointTunnel.paused("2026-12-04T21:00:00+00:00", cairo)

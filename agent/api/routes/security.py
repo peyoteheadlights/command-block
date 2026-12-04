@@ -132,6 +132,7 @@ def _apps_reach(core) -> dict:
         "relay": network.relay,
         "tailscale": core.tailscale.moved,
         "tailscale_moving": core.tailscale.moving,
+        "moderators_direct": network.moderators_direct,
         "meeting_point_set": bool(network.meeting_point.strip()),
         "state": point["state"],
         "usage": point["usage"],
@@ -175,6 +176,14 @@ async def set_apps_reach(
         else:
             await core.meeting_point.stop()
         audit(core, request, "apps_reach", detail=f"relay {'on' if payload.relay else 'off'}")
+    if (
+        payload.moderators_direct is not None
+        and payload.moderators_direct != core.config.network.moderators_direct
+    ):
+        core.config.set("network.moderators_direct", payload.moderators_direct)
+        await asyncio.to_thread(core.config.save)
+        word = "on" if payload.moderators_direct else "off"
+        audit(core, request, "apps_reach", detail=f"moderators direct {word}")
     if payload.tailscale is True:
         try:
             await core.tailscale.start_move()

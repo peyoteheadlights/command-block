@@ -102,15 +102,27 @@ def cert_dir(tmp_path_factory):
     return tmp_path_factory.mktemp("certs")
 
 
+class FakeAuth:
+    """Sign-ins by proof: OWNER_PROOF is the owner's app, SAM_PROOF a moderator's."""
+
+    def direct_role(self, offer, proof):
+        return {OWNER_PROOF: "owner", SAM_PROOF: "helper"}.get(proof)
+
+
+OWNER_PROOF, SAM_PROOF = "o" * 64, "s" * 64
+
+
 @pytest.fixture
 def make_agent(tmp_path, cert_dir, monkeypatch):
     monkeypatch.setenv(meetingpoint.PC_ID_ENV, PC_ID)
     monkeypatch.setenv(meetingpoint.SECRET_ENV, SECRET)
 
     def _make(url: str, port: int = 9):
-        network = SimpleNamespace(meeting_point=url, port=port, host="127.0.0.1", relay=True)
+        network = SimpleNamespace(
+            meeting_point=url, port=port, host="127.0.0.1", relay=True, moderators_direct=False
+        )
         config = SimpleNamespace(network=network, env_path=tmp_path / ".env", cert_dir=cert_dir)
-        point = meetingpoint.MeetingPoint(SimpleNamespace(config=config))
+        point = meetingpoint.MeetingPoint(SimpleNamespace(config=config, auth=FakeAuth()))
         return point
 
     return _make
@@ -302,9 +314,8 @@ async def test_an_app_reaches_the_agent_through_a_data_channel(
     channel.on("message", got.extend)
     channel.on("close", closed.set)
     session = new_session()
-    await fake.send(
-        {"type": "offer", "session": session, "sdp": pc.localDescription.sdp, "iceServers": []}
-    )
+    offer = {"type": "offer", "session": session, "sdp": pc.localDescription.sdp}
+    await fake.send({**offer, "iceServers": [], "direct": OWNER_PROOF})
     answer = await fake.next("answer", session)
     check_signature(answer, session, pc.localDescription.sdp, cert_dir)
     await pc.setRemoteDescription(RTCSessionDescription(sdp=answer["sdp"], type="answer"))
@@ -323,6 +334,35 @@ async def test_an_app_reaches_the_agent_through_a_data_channel(
     # No offer, answer, candidate, PC id or secret reached the log.
     for secret_text in ("v=0", "candidate:", "a=fingerprint", PC_ID, SECRET):
         assert secret_text not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("proof", "allowed", "home_ip"),
+    [
+        (OWNER_PROOF, False, True),
+        (SAM_PROOF, True, True),
+        (SAM_PROOF, False, False),  # a moderator never learns the home IP by default
+        (None, True, False),  # a new invite or pairing: not signed in yet
+        ("x" * 64, True, False),
+    ],
+)
+async def test_only_the_owner_or_allowed_moderators_get_this_pcs_own_addresses(
+    fake, make_agent, stopping, proof, allowed, home_ip
+):
+    point = make_agent(fake.url)
+    point.core.config.network.moderators_direct = allowed
+    point.start()
+    stopping(point)
+    await until(lambda: fake.agent)
+    pc, _ = await app_offer()
+    session = new_session()
+    offer = {"type": "offer", "session": session, "sdp": pc.localDescription.sdp, "iceServers": []}
+    await fake.send({**offer, "direct": proof} if proof else offer)
+    try:
+        answer = await fake.next("answer", session)
+    finally:
+        await pc.close()
+    assert ("typ host" in answer["sdp"]) is home_ip
 
 
 async def test_a_tampered_answer_fails_the_signature_check(fake, make_agent, stopping, cert_dir):
@@ -413,7 +453,14 @@ async def test_a_connected_app_with_nothing_open_is_dropped(
     pc, channel = await app_offer()
     session = new_session()
     try:
-        await fake.send({"type": "offer", "session": session, "sdp": pc.localDescription.sdp})
+        await fake.send(
+            {
+                "type": "offer",
+                "session": session,
+                "sdp": pc.localDescription.sdp,
+                "direct": OWNER_PROOF,
+            }
+        )
         answer = await fake.next("answer", session)
         await pc.setRemoteDescription(RTCSessionDescription(sdp=answer["sdp"], type="answer"))
         await until(lambda: channel.readyState == "open")
@@ -439,7 +486,14 @@ async def test_a_bye_ends_only_an_app_that_hasnt_connected_yet(
     waiting_pc, _ = await app_offer()
     session, waiting = new_session(), new_session()
     try:
-        await fake.send({"type": "offer", "session": session, "sdp": pc.localDescription.sdp})
+        await fake.send(
+            {
+                "type": "offer",
+                "session": session,
+                "sdp": pc.localDescription.sdp,
+                "direct": OWNER_PROOF,
+            }
+        )
         answer = await fake.next("answer", session)
         await pc.setRemoteDescription(RTCSessionDescription(sdp=answer["sdp"], type="answer"))
         await until(lambda: channel.readyState == "open")
@@ -465,7 +519,8 @@ async def test_candidates_past_the_limit_are_ignored(fake, make_agent, stopping)
     pc, _ = await app_offer()
     session = new_session()
     try:
-        await fake.send({"type": "offer", "session": session, "sdp": pc.localDescription.sdp})
+        offer = {"type": "offer", "session": session, "sdp": pc.localDescription.sdp}
+        await fake.send({**offer, "direct": OWNER_PROOF})
         await fake.next("answer", session)
         # Not real candidates, so nothing is sent anywhere; each still counts.
         for _ in range(meetingpoint.MAX_CANDIDATES + 6):

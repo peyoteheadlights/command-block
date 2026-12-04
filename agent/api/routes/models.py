@@ -605,6 +605,7 @@ class ShareKeyRequest(BaseModel):
 class AppsReachRequest(BaseModel):
     relay: bool | None = None
     tailscale: bool | None = None
+    moderators_direct: bool | None = None
 
 
 class WakeSetupRequest(BaseModel):

@@ -2623,7 +2623,7 @@
 "desktop.tailscale.unfinished": ["The sign-in didn't finish. Select Retry to open the sign-in page again.", "Tailscale didn't connect within 10 minutes."],
 "desktop.tailscale.up_failed": ["Tailscale couldn't connect: {why}", "tailscale up failed: {why}"],
 "desktop.connect.title": ["Connect to a PC", "Connect to a PC"],
-"desktop.connect.words": ["First paste the Tailscale share link the PC's owner sent you, and accept it in your browser. Then paste the pairing link or invite. Both start with https://.", "Paste the Tailscale share link (login.tailscale.com) first, then a pairing link or invite link. The certificate fingerprint in it is checked before anything is sent."],
+"desktop.connect.words": ["Paste the pairing link or invite the PC's owner gave you. It starts with https://.", "Paste a pairing link or invite link. The certificate fingerprint in it is checked before anything is sent. A Tailscale share link (login.tailscale.com) goes here too."],
 "desktop.connect.link": ["Share link, pairing link or invite", "Tailscale share link, pairing link or invite link"],
 "desktop.connect.connect": ["Connect", "Connect"],
 "desktop.connect.not_a_link": ["That isn't a Command Block link. Ask the PC's owner for the pairing link or an invite.", "Not a pairing link: it needs https, a port, pair=1 and a 64-digit fp."],
@@ -2928,6 +2928,7 @@
 "desktop.connect.tailscale_title": ["First, Tailscale", "Tailscale"],
 "desktop.connect.tailscale": ["You reach the other PC over Tailscale, a free private network. Install it on this PC, then sign in with your own account (a free one is fine).", "The agent is reached over Tailscale. Install it on this PC and sign in with your own Tailscale account."],
 "desktop.connect.share_opened": ["The share link is open in your browser. Accept it there, then paste the pairing link or invite here.", "Share link opened in the browser. Accept it, then paste the pairing link or invite link."],
+"desktop.connect.tailscale_ready": ["Tailscale is ready. If the owner sent you a Tailscale share link, paste it and accept it first. Then paste the pairing link or invite again and press Connect.", "Tailscale connected. Accept the owner's share link first if there is one, then Connect."],
 "desktop.connect.checking": ["Checking Tailscale on this PC...", "Reading tailscale status..."],
 "desktop.self_update.title": ["Update Command Block", "Command Block update"],
 "desktop.self_update.question": ["Version {version} of Command Block is out. Update now? The app closes for a moment and opens again.", "Version {version} is available (signed release). Update now? The app restarts."],
@@ -3826,5 +3827,8 @@
 "reach.used": ["Outside connections today: {used} of {limit}", "Connections today: {used}/{limit}"],
 "reach.relay_on": ["Relay is on.", "Relay on."],
 "reach.relay_off": ["Relay is off.", "Relay off."],
-"reach.tailscale_off": ["Tailscale is off. The agent restarts on this PC only.", "Tailscale off: agent restarting on 127.0.0.1."]
+"reach.tailscale_off": ["Tailscale is off. The agent restarts on this PC only.", "Tailscale off: agent restarting on 127.0.0.1."],
+"reach.moderators_direct": ["Let moderators connect directly (they can see this PC's home address)", "Moderators connect directly (shares this PC's address)"],
+"reach.moderators_direct_on": ["Moderators now connect directly.", "Moderators: direct."],
+"reach.moderators_direct_off": ["Moderators now connect through the backup relay, so they can't see this PC's address.", "Moderators: relay only."]
 }

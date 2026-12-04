@@ -119,6 +119,7 @@ class PcSettingsTest {
             agent.server.enqueue(agent.json(reach))
             agent.server.enqueue(agent.json(reach.replace("\"relay\": true", "\"relay\": false")))
             agent.server.enqueue(agent.json(reach))
+            agent.server.enqueue(agent.json(reach.replace("\"relay\": true", "\"relay\": true, \"moderators_direct\": true")))
             val c = client(agent)
             val read = c.appsReach()
             assertEquals("/api/apps-reach", agent.server.takeRequest().path)
@@ -132,6 +133,9 @@ class PcSettingsTest {
             assertNull(PcSettings.reachUsed(strings, off))
             c.setAppsReach(tailscaleOff = true)
             assertEquals("""{"tailscale":false}""", agent.server.takeRequest().body.readUtf8())
+            assertFalse(read.moderatorsDirect)
+            assertTrue(c.setAppsReach(moderatorsDirect = true).moderatorsDirect)
+            assertEquals("""{"moderators_direct":true}""", agent.server.takeRequest().body.readUtf8())
         }
     }
 

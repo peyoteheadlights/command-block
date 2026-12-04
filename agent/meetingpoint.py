@@ -479,19 +479,38 @@ class MeetingPoint:
             return
         session = Session(session_id)
         self.sessions[session_id] = session
-        session.task = asyncio.create_task(self._answer(session, sdp, message.get("iceServers")))
+        direct = self._may_go_direct(sdp, message.get("direct"))
+        session.task = asyncio.create_task(
+            self._answer(session, sdp, message.get("iceServers"), direct)
+        )
+
+    def _may_go_direct(self, sdp: str, proof: Any) -> bool:
+        """Only a signed-in owner's app (or a moderator's, when the owner
+        allows it) gets this PC's own addresses. Anyone else only gets relay
+        candidates, so they never learn the home IP."""
+        auth = getattr(self.core, "auth", None)
+        role = auth.direct_role(sdp, proof) if auth and proof else None
+        return role == "owner" or (role is not None and self.core.config.network.moderators_direct)
 
     def _current(self, session: Session) -> bool:
         """Still this session, not one that ended and a new one with its id."""
         return self.sessions.get(session.id) is session
 
-    async def _answer(self, session: Session, sdp: str, ice: Any) -> None:
-        from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
+    async def _answer(self, session: Session, sdp: str, ice: Any, direct: bool) -> None:
+        from aiortc import (
+            RTCConfiguration,
+            RTCIceTransportPolicy,
+            RTCPeerConnection,
+            RTCSessionDescription,
+        )
 
         try:
             if not _data_only(sdp):
                 raise ValueError("not only a data channel")
-            pc = RTCPeerConnection(RTCConfiguration(iceServers=_ice_servers(ice)))
+            policy = RTCIceTransportPolicy.ALL if direct else RTCIceTransportPolicy.RELAY
+            pc = RTCPeerConnection(
+                RTCConfiguration(iceServers=_ice_servers(ice), iceTransportPolicy=policy)
+            )
             session.pc = pc
             pc.on("datachannel", lambda channel: self._channel(session, channel))
             pc.on("connectionstatechange", lambda: self._state(session))

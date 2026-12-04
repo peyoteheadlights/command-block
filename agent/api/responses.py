@@ -1212,6 +1212,9 @@ class InviteCode(Open):
     url: str | None = Field(None, description="The pairing link with the one-time invite")
     qr: list[str] | None = Field(None, description="QR rows, 1 = dark square, no border")
     reason: str | None = None
+    tailscale: bool = Field(
+        False, description="this PC is in Tailscale mode, so a Tailscale share link can help"
+    )
 
 
 class ModeratorAdded(Open):
@@ -3306,6 +3309,9 @@ class AppsReach(Open):
     relay: bool = Field(description="apps reach this PC through the meeting point")
     tailscale: bool = Field(description="the agent listens on its Tailscale address")
     tailscale_moving: bool
+    moderators_direct: bool = Field(
+        description="moderators' apps may get this PC's own addresses, not only relay ones"
+    )
     meeting_point_set: bool = Field(description="network.meeting_point has an address")
     state: str = Field(
         description="the meeting point: off, connecting, connected, cant_reach, "

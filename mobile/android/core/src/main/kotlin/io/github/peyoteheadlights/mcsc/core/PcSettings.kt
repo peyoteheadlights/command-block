@@ -56,6 +56,7 @@ data class AppsReach(
     val relay: Boolean = true,
     val tailscale: Boolean = false,
     @SerialName("tailscale_moving") val tailscaleMoving: Boolean = false,
+    @SerialName("moderators_direct") val moderatorsDirect: Boolean = false,
     @SerialName("meeting_point_set") val meetingPointSet: Boolean = false,
     val state: String = "off",
     val usage: ReachUsage? = null,

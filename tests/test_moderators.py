@@ -208,6 +208,15 @@ def test_only_the_owner_reads_the_pc_settings(multi_client, owner):
     assert multi_client.get("/api/servers/survival/settings", headers=sam).status_code == 200
 
 
+def test_a_moderator_cant_let_moderators_connect_directly(multi_client, owner):
+    """Going direct shows the moderator this PC's home address: owner only."""
+    sam = add_helper(multi_client, owner)
+    give(multi_client, owner, {"survival": P.SERVER_PERMISSIONS, "creative": P.SERVER_PERMISSIONS})
+    body = {"moderators_direct": True}
+    assert multi_client.put("/api/apps-reach", json=body, headers=sam).status_code == 403
+    assert multi_client.app.state.core.config.network.moderators_direct is False
+
+
 def test_owner_only_routes_refuse_every_moderator(multi_client, owner):
     sam = add_helper(multi_client, owner)
     give(multi_client, owner, {"survival": P.SERVER_PERMISSIONS, "creative": P.SERVER_PERMISSIONS})
@@ -529,3 +538,32 @@ def test_start_the_agent_is_given_for_the_whole_pc(multi_client, owner):
         "agent.start"
         not in multi_client.get("/api/auth/me", headers=sam).json()["account_permissions"]
     )
+
+
+# ------------------------------------------------- direct WebRTC (meeting point)
+def test_only_a_signed_in_app_proves_who_made_a_webrtc_offer(multi_client, owner, paired):
+    from agent.security.auth import direct_proof, token_hash
+
+    auth = multi_client.app.state.core.auth
+    offer = "v=0 an app's offer"
+    owner_token = owner["authorization"].removeprefix("Bearer ")
+    assert auth.direct_role(offer, direct_proof(token_hash(owner_token), offer)) == "owner"
+    # Bound to its own offer, and never the token itself.
+    assert (
+        auth.direct_role("v=0 another offer", direct_proof(token_hash(owner_token), offer)) is None
+    )
+    assert auth.direct_role(offer, owner_token) is None
+    assert auth.direct_role(offer, None) is None
+
+    sam = accept(multi_client, token_of(invite_sam(multi_client, owner))).json()["token"]
+    assert auth.direct_role(offer, direct_proof(token_hash(sam), offer)) == "helper"
+    multi_client.post("/api/auth/logout", headers={"Authorization": f"Bearer {sam}"})
+    assert auth.direct_role(offer, direct_proof(token_hash(sam), offer)) is None
+
+
+def test_an_invite_says_whether_this_pc_is_in_tailscale_mode(multi_client, owner, paired):
+    assert invite_sam(multi_client, owner)["tailscale"] is False
+    core = multi_client.app.state.core
+    core.config.set("network.host", "100.101.102.103")
+    response = multi_client.post("/api/accounts/sam/invite", headers=owner)
+    assert response.json()["tailscale"] is True

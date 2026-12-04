@@ -247,7 +247,7 @@ public final class AgentClient: @unchecked Sendable {
         tunnel = nil
         var made: MeetingPointTunnel?
         if !closed, let rtc = rtc, let mp = pairing.meetingPoint, let id = pairing.pcId, let ca = pairing.ca {
-            made = MeetingPointTunnel(meetingPoint: mp, pcId: id, ca: ca, rtc: rtc, configuration: session.configuration)
+            made = MeetingPointTunnel(meetingPoint: mp, pcId: id, ca: ca, rtc: rtc, configuration: session.configuration, token: token)
             tunnel = made
         }
         wayLock.unlock()

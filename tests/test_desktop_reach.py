@@ -17,9 +17,10 @@ from urllib.parse import parse_qs
 
 import pytest
 
-from agent import meetingpoint
+from agent import meetingclient, meetingpoint
 from agent.meetingpoint import pc_name
 from agent.security import certs, tls
+from agent.security.auth import direct_proof, token_hash
 from desktop.agent import AgentClient, Unreachable, WrongCertificate, link_extras
 
 from .test_meetingpoint import SECRET, USAGE, FakeMeetingPoint, until
@@ -249,6 +250,16 @@ class MeetingPointWithApps(FakeMeetingPoint):
                 await self.send({"type": "bye", "session": session})
 
 
+OWNER_TOKEN = "the owner's session token"
+
+
+class OwnerOnly:
+    """The agent's sign-ins, knowing only the owner's session."""
+
+    def direct_role(self, offer: str, proof: str) -> str | None:
+        return "owner" if proof == direct_proof(token_hash(OWNER_TOKEN), offer) else None
+
+
 @pytest.fixture
 async def far_pc(served, tmp_path, monkeypatch):
     """A PC only the meeting point can reach: its agent's port answers on
@@ -259,16 +270,20 @@ async def far_pc(served, tmp_path, monkeypatch):
     meeting = MeetingPointWithApps()
     await meeting.start()
     network = SimpleNamespace(
-        meeting_point=meeting.url, port=server.port, host="127.0.0.1", relay=True
+        meeting_point=meeting.url,
+        port=server.port,
+        host="127.0.0.1",
+        relay=True,
+        moderators_direct=False,
     )
     config = SimpleNamespace(network=network, env_path=tmp_path / ".env", cert_dir=tmp_path)
-    point = meetingpoint.MeetingPoint(SimpleNamespace(config=config))
+    point = meetingpoint.MeetingPoint(SimpleNamespace(config=config, auth=OwnerOnly()))
     point.start()
     await until(lambda: point.state == "connected")
     extras = {"id": PC_ID, "ca": ca_pin(tmp_path), "mp": meeting.url}
 
-    def connect() -> AgentClient:
-        return AgentClient.connect(DEAD, server.port, None, extras=extras)
+    def connect(token: str | None = OWNER_TOKEN) -> AgentClient:
+        return AgentClient.connect(DEAD, server.port, None, extras=extras, token=token)
 
     yield SimpleNamespace(meeting=meeting, point=point, connect=connect)
     await point.stop()
@@ -294,6 +309,29 @@ async def test_the_desktop_app_reaches_a_far_pc_through_the_meeting_point(far_pc
     finally:
         await asyncio.to_thread(client.tunnel.close)
     await until(lambda: far_pc.point.status()["apps"] == 0)
+
+
+async def test_an_app_that_isnt_signed_in_gets_no_direct_way(far_pc, monkeypatch):
+    offers: list = []
+    answer = far_pc.point._answer
+
+    async def seen(session, sdp, ice, direct):
+        offers.append(direct)
+        await answer(session, sdp, ice, direct)
+
+    monkeypatch.setattr(far_pc.point, "_answer", seen)
+    monkeypatch.setattr(meetingclient, "OPEN_SECONDS", 3.0)
+    client = await asyncio.to_thread(far_pc.connect, None)
+    with pytest.raises(Unreachable):  # relay only, and this test has no TURN server
+        await asyncio.to_thread(client.health)
+    assert offers and not any(offers)  # every try without a sign-in
+    offers.clear()
+    client = await asyncio.to_thread(far_pc.connect)
+    try:
+        assert await asyncio.to_thread(client.health) == {"ok": True}
+    finally:
+        await asyncio.to_thread(client.tunnel.close)
+    assert offers == [True]
 
 
 async def test_an_answer_this_pc_didnt_sign_is_refused(far_pc):

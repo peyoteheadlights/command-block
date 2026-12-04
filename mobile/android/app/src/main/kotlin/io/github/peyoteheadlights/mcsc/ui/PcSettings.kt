@@ -196,6 +196,11 @@ class PcPages(
         Said(strings.t(if (on) "reach.relay_on" else "reach.relay_off"), good = true)
     }
 
+    fun moderatorsDirect(on: Boolean, strings: Strings) = run("reach", strings) { c ->
+        reach = c.setAppsReach(moderatorsDirect = on)
+        Said(strings.t(if (on) "reach.moderators_direct_on" else "reach.moderators_direct_off"), good = true)
+    }
+
     /** The agent restarts, so the phone drops for a moment. The agent refuses when the phone came in through Tailscale. */
     fun tailscaleOff(strings: Strings) = run("reach", strings) { c ->
         reach = c.setAppsReach(tailscaleOff = true)
@@ -610,6 +615,12 @@ private fun ReachCard(vm: AppViewModel, pages: PcPages, reach: AppsReach) {
             Item(
                 t("reach.tailscale"),
                 trailing = { Switch(checked = tailscale, enabled = tailscale && pages.busy == null, onCheckedChange = { pages.tailscaleOff(strings) }) },
+            )
+        }
+        if (vm.technical) {
+            Item(
+                t("reach.moderators_direct"),
+                trailing = { Switch(checked = reach.moderatorsDirect, enabled = pages.busy == null, onCheckedChange = { pages.moderatorsDirect(it, strings) }) },
             )
         }
         val (words, good) = PcSettings.reachStatus(strings, reach)

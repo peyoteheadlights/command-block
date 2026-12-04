@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Network
 import Security
@@ -109,11 +110,13 @@ public final class MeetingPointTunnel: @unchecked Sendable {
     public static let sendHigh = 1024 * 1024
     public static let writeHigh = 2 * 1024 * 1024
     public static let signedAs = "commandblock-webrtc-v1"
+    public static let directAs = "commandblock-direct-v1"
 
     private let url: URL?
     private let ca: String
     private let rtc: Rtc
     private let openWait: TimeInterval
+    private let token: () -> String? // the signed-in session's: proves who made the offer
     private let signalling: (URL) -> Signalling
     private let lock = NSLock()
     private var peer: RtcPeer?
@@ -129,12 +132,14 @@ public final class MeetingPointTunnel: @unchecked Sendable {
         rtc: Rtc,
         configuration: URLSessionConfiguration = .ephemeral,
         openWait: TimeInterval = MeetingPointTunnel.openWait,
+        token: @escaping () -> String? = { nil },
         signalling: ((URL) -> Signalling)? = nil
     ) {
         url = URL(string: "\(meetingPoint)/v1/pc/\(pcId)/app")
         self.ca = ca
         self.rtc = rtc
         self.openWait = openWait
+        self.token = token
         self.signalling = signalling ?? { WebSocketSignalling(url: $0, configuration: configuration) }
     }
 
@@ -235,7 +240,12 @@ public final class MeetingPointTunnel: @unchecked Sendable {
             lock.unlock()
             if gone { throw AgentError.unreachable } // closed meanwhile: open() frees it
             guard let offer = await pc.offer(timeout: left()) else { throw MeetingPointTunnel.problem("mobile.error.meeting_no_answer") }
-            let sent = try JSONSerialization.data(withJSONObject: ["type": "offer", "sdp": offer], options: [.sortedKeys])
+            var message = ["type": "offer", "sdp": offer]
+            if let signedIn = token() {
+                // Without it the PC answers with relay candidates only.
+                message["direct"] = MeetingPointTunnel.directProof(tokenHash: certificateFingerprint(der: Data(signedIn.utf8)), offer: offer)
+            }
+            let sent = try JSONSerialization.data(withJSONObject: message, options: [.sortedKeys])
             // A failed send shows up as a closed socket on the next receive.
             try? await ws.send(String(decoding: sent, as: UTF8.self))
             var answer = try await next()
@@ -298,6 +308,13 @@ public final class MeetingPointTunnel: @unchecked Sendable {
             if urls.isEmpty { return nil }
             return IceServer(urls: Array(urls.prefix(8)), username: entry["username"] as? String, credential: entry["credential"] as? String)
         }
+    }
+
+    /// HMAC-SHA256 of the offer, keyed with the session's token hash (agent/security/auth.py direct_proof).
+    static func directProof(tokenHash: String, offer: String) -> String {
+        let message = "\(directAs)\n\(certificateFingerprint(der: Data(offer.utf8)))"
+        let mac = HMAC<SHA256>.authenticationCode(for: Data(message.utf8), using: SymmetricKey(data: Data(tokenHash.utf8)))
+        return mac.map { String(format: "%02x", $0) }.joined()
     }
 
     /// The answer's SDP, once it is sure the PC whose CA has the SHA-256

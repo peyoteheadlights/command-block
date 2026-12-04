@@ -107,6 +107,8 @@ public struct AppsReach: Decodable, Equatable, Sendable {
     public var relay: Bool
     public var tailscale: Bool
     public var tailscaleMoving: Bool
+    /// Optional because an older agent doesn't send it.
+    public var moderatorsDirect: Bool?
     public var meetingPointSet: Bool
     public var state: String
     public var usage: ReachUsage?
@@ -114,13 +116,15 @@ public struct AppsReach: Decodable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case relay, tailscale, state, usage
         case tailscaleMoving = "tailscale_moving"
+        case moderatorsDirect = "moderators_direct"
         case meetingPointSet = "meeting_point_set"
     }
 
-    public init(relay: Bool = true, tailscale: Bool = false, tailscaleMoving: Bool = false, meetingPointSet: Bool = false, state: String = "off", usage: ReachUsage? = nil) {
+    public init(relay: Bool = true, tailscale: Bool = false, tailscaleMoving: Bool = false, moderatorsDirect: Bool? = nil, meetingPointSet: Bool = false, state: String = "off", usage: ReachUsage? = nil) {
         self.relay = relay
         self.tailscale = tailscale
         self.tailscaleMoving = tailscaleMoving
+        self.moderatorsDirect = moderatorsDirect
         self.meetingPointSet = meetingPointSet
         self.state = state
         self.usage = usage
@@ -936,9 +940,10 @@ extension AgentClient {
     }
 
     /// Turning Tailscale on needs the PC (it installs and signs in there), so the phones only turn it off.
-    public func setAppsReach(relay: Bool? = nil, tailscaleOff: Bool = false) async throws -> AppsReach {
+    public func setAppsReach(relay: Bool? = nil, tailscaleOff: Bool = false, moderatorsDirect: Bool? = nil) async throws -> AppsReach {
         var body: [String: Bool] = [:]
         if let relay { body["relay"] = relay }
+        if let moderatorsDirect { body["moderators_direct"] = moderatorsDirect }
         if tailscaleOff { body["tailscale"] = false }
         return try await call("PUT", "/api/apps-reach", body: try AgentClient.encode(body), as: AppsReach.self)
     }

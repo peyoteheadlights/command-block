@@ -137,6 +137,13 @@ final class PcPages {
         }
     }
 
+    func moderatorsDirect(_ on: Bool) async {
+        await run("reach") { client in
+            reach = try await client.setAppsReach(moderatorsDirect: on)
+            return Said(text: strings.t(on ? "reach.moderators_direct_on" : "reach.moderators_direct_off"), good: true)
+        }
+    }
+
     /// The agent restarts, so the phone drops for a moment. The agent refuses when the phone came in through Tailscale.
     func tailscaleOff() async {
         await run("reach") { client in
@@ -552,6 +559,11 @@ struct PcSettingsScreen: View {
             if model.technical || tailscale {
                 Toggle(model.t("reach.tailscale"), isOn: Binding(get: { tailscale }, set: { _ in Task { await pages.tailscaleOff() } }))
                     .disabled(!tailscale || pages.busy != nil)
+                    .frame(minHeight: 44)
+            }
+            if model.technical {
+                Toggle(model.t("reach.moderators_direct"), isOn: Binding(get: { reach.moderatorsDirect == true }, set: { on in Task { await pages.moderatorsDirect(on) } }))
+                    .disabled(pages.busy != nil)
                     .frame(minHeight: 44)
             }
             Text(status.text).foregroundStyle(status.good == true ? .green : status.good == false ? .red : .secondary)

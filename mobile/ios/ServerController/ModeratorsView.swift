@@ -661,7 +661,7 @@ private struct SaveForSheet: View {
     }
 }
 
-/// The invite just made: its QR code, Share, and the Tailscale reminder.
+/// The invite just made: its QR code, Share, and in Tailscale mode the Tailscale reminder.
 struct InviteView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
@@ -684,14 +684,16 @@ struct InviteView: View {
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                 }
-                Section {
-                    Text(model.t("mobile.mod.invite_tailscale", ["name": name]))
-                    Button {
-                        if let link = URL(string: Links.tailscaleSharing) { openURL(link) }
-                    } label: {
-                        Label(model.t("mobile.mod.invite_tailscale_how"), systemImage: "arrow.up.right.square")
+                if invite.tailscale != false { // an older agent doesn't say, and always needed it
+                    Section {
+                        Text(model.t("mobile.mod.invite_tailscale", ["name": name]))
+                        Button {
+                            if let link = URL(string: Links.tailscaleSharing) { openURL(link) }
+                        } label: {
+                            Label(model.t("mobile.mod.invite_tailscale_how"), systemImage: "arrow.up.right.square")
+                        }
+                        .frame(minHeight: 44)
                     }
-                    .frame(minHeight: 44)
                 }
             } else if let invite {
                 Text(model.t("mobile.mod.no_code", ["reason": invite.reason ?? model.t("value.unknown")]))

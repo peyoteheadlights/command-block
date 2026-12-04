@@ -176,7 +176,7 @@ class AgentClient(
         tunnel?.takeIf { it.working }?.let { return it.port }
         closeTunnel()
         if (closed) throw NoWayException(AgentException.Unreachable())
-        val made = MeetingPointTunnel(pairing.meetingPoint!!, pairing.pcId!!, pairing.ca!!, rtc!!, baseClient)
+        val made = MeetingPointTunnel(pairing.meetingPoint!!, pairing.pcId!!, pairing.ca!!, rtc!!, baseClient, token = token)
         tunnel = made
         if (closed) made.close() // close() came while this was being made
         return made.open()
@@ -657,11 +657,12 @@ class AgentClient(
     suspend fun appsReach(): AppsReach = get("/api/apps-reach", AppsReach.serializer())
 
     /** Turning Tailscale on needs the PC (it installs and signs in there), so the phones only turn it off. */
-    suspend fun setAppsReach(relay: Boolean? = null, tailscaleOff: Boolean = false): AppsReach =
+    suspend fun setAppsReach(relay: Boolean? = null, tailscaleOff: Boolean = false, moderatorsDirect: Boolean? = null): AppsReach =
         call(
             request("/api/apps-reach").put(
                 buildJsonObject {
                     relay?.let { put("relay", it) }
+                    moderatorsDirect?.let { put("moderators_direct", it) }
                     if (tailscaleOff) put("tailscale", false)
                 }.toBody(),
             ).build(),

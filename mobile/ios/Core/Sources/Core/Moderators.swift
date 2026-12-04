@@ -160,9 +160,10 @@ public struct InviteCode: Codable, Equatable, Sendable {
     public var url: String?
     public var qr: [String]?
     public var reason: String?
+    public var tailscale: Bool? // the PC is in Tailscale mode, so the moderator needs its share too
 
     enum CodingKeys: String, CodingKey {
-        case ok, username, url, qr, reason
+        case ok, username, url, qr, reason, tailscale
         case expiresAt = "expires_at"
     }
 }

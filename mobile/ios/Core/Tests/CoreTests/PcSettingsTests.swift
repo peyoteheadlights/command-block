@@ -117,6 +117,7 @@ final class PcSettingsTests: XCTestCase {
         StubAgent.json(reach)
         StubAgent.json(reach.replacingOccurrences(of: "\"relay\": true", with: "\"relay\": false"))
         StubAgent.json(reach)
+        StubAgent.json(reach.replacingOccurrences(of: "\"relay\": true", with: "\"relay\": true, \"moderators_direct\": true"))
         let read = try await c.appsReach()
         XCTAssertEqual(path(0), "/api/apps-reach")
         XCTAssertEqual(PcSettings.reachStatus(strings, read).text, strings.t("reach.connected"))
@@ -129,6 +130,10 @@ final class PcSettingsTests: XCTestCase {
         XCTAssertNil(PcSettings.reachUsed(strings, off))
         _ = try await c.setAppsReach(tailscaleOff: true)
         XCTAssertEqual(body(2), ["tailscale": .bool(false)])
+        XCTAssertNil(read.moderatorsDirect)  // an older agent sends nothing
+        let direct = try await c.setAppsReach(moderatorsDirect: true)
+        XCTAssertEqual(direct.moderatorsDirect, true)
+        XCTAssertEqual(body(3), ["moderators_direct": .bool(true)])
     }
 
     func testTheReachLineSaysWhenTheMeetingPointCantBeUsed() {

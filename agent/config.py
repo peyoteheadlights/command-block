@@ -271,6 +271,9 @@ class NetworkSettings(Section):
     # "How apps reach this PC": Relay means through the meeting point. Off
     # with Tailscale off too means home network only.
     relay: bool = True
+    # Off: moderators' apps get only relay candidates, so they never learn
+    # this PC's home IP. The owner's own apps always may connect directly.
+    moderators_direct: bool = False
 
 
 @dataclass(frozen=True)

@@ -146,13 +146,16 @@ class AgentClient:
         fingerprint: str | None,
         tls: bool = True,
         extras: dict[str, str] | None = None,
+        token: str | None = None,
     ):
         """A client for the agent at host:port (``extras``: see link_extras).
         If the agent isn't running yet, the certificate is checked on the
-        first request instead, so the window can open and say so."""
+        first request instead, so the window can open and say so. A saved
+        ``token`` goes in before that, so the meeting point's way can be direct."""
         client = cls(None, "this PC" if host == "127.0.0.1" else host)
         client.address = (host, port, fingerprint or "", tls)
         client.extras = extras or {}
+        client.token = token
         try:
             client.reach()
         except Unreachable:
@@ -232,7 +235,7 @@ class AgentClient:
             return self.tunnel.port
         self._close_tunnel()
         extras = self.extras
-        self.tunnel = Tunnel(extras["mp"], extras["id"], extras["ca"])
+        self.tunnel = Tunnel(extras["mp"], extras["id"], extras["ca"], self.token)
         try:
             return self.tunnel.open()
         except WrongPC as exc:

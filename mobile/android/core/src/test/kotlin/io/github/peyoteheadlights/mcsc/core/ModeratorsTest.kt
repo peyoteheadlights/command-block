@@ -188,9 +188,10 @@ class ModeratorsTest {
             assertEquals("/api/accounts/sam", put.path)
             assertTrue(put.body.readUtf8().contains("\"grants\""))
 
-            agent.server.enqueue(agent.json("""{"ok": true, "username": "sam", "expires_at": 2.0, "url": "https://pc:8765/?pair=1&invite=x&user=sam", "qr": ["101"]}"""))
+            agent.server.enqueue(agent.json("""{"ok": true, "username": "sam", "expires_at": 2.0, "url": "https://pc:8765/?pair=1&invite=x&user=sam", "qr": ["101"], "tailscale": false}"""))
             val code = client(agent).inviteModerator("sam", forgetPassword = true)
             assertEquals(listOf("101"), code.qr)
+            assertFalse(code.tailscale)  // the Tailscale card shows only when the agent says so
             val post = agent.server.takeRequest()
             assertEquals("/api/accounts/sam/invite", post.path)
             assertEquals("""{"forget_password":true}""", post.body.readUtf8())
@@ -198,6 +199,7 @@ class ModeratorsTest {
             agent.server.enqueue(agent.json("""{"ok": true, "username": "jo", "invite": {"ok": true, "username": "jo", "expires_at": 3.0}}"""))
             val added = client(agent).addModerator("jo", null, lookAfterIt)
             assertEquals("jo", added.invite?.username)
+            assertTrue(added.invite!!.tailscale) // an older agent doesn't say
             val body = json.parseToJsonElement(agent.server.takeRequest().body.readUtf8()).jsonObject
             assertNull(body["servers"])
             assertNull(body["password"])
