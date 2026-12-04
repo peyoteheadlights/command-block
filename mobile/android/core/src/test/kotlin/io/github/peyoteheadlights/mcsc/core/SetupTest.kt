@@ -682,6 +682,13 @@ class SetupTest {
     }
 
     @Test
+    fun `a server brought back gets its own folder, never the picked one`() {
+        assertEquals("C:\\Minecraft\\Survival", BringBack.folderFor("C:\\Minecraft", "Survival"))
+        assertNull(BringBack.folderFor("C:\\Minecraft", "???"))
+        assertNull(BringBack.folderFor("C:\\Minecraft\\", " "))
+    }
+
+    @Test
     fun `a backup folder is read, then each server brought back through the agent's routes`() = runBlocking {
         TestAgent().use { agent ->
             val c = client(agent)

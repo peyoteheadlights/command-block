@@ -648,6 +648,12 @@ final class SetupTests: XCTestCase {
         XCTAssertNil(BringBack.blocked(s, picked: 1, parent: "C:/Minecraft", ruled: true))
     }
 
+    func testAServerBroughtBackGetsItsOwnFolderNeverThePickedOne() {
+        XCTAssertEqual(BringBack.folderFor("C:/Minecraft", "Survival"), "C:/Minecraft/Survival")
+        XCTAssertNil(BringBack.folderFor("C:/Minecraft", "???"))
+        XCTAssertNil(BringBack.folderFor("C:/Minecraft/", " "))
+    }
+
     func testABackupFolderIsReadThenEachServerBroughtBackThroughTheAgentsRoutes() async throws {
         let c = client()
         StubAgent.json(#"{"servers": [{"id": "a", "name": "Survival", "minecraft": null, "backup_name": "x.zip", "backup_at": 1.0, "size_bytes": 1, "copies": 1, "here": false}]}"#)

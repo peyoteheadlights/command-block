@@ -3221,6 +3221,7 @@
 "back.where": ["Where they go", "Parent folder"],
 "back.where_hint": ["Each server gets its own new folder in here, named after it.", "One new folder per server, named after it."],
 "back.button": ["Bring them back", "Restore"],
+"back.no_folder": ["{name}: nothing in its name can be a folder name, so it wasn't brought back.", "{name}: name has no valid folder characters; skipped."],
 "back.need_pick": ["Tick at least one server and pick where they go.", "Pick servers and a parent folder."],
 "season.kind": ["Old season, kept forever", "season (never deleted)"],
 "season.title": ["New season", "New season"],

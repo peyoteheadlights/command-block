@@ -251,7 +251,7 @@ final class AddServerPages {
         } catch {}
     }
 
-    /// Starts one task per ticked server, each in a new folder named after it inside the picked one.
+    /// Starts one task per ticked server, each in a new folder named after it inside the picked one; one failing doesn't stop the rest.
     func bringBack(_ strings: Strings) async {
         guard let client = client() else { return }
         let chosen = (backFound ?? []).filter { $0.problem == nil && backTicked[$0.id] == true }
@@ -265,16 +265,27 @@ final class AddServerPages {
         said = nil
         defer { busy = nil }
         let source = backFolder
-        do {
-            for server in chosen {
-                let version = BringBack.needsVersion(server) ? backVersions[server.id] : nil
-                _ = try await client.bringBack(folder: source, server: server, directory: AddServer.folderFor(place, server.name), minecraft: version, eulaAccepted: true)
-                said = Said(text: strings.t("bring.started", ["name": server.name]), good: true)
+        var lines: [String] = []
+        var good = true
+        for server in chosen {
+            guard let folder = BringBack.folderFor(place, server.name) else {
+                lines.append(strings.t("back.no_folder", ["name": server.name]))
+                good = false
+                continue
             }
-        } catch let problem as AgentError {
-            noted(problem)
-            said = Said(text: problem.message(strings), good: false)
-        } catch {}
+            let version = BringBack.needsVersion(server) ? backVersions[server.id] : nil
+            do {
+                _ = try await client.bringBack(folder: source, server: server, directory: folder, minecraft: version, eulaAccepted: true)
+                lines.append(strings.t("bring.started", ["name": server.name]))
+            } catch let problem as AgentError {
+                noted(problem)
+                lines.append(server.name + ": " + problem.message(strings))
+                good = false
+            } catch {
+                good = false
+            }
+        }
+        said = Said(text: lines.joined(separator: "\n"), good: good)
     }
 
     func inspect(_ file: PickedFile, _ strings: Strings) async {

@@ -296,7 +296,7 @@ class AddServerPages(
         }
     }
 
-    /** Starts one task per ticked server, each in a new folder named after it inside the picked one. */
+    /** Starts one task per ticked server, each in a new folder named after it inside the picked one; one failing doesn't stop the rest. */
     fun bringBack(strings: Strings) {
         val c = client() ?: return
         val chosen = backFound.orEmpty().filter { it.problem == null && backTicked[it.id] == true }
@@ -310,15 +310,27 @@ class AddServerPages(
         said = null
         val source = backFolder
         scope.launch {
+            val lines = mutableListOf<String>()
+            var good = true
             try {
                 for (server in chosen) {
+                    val folder = BringBack.folderFor(where, server.name)
+                    if (folder == null) {
+                        lines += strings.t("back.no_folder", "name" to server.name)
+                        good = false
+                        continue
+                    }
                     val version = backVersions[server.id].takeIf { BringBack.needsVersion(server) }
-                    c.bringBack(source, server, AddServer.folderFor(where, server.name), version, eulaAccepted = true)
-                    said = Said(strings.t("bring.started", "name" to server.name), good = true)
+                    try {
+                        c.bringBack(source, server, folder, version, eulaAccepted = true)
+                        lines += strings.t("bring.started", "name" to server.name)
+                    } catch (e: AgentException) {
+                        noted(e)
+                        lines += server.name + ": " + Message.of(e).text(strings)
+                        good = false
+                    }
                 }
-            } catch (e: AgentException) {
-                noted(e)
-                said = Said(Message.of(e).text(strings), good = false)
+                said = Said(lines.joinToString("\n"), good)
             } finally {
                 busy = null
             }

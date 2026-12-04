@@ -684,6 +684,10 @@ object BringBack {
     /** Asks for a version only when its copies don't say which it ran. */
     fun needsVersion(server: BackedUpServer): Boolean = server.minecraft == null
 
+    /** Its own new folder inside the picked one; null when nothing in its name can name a folder. */
+    fun folderFor(parent: String, name: String): String? =
+        AddServer.folderFor(parent, name).takeIf { it != parent }
+
     /** Why Bring them back can't go yet, in the shared words; null when it can. */
     fun blocked(strings: Strings, picked: Int, parent: String, ruled: Boolean): String? = when {
         picked == 0 || parent.isBlank() -> strings.t("back.need_pick")

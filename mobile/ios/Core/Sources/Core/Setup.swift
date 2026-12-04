@@ -755,6 +755,12 @@ public enum BringBack {
     /// Asks for a version only when its copies don't say which it ran.
     public static func needsVersion(_ server: BackedUpServer) -> Bool { server.minecraft == nil }
 
+    /// Its own new folder inside the picked one; nil when nothing in its name can name a folder.
+    public static func folderFor(_ parent: String, _ name: String) -> String? {
+        let folder = AddServer.folderFor(parent, name)
+        return folder == parent ? nil : folder
+    }
+
     /// Why Bring them back can't go yet, in the shared words; nil when it can.
     public static func blocked(_ strings: Strings, picked: Int, parent: String, ruled: Bool) -> String? {
         if picked == 0 || parent.trimmingCharacters(in: .whitespaces).isEmpty { return strings.t("back.need_pick") }
