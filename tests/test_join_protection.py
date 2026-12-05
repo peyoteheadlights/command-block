@@ -641,7 +641,10 @@ def wait_for(check, seconds=30.0):  # Windows CI can be slow
         found = check()
         if found:
             return found
-        time.sleep(0.1)
+        # Slower than the guard's 10 pings a second from one address: at 0.1 a
+        # late ping can make 11 in a second, and five of those block the test's
+        # address for an hour.
+        time.sleep(0.2)
     raise AssertionError("waited too long")
 
 

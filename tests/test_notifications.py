@@ -6,6 +6,7 @@ import pytest
 from agent.database.db import Database
 from agent.events import Event, EventBus
 from agent.minecraft.process import MinecraftServer
+from agent.monitoring import metrics as metrics_module
 from agent.monitoring.metrics import MetricsMonitor
 from agent.monitoring.players import PlayerTracker
 from agent.notifications.dispatcher import Notifier
@@ -215,8 +216,11 @@ def test_health_checks_expose_value_and_threshold(parts):
         assert check["status"] in ("ok", "warn", "unknown")
 
 
-async def test_threshold_breach_publishes_a_warning(parts):
+async def test_threshold_breach_publishes_a_warning(parts, monkeypatch):
     config, bus, db, server = parts
+    # The PC's CPU is unknown until two readings a second apart, so a fresh
+    # process would never warn. Give it a reading.
+    monkeypatch.setattr(metrics_module.machine_cpu, "percent", lambda: 50.0)
     config.set("thresholds.cpu_percent", 0.0)
     config.set("thresholds.disk_free_gb", 10_000_000.0)
     config.set("thresholds.high_minutes", 0)  # CPU alerts wait 5 minutes by default

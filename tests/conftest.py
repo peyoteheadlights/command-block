@@ -315,6 +315,20 @@ def no_real_sites(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_certificate_watch(monkeypatch):
+    """Test configs have HTTPS on but no certificate file, so the agent's
+    certificate watch adds a "certificate problem" alert 5 seconds after it
+    starts. A slow test would then find an alert it never made. The check
+    itself has its own test (test_no_fabrication.py)."""
+    from agent.core import AgentCore
+
+    async def no_watch(self) -> None:
+        return None
+
+    monkeypatch.setattr(AgentCore, "_certificate_watch_loop", no_watch)
+
+
+@pytest.fixture(autouse=True)
 def fresh_curseforge_sign_in(monkeypatch):
     """Each test signs in to the CurseForge relay afresh, with its own pace."""
     from agent.mods import curseforge

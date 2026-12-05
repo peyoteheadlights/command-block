@@ -89,6 +89,8 @@ class FakeModrinth:
 
     async def versions(self, id_or_slug, minecraft_version=None, loaders=None):
         slug = self.by_id.get(id_or_slug, id_or_slug)
+        if slug not in self.projects:
+            raise ModrinthNotFound("Modrinth doesn't have that.")
         return [self._version(slug, *v) for v in self.projects[slug]["versions"]]
 
     async def version(self, version_id):
