@@ -194,6 +194,15 @@ def test_a_wrong_certificate_is_refused_before_anything_is_sent(tls_server):
         pinned_context("127.0.0.1", port, "0" * 64)
 
 
+def test_the_app_drops_an_idle_connection_before_the_agent_does():
+    """Reusing one the agent is closing right then fails as "Agent not running"."""
+    import uvicorn
+
+    from desktop.agent import KEEP_ALIVE
+
+    assert KEEP_ALIVE.keepalive_expiry < uvicorn.Config(app=None).timeout_keep_alive
+
+
 def test_every_route_the_desktop_app_uses_exists_and_is_typed():
     from pathlib import Path
 
