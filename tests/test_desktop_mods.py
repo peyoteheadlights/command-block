@@ -1172,7 +1172,10 @@ def test_turn_on_the_download_link_and_add_a_resource_pack(qapp, agent_http, mon
     assert f"resource-pack-sha1={hashlib.sha1(PACK).hexdigest()}" in props.read_text()
 
     page.link_card.required.click()
-    wait_for(qapp, lambda: "require-resource-pack=true" in props.read_text(), 20)
+    # The card's answer comes after the file is written. Reading the file
+    # over and over instead can catch it mid-swap, which Windows refuses.
+    wait_for(qapp, lambda: page.link_card.data["resource_pack"].get("required"), 20)
+    assert "require-resource-pack=true" in props.read_text()
     button(page, "Turn off").click()
     wait_for(qapp, lambda: not page.link_card.data.get("on"), 20)
     assert "Turn on the download link so players' games can get it." in shown_text(page)

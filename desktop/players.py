@@ -95,6 +95,7 @@ class PlayersPage(Page):
         self.data: dict = {}
         self.lines: dict[str, QLabel] = {}  # action id -> its line under "Sent to the server"
         self.stats: dict[tuple[str, str], str] = {}  # (server, player) -> their stats, while open
+        self.heard: list[dict] = []  # chat lines that came live since /chat was asked
         self.notice = label(text("players.start_first"), "notice")
         self.notice.hide()  # until the agent says the server is off
         self.column.addWidget(self.notice)
@@ -219,6 +220,7 @@ class PlayersPage(Page):
         }
         self.ask("GET", "/players/hours", self.show_hours, lambda _e: self.hours_card.hide())
         if self.may("console.read"):
+            self.heard = []
             self.ask("GET", "/chat?lines=200", self.show_chat, lambda _e: None)
         self.chat_card.setVisible(self.may("console.read"))
         if self.may("players.manage"):
@@ -662,8 +664,12 @@ class PlayersPage(Page):
 
     # ------------------------------------------------------------ chat
     def show_chat(self, data: dict) -> None:
-        self.chat.setPlainText("\n".join(self.chat_words(m) for m in data.get("messages") or []))
-        if not data.get("messages"):
+        # A line can come live while /chat is still on its way, so the answer
+        # may not have it yet. Keep those lines instead of wiping them.
+        messages = list(data.get("messages") or [])
+        messages += [m for m in self.heard if m not in messages]
+        self.chat.setPlainText("\n".join(self.chat_words(m) for m in messages))
+        if not messages:
             self.chat.setPlaceholderText(f"{text('chat.empty')}. {text('chat.empty_hint')}")
         self.chat.verticalScrollBar().setValue(self.chat.verticalScrollBar().maximum())
 
@@ -679,7 +685,9 @@ class PlayersPage(Page):
 
     def live(self, event: dict) -> None:
         if event.get("type") == "chat" and self.may("console.read"):
-            self.chat.appendPlainText(self.chat_words(event.get("data") or {}))
+            message = event.get("data") or {}
+            self.heard = [*self.heard[-199:], message]
+            self.chat.appendPlainText(self.chat_words(message))
 
     def show_chat_box(self) -> None:
         running = self.row.get("state") == "ONLINE"
