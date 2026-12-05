@@ -1694,7 +1694,8 @@ def test_an_answer_about_a_server_no_longer_open_is_dropped(qapp, agent_http):
 def test_an_unchecked_player_count_is_shown_as_unknown(qapp, agent_http):
     window = signed_in_on(qapp, agent_http, "Survival")
     panel = window.server_screen.panel
-    wait_for(qapp, lambda: "Online now" in panel.online_title.text())  # its own load is in
+    # Its own loads are in: the sign-in's account answer loads the panel again.
+    wait_for(qapp, lambda: window.role == "owner" and not window._tasks)
     panel.show_players({"state": "ONLINE"}, {"online_count": None, "max_players": 20})
     qapp.processEvents()
     assert panel.online_title.text() == "Online now (? of 20)"
