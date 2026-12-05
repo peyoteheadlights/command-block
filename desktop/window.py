@@ -1300,6 +1300,9 @@ class MainWindow(FramelessWindow):
                 self.caught_up_with,
                 lambda _e: None,
             )
+            # Chat and console lines said while the feed was away only come
+            # back when the open page loads again.
+            self.parts_due = True
             self.soon.start()
         elif kind == "event":
             event = message.get("event") or {}
