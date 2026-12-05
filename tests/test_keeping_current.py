@@ -248,7 +248,9 @@ async def test_mojang_down_uses_its_saved_file(core, net):
 
 
 # ---------------------------------------------------------------- the notes loader
-NOW = dt.datetime(2026, 11, 1, tzinfo=dt.UTC).timestamp()
+# Dates are taken from today so the notes file in these tests never runs out.
+TODAY = dt.datetime.now(dt.UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+NOW = TODAY.timestamp()
 BAD_SHA = hashlib.sha512(b"an infected jar").hexdigest()
 
 
@@ -256,8 +258,8 @@ def notes_body(**overrides) -> dict:
     body = {
         "schema": 1,
         "serial": 5,
-        "issued": "2026-10-30",
-        "expires": "2026-11-29",
+        "issued": (TODAY - dt.timedelta(days=2)).date().isoformat(),
+        "expires": (TODAY + dt.timedelta(days=28)).date().isoformat(),
         "advisories": [
             {
                 "id": "log4shell",

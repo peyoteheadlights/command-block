@@ -49,6 +49,7 @@ public enum ServerForm {
             Field("backups.keep_daily", "int", "serverset.keep_daily"),
             Field("backups.keep_weekly", "int", "serverset.keep_weekly"),
             Field("backups.keep_monthly", "int", "serverset.keep_monthly"),
+            Field("backups.on_stop", "bool", "serverset.backup_on_stop", "serverset.backup_on_stop_hint"),
         ], noteKey: nil),
         Group(titleKey: "serverset.timing", fields: [
             Field("server.start_timeout", "number", "serverset.start_timeout"),
@@ -617,12 +618,14 @@ public enum FolderPicker {
 }
 
 /// The "+" on All servers (pages/add-server.js, panels/newserver.js): a new
-/// server, one from a modpack, or one already on the PC. The owner's alone.
+/// server, one from a modpack, one already on the PC, or servers brought
+/// back from a backup folder. The owner's alone.
 public enum AddServer {
     public static let NEW = "new"
     public static let MODPACK = "modpack"
     public static let HAVE = "have"
-    public static let WAYS = [NEW, MODPACK, HAVE]
+    public static let BACK = "back"
+    public static let WAYS = [NEW, MODPACK, HAVE, BACK]
 
     /// Memory after More or Less: at least 1 GB, and no more than the PC has (64 GB when that's unknown).
     public static func nudged(_ memoryMb: Int, _ stepMb: Int, totalMb: Int?) -> Int {
@@ -732,3 +735,36 @@ public enum AddServer {
     }
 }
 
+
+/// Bringing servers back from the folder their off-PC copies were copied to.
+public enum BringBack {
+    /// Ticked at first: those that can come back and aren't here already.
+    public static func ticked(_ server: BackedUpServer) -> Bool { server.problem == nil && !server.here }
+
+    /// "Paper 1.21.1 · newest copy 14:05, 2 GB", or why it can't come back.
+    public static func about(_ strings: Strings, _ server: BackedUpServer, when: String) -> String {
+        if let problem = server.problem { return problem }
+        let parts = [
+            [server.typeName, server.minecraft].compactMap { $0 }.joined(separator: " "),
+            strings.t("back.newest", ["when": when, "size": Display.bytes(strings, server.sizeBytes)]),
+        ].filter { !$0.isEmpty }
+        let line = parts.joined(separator: "  ·  ")
+        return server.here ? line + "  ·  " + strings.t("back.here") : line
+    }
+
+    /// Asks for a version only when its copies don't say which it ran.
+    public static func needsVersion(_ server: BackedUpServer) -> Bool { server.minecraft == nil }
+
+    /// Its own new folder inside the picked one; nil when nothing in its name can name a folder.
+    public static func folderFor(_ parent: String, _ name: String) -> String? {
+        let folder = AddServer.folderFor(parent, name)
+        return folder == parent ? nil : folder
+    }
+
+    /// Why Bring them back can't go yet, in the shared words; nil when it can.
+    public static func blocked(_ strings: Strings, picked: Int, parent: String, ruled: Bool) -> String? {
+        if picked == 0 || parent.trimmingCharacters(in: .whitespaces).isEmpty { return strings.t("back.need_pick") }
+        if !ruled { return strings.t("new.need_eula") }
+        return nil
+    }
+}

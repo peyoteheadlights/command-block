@@ -13,6 +13,8 @@ struct ConsoleView: View {
     // The typed command stays in memory only.
     @State private var command = ""
     @State private var atBottom = true
+    @State private var editing = false
+    @State private var buttonsSaved = false
 
     private let bottom = "bottom"
 
@@ -27,6 +29,7 @@ struct ConsoleView: View {
             }
             .safeAreaInset(edge: .bottom) { bottomBar(palette) }
             .toolbar { clearButton }
+            .sheet(isPresented: $editing) { ButtonsEditor(serverId: serverId) { buttonsSaved = true } }
             .alert(
                 model.t("console.run_title", ["command": pages.asking?.command ?? ""]),
                 isPresented: asking,
@@ -37,7 +40,10 @@ struct ConsoleView: View {
         }
         .task(id: serverId) {
             await pages.loadConsole()
-            if model.can(Permissions.CONSOLE_SEND) { await pages.loadCommands() }
+            if model.can(Permissions.CONSOLE_SEND) {
+                await pages.loadCommands()
+                await pages.loadButtons()
+            }
         }
     }
 
@@ -140,7 +146,21 @@ struct ConsoleView: View {
         let pages = self.pages
         let busy = pages.sending
         let completions = ServerListing.completions(pages.commands, typed: command)
-        return InputBar(palette: palette, problem: pages.commandProblem, notes: [model.t("console.hint")]) {
+        let notes = (buttonsSaved ? [model.t("buttons.saved")] : []) + [model.t("console.hint")]
+        return InputBar(palette: palette, problem: pages.commandProblem, notes: notes) {
+            if let buttons = pages.buttons, !buttons.isEmpty {
+                // The owner's own buttons: a tap sends the command, risky ones ask first.
+                Menu {
+                    ForEach(Array(buttons.enumerated()), id: \.offset) { _, button in
+                        Button(button.name) { press(button.command) }
+                    }
+                } label: {
+                    Image(systemName: "square.grid.2x2")
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .disabled(busy)
+                .accessibilityLabel(model.t("mobile.console.buttons"))
+            }
             if !completions.isEmpty {
                 // The server's own command names: a tap finishes the first word.
                 Menu {
@@ -188,6 +208,13 @@ struct ConsoleView: View {
         ToolbarItemGroup(placement: .topBarTrailing) {
             NavigationLink(model.t("console.older_logs")) { OlderLogsView(serverId: serverId) }
             if model.can(Permissions.CONSOLE_SEND) {
+                if pages.buttons != nil {
+                    Button(model.t("buttons.edit")) {
+                        pages.buttonsProblem = nil
+                        buttonsSaved = false
+                        editing = true
+                    }
+                }
                 Button(model.t("console.clear")) {
                     let pages = self.pages
                     Task { await pages.clearConsole(model.strings) }
@@ -224,7 +251,17 @@ struct ConsoleView: View {
         guard !pages.sending else { return }
         let typed = command
         Task {
-            if await pages.submitCommand(typed, model.strings) { command = "" }
+            if await pages.submitCommand(typed, model.strings) {
+                command = ""
+                buttonsSaved = false
+            }
+        }
+    }
+
+    private func press(_ line: String) {
+        let pages = self.pages
+        Task {
+            if await pages.submitCommand(line, model.strings) { buttonsSaved = false }
         }
     }
 
@@ -296,5 +333,57 @@ struct LogFileView: View {
             }
         }
         .task(id: name) { await pages.openLog(name) }
+    }
+}
+
+/// The buttons as text, one "Name: command" a line; the agent checks each
+/// command on Save.
+private struct ButtonsEditor: View {
+    let serverId: String
+    let onSaved: () -> Void
+
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+
+    var body: some View {
+        let pages = model.pages(serverId)
+        NavigationStack {
+            Form {
+                Section {
+                    TextEditor(text: $text)
+                        .font(.system(.body, design: .monospaced))
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .frame(minHeight: 160)
+                } footer: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(model.t("buttons.edit_hint"))
+                        if let problem = pages.buttonsProblem {
+                            Text(problem).foregroundStyle(.red)
+                        }
+                    }
+                }
+            }
+            .navigationTitle(model.t("buttons.edit"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(model.t("mobile.common.cancel")) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(model.t("buttons.save")) {
+                        Task {
+                            if await pages.saveButtons(text, model.strings) {
+                                onSaved()
+                                dismiss()
+                            }
+                        }
+                    }
+                    .disabled(pages.savingButtons)
+                }
+            }
+        }
+        .onAppear { text = ServerListing.buttonsText(pages.buttons ?? []) }
     }
 }

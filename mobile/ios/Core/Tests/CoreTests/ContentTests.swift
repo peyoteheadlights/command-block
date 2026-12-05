@@ -723,6 +723,87 @@ final class ContentTests: XCTestCase {
         XCTAssertEqual(path(6), "/api/servers/s/mods/dependencies/plan")
     }
 
+    func testAPlayerOnlyFileNoSiteListsAsksFirst() async throws {
+        let c = client()
+        let zip = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".zip")
+        try Data([80, 75, 3, 4]).write(to: zip)
+        defer { try? FileManager.default.removeItem(at: zip) }
+        StubAgent.json(#"{"detail": "Some values can't be used.", "problems": {"confirm": "No site lists this file."}}"#, status: 400)
+        do {
+            try await c.uploadForPlayers(serverId: "s", file: PickedFile(name: "shader.zip", url: zip))
+            XCTFail("a file no site lists needs a yes first")
+        } catch AgentError.failed(_, _, _, let problems) {
+            XCTAssertEqual(problems["confirm"], "No site lists this file.")
+        }
+        XCTAssertEqual(path(0), "/api/servers/s/mods/player-only/upload?confirm=false")
+
+        StubAgent.json(#"{"ok": true, "added": "shader.zip", "kind": "shader"}"#)
+        try await c.uploadForPlayers(serverId: "s", file: PickedFile(name: "shader.zip", url: zip), confirm: true)
+        XCTAssertEqual(path(1), "/api/servers/s/mods/player-only/upload?confirm=true")
+    }
+
+    func testModRowsSayHowTheFileWasCheckedAndNeedsYouListsWhatToGetByHand() async throws {
+        let c = client()
+        StubAgent.json(#"{"mods": [{"filename": "a.jar", "mod_id": "a", "name": "A", "version": "1", "enabled": true, "source": "modrinth", "checked_by": "Modrinth"}, {"filename": "b.jar", "mod_id": "b", "name": "B", "version": "1", "enabled": true, "source": "curseforge", "checked_by": "CurseForge", "checked_with": "sha1"}, {"filename": "c.jar", "mod_id": "c", "name": "C", "version": "1", "enabled": true, "source": "file"}, {"filename": "d.jar", "mod_id": "d", "name": "D", "version": "1", "enabled": true, "source": "github"}, {"filename": "e.jar", "mod_id": "e", "name": "E", "version": "1", "enabled": true}], "needs_you": [{"project": "123", "version_id": "9", "name": "Locked", "filename": "locked.jar", "page": "https://www.curseforge.com/minecraft/mc-mods/locked"}], "server_state": "OFFLINE", "project": "/s"}"#)
+        let list = try await c.mods(serverId: "s")
+        XCTAssertEqual(list.mods.map { ModChecks.line(s, $0) }, [nil, s.t("desktop.mods.checked_sha1"), s.t("desktop.mods.not_checked"), s.t("desktop.mods.not_checked"), nil])
+
+        let need = try XCTUnwrap(list.needsYou.first)
+        XCTAssertEqual(need.filename, "locked.jar")
+        XCTAssertEqual(ModChecks.needsYouPage(need.page)?.absoluteString, need.page)
+        XCTAssertNil(ModChecks.needsYouPage("https://evil.example/locked"))
+        XCTAssertNil(ModChecks.needsYouPage("http://www.curseforge.com/x"))
+
+        StubAgent.json(#"{"ok": true}"#)
+        try await c.dismissNeedsYou(serverId: "s", project: need.project)
+        XCTAssertEqual(path(1), "/api/servers/s/mods/needs-you/dismiss")
+        XCTAssertEqual(body(1), #"{"project":"123"}"#)
+
+        StubAgent.json(#"{"detail": "That mod isn't under Needs you."}"#, status: 404)
+        do {
+            try await c.dismissNeedsYou(serverId: "s", project: "gone")
+            XCTFail("a mod not under Needs you is refused")
+        } catch is AgentError {}
+    }
+
+    func testAddingSaysNotCheckedByModrinthWhenNoSiteListsTheFile() {
+        let added = s.t("mobile.content.added", ["name": "X"])
+        XCTAssertEqual(ModChecks.added(s, "X", checkedBy: nil), "\(added) \(s.t("desktop.mods.not_checked")).")
+        XCTAssertEqual(ModChecks.added(s, "X", checkedBy: "Modrinth"), added)
+        XCTAssertEqual(ModChecks.installed(s, "ok", ModInstalled(needsYou: [NeedsYou(project: "1")])), "ok \(s.t("desktop.mods.needs_you_added"))")
+        XCTAssertEqual(ModChecks.installed(s, "ok", ModInstalled()), "ok")
+    }
+
+    func testAPastedLinkIsReadFirstThenThePickedFileIsAddedWithTheSameUnknownFileQuestion() async throws {
+        let c = client()
+        StubAgent.json(#"{"kind": "github", "repo": "me/mod", "tag": "v1", "name": "Mod 1", "prerelease": false, "page": "https://github.com/me/mod/releases/tag/v1", "files": [{"version_id": "github:me/mod:1:2", "filename": "mod-1.jar", "size": 2048, "checksum": true}]}"#)
+        let read = try await c.readModLink(serverId: "s", url: "https://github.com/me/mod/releases/tag/v1")
+        let file = try XCTUnwrap(read.files.first)
+        XCTAssertEqual(ModChecks.linkFile(s, file), "mod-1.jar  ·  \(Display.bytes(s, 2048))")
+        XCTAssertEqual(path(0), "/api/servers/s/mods/link")
+        XCTAssertEqual(body(0), #"{"url":"https://github.com/me/mod/releases/tag/v1"}"#)
+
+        StubAgent.json(#"{"detail": "Some values can't be used.", "problems": {"confirm": "No site lists this file.", "sha512": "abc"}}"#, status: 400)
+        do {
+            _ = try await c.addModLink(serverId: "s", versionId: file.versionId)
+            XCTFail("a file no site lists needs a yes first")
+        } catch AgentError.failed(_, _, _, let problems) {
+            XCTAssertEqual(problems["confirm"], "No site lists this file.")
+        }
+        XCTAssertEqual(body(1), #"{"confirm":false,"version_id":"github:me/mod:1:2"}"#)
+
+        StubAgent.json(#"{"ok": true, "installed": {"filename": "mod-1.jar", "name": "Mod", "version": "1"}, "source": "github", "checked_by": null}"#)
+        let done = try await c.addModLink(serverId: "s", versionId: file.versionId, confirm: true)
+        XCTAssertNil(done.checkedBy)
+        XCTAssertEqual(path(2), "/api/servers/s/mods/link/add")
+        XCTAssertEqual(body(2), #"{"confirm":true,"version_id":"github:me/mod:1:2"}"#)
+
+        StubAgent.json(#"{"kind": "browser", "message": "Download it in your browser, then add the file."}"#)
+        let browser = try await c.readModLink(serverId: "s", url: "https://example.com/x")
+        XCTAssertEqual(browser.kind, "browser")
+        XCTAssertTrue(browser.files.isEmpty)
+    }
+
     func testAFilePickedOnThePhoneIsSentAsAnUploadForm() async throws {
         let c = client()
         let jar = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".jar")

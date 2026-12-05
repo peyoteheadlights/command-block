@@ -408,6 +408,16 @@ data class WorldImported(
     val undo: Undo? = null,
 )
 
+/** A new season started: the old world kept as a season backup, the next start makes a fresh one. */
+@Serializable
+data class NewSeason(
+    @SerialName("job_id") val jobId: String? = null,
+    /** null: Minecraft picks one on the next start. */
+    val seed: String? = null,
+    @SerialName("safety_backup") val safetyBackup: SafetyBackup? = null,
+    val undo: Undo? = null,
+)
+
 /** The world zipped for single-player, downloaded with [token]. */
 @Serializable
 data class WorldPacked(

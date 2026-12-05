@@ -31,6 +31,9 @@ import io.github.peyoteheadlights.mcsc.core.States
 import io.github.peyoteheadlights.mcsc.core.Store
 import kotlinx.coroutines.delay
 
+/** Seconds the phone waits after Restart is confirmed, so it can still be cancelled. */
+private const val RESTART_COUNTDOWN = 5
+
 /** One server, in its own color: what it's doing, who's playing, Start,
  * Stop and Restart (the last two ask first), its other screens, and the
  * Overview's cards. */
@@ -47,6 +50,18 @@ fun ServerScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onOpen:
     val can = if (ui.problem != null) emptyList<String>() else status?.can ?: row?.can.orEmpty()
     val now = rememberNow()
     var asking by rememberSaveable { mutableStateOf<String?>(null) }
+    // Seconds left before a confirmed restart goes; null when none is counting.
+    var restartIn by rememberSaveable { mutableStateOf<Int?>(null) }
+    LaunchedEffect(restartIn) {
+        val left = restartIn ?: return@LaunchedEffect
+        if (left == 0) {
+            restartIn = null
+            vm.act(serverId, "restart")
+        } else {
+            delay(1000)
+            restartIn = left - 1
+        }
+    }
     val canEdit = vm.canDo(Permissions.SETTINGS_SERVER)
     LaunchedEffect(serverId) { pages.loadCards() }
     // Read again while the jar checks hold a start, to see when it goes on.
@@ -75,9 +90,24 @@ fun ServerScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onOpen:
                     danger = action == "stop" || action == "force_stop",
                     onConfirm = {
                         asking = null
-                        vm.act(serverId, action)
+                        // Restart counts down first, so it can still be cancelled.
+                        if (action == "restart") {
+                            restartIn = RESTART_COUNTDOWN
+                        } else {
+                            vm.act(serverId, action)
+                        }
                     },
                     onDismiss = { asking = null },
+                )
+            }
+            restartIn?.let { left ->
+                Confirm(
+                    title = t("confirm.restart_countdown", "seconds" to left.toString()),
+                    body = t("confirm.restart_countdown_body"),
+                    confirm = t("confirm.restart_now"),
+                    danger = false,
+                    onConfirm = { restartIn = 0 },
+                    onDismiss = { restartIn = null },
                 )
             }
         },

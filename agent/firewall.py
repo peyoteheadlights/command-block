@@ -16,10 +16,9 @@ from __future__ import annotations
 import os
 import re
 import subprocess
-import sys
 from pathlib import Path
 
-from .winproc import NO_WINDOW
+from .winproc import NO_WINDOW, run_elevated
 
 IS_WINDOWS = os.name == "nt"
 SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -76,47 +75,12 @@ def remove(name: str) -> None:
     _elevated(["advfirewall", "firewall", "delete", "rule", f"name={name}"])
 
 
-def _elevated(arguments: list[str]) -> None:  # pragma: no cover - Windows only
+def _elevated(arguments: list[str]) -> None:
     """Run netsh as Administrator (Windows asks) and wait for it."""
-    if sys.platform != "win32":  # also tells mypy the rest is Windows only
+    if not IS_WINDOWS:
         raise FirewallError("The Windows Firewall is only on Windows.")
-    import ctypes
-    from ctypes import wintypes
-
-    class ShellExecuteInfo(ctypes.Structure):
-        _fields_ = [
-            ("cbSize", wintypes.DWORD),
-            ("fMask", ctypes.c_ulong),
-            ("hwnd", wintypes.HWND),
-            ("lpVerb", wintypes.LPCWSTR),
-            ("lpFile", wintypes.LPCWSTR),
-            ("lpParameters", wintypes.LPCWSTR),
-            ("lpDirectory", wintypes.LPCWSTR),
-            ("nShow", ctypes.c_int),
-            ("hInstApp", wintypes.HINSTANCE),
-            ("lpIDList", ctypes.c_void_p),
-            ("lpClass", wintypes.LPCWSTR),
-            ("hkeyClass", wintypes.HKEY),
-            ("dwHotKey", wintypes.DWORD),
-            ("hIcon", wintypes.HANDLE),
-            ("hProcess", wintypes.HANDLE),
-        ]
-
-    info = ShellExecuteInfo()
-    info.cbSize = ctypes.sizeof(info)
-    info.fMask = 0x00000040  # SEE_MASK_NOCLOSEPROCESS: keep a handle to wait on
-    info.lpVerb = "runas"
-    info.lpFile = netsh()
-    info.lpParameters = subprocess.list2cmdline(arguments)
-    info.nShow = 0  # SW_HIDE
-    if not ctypes.windll.shell32.ShellExecuteExW(ctypes.byref(info)) or not info.hProcess:
+    code = run_elevated(netsh(), arguments, ELEVATED_WAIT_MS)
+    if code is None:
         raise FirewallError("Windows didn't let it change the firewall (No at the prompt?).")
-    kernel = ctypes.windll.kernel32
-    try:
-        kernel.WaitForSingleObject(info.hProcess, ELEVATED_WAIT_MS)
-        code = wintypes.DWORD()
-        kernel.GetExitCodeProcess(info.hProcess, ctypes.byref(code))
-    finally:
-        kernel.CloseHandle(info.hProcess)
-    if code.value != 0:
-        raise FirewallError(f"netsh couldn't change the firewall (code {code.value}).")
+    if code != 0:
+        raise FirewallError(f"netsh couldn't change the firewall (code {code}).")

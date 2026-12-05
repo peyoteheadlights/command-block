@@ -50,6 +50,21 @@ data class Mod(
     val side: String? = null,
     /** Where [side] came from: you, modpack, modrinth, curseforge, file or unknown. */
     @SerialName("side_from") val sideFrom: String? = null,
+    /** modrinth, hangar, curseforge, github or file; null for a jar the app didn't add. */
+    val source: String? = null,
+    /** The site that lists this file; null: nobody checked it. */
+    @SerialName("checked_by") val checkedBy: String? = null,
+    /** sha1 for CurseForge, a weaker check than the other sites use. */
+    @SerialName("checked_with") val checkedWith: String? = null,
+)
+
+/** A CurseForge mod its author keeps from other apps: opened, downloaded and added by hand. */
+@Serializable
+data class NeedsYou(
+    val project: String,
+    val name: String? = null,
+    val filename: String? = null,
+    val page: String? = null,
 )
 
 @Serializable
@@ -71,6 +86,7 @@ data class ModList(
     @SerialName("player_only_options") val playerOnlyOptions: PlayerOnlyOptions = PlayerOnlyOptions(),
     /** A mod needs one that sits on the other side. */
     @SerialName("odd_setups") val oddSetups: List<OddSetup> = emptyList(),
+    @SerialName("needs_you") val needsYou: List<NeedsYou> = emptyList(),
 )
 
 @Serializable
@@ -285,12 +301,16 @@ data class ResourcePack(
     val served: Boolean = false,
 )
 
-/** The Download link card. [whyNot]: why it can't be turned on (no Tailscale yet). */
+/** The Download link card. [whyNot]: why it can't be turned on (no way in yet).
+ * [route]: playit, internet or tailscale, the way the link friends get uses. */
 @Serializable
 data class DownloadLink(
     val on: Boolean = false,
     @SerialName("why_not") val whyNot: String? = null,
     val listening: Boolean = false,
+    val route: String? = null,
+    @SerialName("internet_problem") val internetProblem: String? = null,
+    @SerialName("tunnel_port") val tunnelPort: Int? = null,
     @SerialName("modpack_url") val modpackUrl: String? = null,
     @SerialName("speed_cap_bytes") val speedCapBytes: Long = 0,
     @SerialName("resource_pack") val resourcePack: ResourcePack? = null,
@@ -679,6 +699,8 @@ data class DependencyNeeded(
 data class ModInstalled(
     val installed: ModRef? = null,
     @SerialName("dependencies_required") val dependenciesRequired: List<DependencyNeeded> = emptyList(),
+    /** Needed mods now under Needs you. */
+    @SerialName("needs_you") val needsYou: List<NeedsYou> = emptyList(),
 )
 
 /** A link to a mod's page, when Modrinth has one. */
@@ -739,7 +761,29 @@ data class DependencyResult(
 data class DependencyInstall(val results: List<DependencyResult> = emptyList())
 
 @Serializable
-data class ModUploaded(val installed: ModRef? = null)
+data class ModUploaded(
+    val installed: ModRef? = null,
+    /** null: nobody checked it. */
+    @SerialName("checked_by") val checkedBy: String? = null,
+    @SerialName("checked_with") val checkedWith: String? = null,
+)
+
+@Serializable
+data class ModLinkFile(
+    @SerialName("version_id") val versionId: String,
+    val filename: String,
+    val size: Long? = null,
+)
+
+/** A pasted link: a GitHub release's files, or "download it in your browser" (kind browser). */
+@Serializable
+data class ModLink(
+    val kind: String,
+    val message: String? = null,
+    val repo: String? = null,
+    val name: String? = null,
+    val files: List<ModLinkFile> = emptyList(),
+)
 
 /** A mod Update all would change. Turned-off ones are listed, not ticked. */
 @Serializable

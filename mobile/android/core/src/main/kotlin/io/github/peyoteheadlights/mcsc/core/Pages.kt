@@ -179,6 +179,28 @@ object PlayerButtons {
         else -> strings.t(if (known.modpackOk == 1) "players.modpack" else "players.modpack_bad", "version" to known.modpackVersion)
     }
 
+    /** The line under the hours graph: the quietest hour, or that nothing was measured yet. */
+    fun hoursLine(strings: Strings, hours: PlayerHours): String {
+        val quiet = hours.quietestHour ?: return strings.t("activity.none")
+        return strings.t("activity.line", "hour" to clock(quiet), "days" to hours.days.toString())
+    }
+
+    /** What a screen reader says for the hours graph. An hour never measured reads Unknown, never 0. */
+    fun hoursSummary(strings: Strings, hours: PlayerHours): String {
+        if (hours.hours.none { it.average != null }) return strings.t("overview.not_measured")
+        return hours.hours.joinToString(", ") { h ->
+            clock(h.hour) + " " + (h.average?.let(::hoursCount) ?: strings.t("state.unknown"))
+        }
+    }
+
+    /** The top of the hours graph: the biggest average, at least 1. */
+    fun hoursTop(hours: PlayerHours): Double = maxOf(1.0, hours.hours.maxOfOrNull { it.average ?: 0.0 } ?: 0.0)
+
+    fun clock(hour: Int): String = hour.toString().padStart(2, '0') + ":00"
+
+    /** A count as the desktop shows it: 3 or 2.5. */
+    fun hoursCount(v: Double): String = if (v % 1.0 == 0.0) v.toLong().toString() else v.toString()
+
     /** The remove button on a list card. */
     fun removeFrom(list: String): String = when (list) {
         "ops" -> PlayerActions.DEOP

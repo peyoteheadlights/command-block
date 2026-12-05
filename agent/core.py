@@ -982,6 +982,10 @@ class AgentCore:
                 await restored.start()
                 raise ConfigError(f"The server list could not be saved: {exc}") from exc
             del self.servers[server_id]
+        try:
+            await self.download_link.ensure()  # its link may have been the last one on
+        except Exception:
+            log.exception("could not update the download link")
         self.db.audit("server_remove", user=user, target=server_id, server_id=server_id)
         await self.bus.publish(
             Event(

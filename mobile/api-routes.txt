@@ -28,6 +28,7 @@ POST /api/servers/{server_id}/server/command
 GET /api/servers/{server_id}/chat
 POST /api/servers/{server_id}/chat
 GET /api/servers/{server_id}/players
+GET /api/servers/{server_id}/players/hours
 POST /api/servers/{server_id}/players/actions
 GET /api/servers/{server_id}/players/actions/{action_id}
 GET /api/servers/{server_id}/events
@@ -106,6 +107,9 @@ GET /api/servers/{server_id}/mods/dependencies
 POST /api/servers/{server_id}/mods/dependencies/plan
 POST /api/servers/{server_id}/mods/dependencies/install
 POST /api/servers/{server_id}/mods/upload
+POST /api/servers/{server_id}/mods/link
+POST /api/servers/{server_id}/mods/link/add
+POST /api/servers/{server_id}/mods/needs-you/dismiss
 POST /api/modpacks/inspect
 GET /api/modpacks/search
 POST /api/modpacks/modrinth
@@ -175,11 +179,14 @@ POST /api/servers
 GET /api/new-server/options
 POST /api/new-server
 POST /api/modpacks/{token}/new-server
+POST /api/bring-back/read
+POST /api/bring-back
 POST /api/servers/{server_id}/world/import/upload
 POST /api/servers/{server_id}/world/import/folder
 GET /api/servers/{server_id}/world/saves
 POST /api/servers/{server_id}/world/import
 DELETE /api/servers/{server_id}/world/import/{token}
+POST /api/servers/{server_id}/world/new-season
 POST /api/servers/{server_id}/world/download
 # The packed world is a zip, not JSON, so it has no typed answer; the apps
 # download it from GET /api/servers/{server_id}/world/download/{token}.
@@ -194,6 +201,9 @@ POST /api/invite/accept
 POST /api/account/password
 GET /api/sessions
 DELETE /api/sessions/{session_id}
+GET /api/pcs
+POST /api/pcs/joins/{join_id}/{answer}
+POST /api/pcs/resets/{pc}/confirm
 # PC settings: owner only.
 POST /api/security/revoke-sessions
 GET /api/settings
@@ -259,6 +269,8 @@ PUT /api/servers/{server_id}/group
 GET /api/servers/{server_id}/gamerules
 PUT /api/servers/{server_id}/gamerules
 GET /api/servers/{server_id}/console/commands
+GET /api/servers/{server_id}/command-buttons
+PUT /api/servers/{server_id}/command-buttons
 GET /api/servers/{server_id}/logs/files
 GET /api/servers/{server_id}/logs/files/{name}
 GET /api/servers/{server_id}/performance/csv

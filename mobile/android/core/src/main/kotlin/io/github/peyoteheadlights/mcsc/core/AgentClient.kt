@@ -279,6 +279,9 @@ class AgentClient(
 
     suspend fun players(serverId: String): PlayersPage = get("${server(serverId)}/players", PlayersPage.serializer())
 
+    /** Players online by hour of the day, for the "When people play" graph. */
+    suspend fun playerHours(serverId: String): PlayerHours = get("${server(serverId)}/players/hours", PlayerHours.serializer())
+
     /** One of the player buttons. [confirm] is for kick and ban, after asking. */
     suspend fun playerAction(serverId: String, action: String, name: String, reason: String?, confirm: Boolean): PlayerActionResult {
         require(action in PlayerActions.ALL) { "Not a player action: $action" }
@@ -524,6 +527,17 @@ class AgentClient(
     suspend fun signOutDevice(id: String): Ok =
         call(request("/api/sessions/${path(id)}").delete().build(), Ok.serializer())
 
+    // ------------------------------------------------------------ your PCs (owner only)
+    suspend fun yourPcs(): YourPcs = get("/api/pcs", YourPcs.serializer())
+
+    /** "Allow <PC> to join your account?" The PC refuses an allow from a sign-in newer than the ask. */
+    suspend fun answerJoin(id: String, allow: Boolean): JoinAnswer =
+        call(post("/api/pcs/joins/${path(id)}/${if (allow) "allow" else "refuse"}", JsonObject(emptyMap())), JoinAnswer.serializer())
+
+    /** A reset made on another PC becomes the owner password everywhere; owner sign-ins end. */
+    suspend fun confirmReset(pc: String): Ok =
+        call(post("/api/pcs/resets/${path(pc)}/confirm", JsonObject(emptyMap())), Ok.serializer())
+
     // ------------------------------------------------------------ PC settings (owner only)
     /** Signs every device out, this phone too. */
     suspend fun signEveryoneOut(): SessionsRevoked =
@@ -613,6 +627,26 @@ class AgentClient(
             put("jar", jar)
         }),
         ServerAdded.serializer(),
+    )
+
+    /** The servers whose off-PC copies are in [folder] on the PC. Only read. */
+    suspend fun readBackupFolder(folder: String): BackupFolderServers = call(
+        post("/api/bring-back/read", buildJsonObject { put("folder", folder.trim()) }),
+        BackupFolderServers.serializer(),
+        slow = true,
+    )
+
+    /** Rebuilds one server from its newest copy in [folder], as a task. [minecraft]: only when its copies don't say. */
+    suspend fun bringBack(folder: String, server: BackedUpServer, directory: String, minecraft: String?, eulaAccepted: Boolean): DuplicateStarted = call(
+        post("/api/bring-back", buildJsonObject {
+            put("folder", folder.trim())
+            put("server", server.id)
+            put("name", server.name)
+            put("directory", directory)
+            minecraft?.trim()?.takeIf { it.isNotEmpty() }?.let { put("minecraft_version", it) }
+            put("eula_accepted", eulaAccepted)
+        }),
+        DuplicateStarted.serializer(),
     )
 
     /** Makes a new server from a pack already read by [inspectModpack]. [ownJars]: its own jars were shown and said yes to. */
@@ -730,6 +764,16 @@ class AgentClient(
         return call(post("${server(serverId)}/world/import", body), WorldImported.serializer(), slow = true)
     }
 
+    /** Stops the server, backs it all up as a season and clears the world; an empty [seed] is a random one. */
+    suspend fun newSeason(serverId: String, seed: String, announce: Boolean): NewSeason {
+        val body = buildJsonObject {
+            put("seed", seed.trim())
+            put("announce", announce)
+            put("confirm", true)
+        }
+        return call(post("${server(serverId)}/world/new-season", body), NewSeason.serializer(), slow = true)
+    }
+
     suspend fun forgetWorld(serverId: String, token: String): Ok =
         call(request("${server(serverId)}/world/import/${path(token)}").delete().build(), Ok.serializer())
 
@@ -819,9 +863,10 @@ class AgentClient(
         return call(post("${server(serverId)}/mods/side", body), ModSideChanged.serializer())
     }
 
-    /** A mod, resource pack or shader pack for players only. */
-    suspend fun uploadForPlayers(serverId: String, file: PickedFile): PlayerFileAdded =
-        call(upload("${server(serverId)}/mods/player-only/upload?confirm=true", file), PlayerFileAdded.serializer(), slow = true)
+    /** A mod, resource pack or shader pack for players only. A file no site lists is
+     *  refused with a "confirm" problem (the warning) until [confirm] is true. */
+    suspend fun uploadForPlayers(serverId: String, file: PickedFile, confirm: Boolean = false): PlayerFileAdded =
+        call(upload("${server(serverId)}/mods/player-only/upload?confirm=$confirm", file), PlayerFileAdded.serializer(), slow = true)
 
     /** A missing player-only file, downloaded again from Modrinth and checked by its hash. */
     suspend fun fetchForPlayers(serverId: String, filename: String): PlayerFileAdded =
@@ -989,6 +1034,24 @@ class AgentClient(
      *  refused with a "confirm" problem (the warning) until [confirm] is true. */
     suspend fun uploadMod(serverId: String, file: PickedFile, confirm: Boolean = false): ModUploaded =
         call(upload("${server(serverId)}/mods/upload?confirm=$confirm", file), ModUploaded.serializer(), slow = true)
+
+    /** What a pasted link offers: a GitHub release's files, or "download it in your browser".
+     *  Nothing is downloaded. */
+    suspend fun readModLink(serverId: String, url: String): ModLink =
+        call(post("${server(serverId)}/mods/link", buildJsonObject { put("url", url) }), ModLink.serializer(), slow = true)
+
+    /** Adds the picked file of a read link; refused with a "confirm" problem like [uploadMod]. */
+    suspend fun addModLink(serverId: String, versionId: String, confirm: Boolean = false): ModUploaded {
+        val body = buildJsonObject {
+            put("version_id", versionId)
+            put("confirm", confirm)
+        }
+        return call(post("${server(serverId)}/mods/link/add", body), ModUploaded.serializer(), slow = true)
+    }
+
+    /** Takes a mod off Needs you without adding it. */
+    suspend fun dismissNeedsYou(serverId: String, project: String): Ok =
+        call(post("${server(serverId)}/mods/needs-you/dismiss", buildJsonObject { put("project", project) }), Ok.serializer())
 
     /** Reads a modpack (.mrpack); with [serverId], also what importing it there would do. */
     suspend fun inspectModpack(serverId: String?, file: PickedFile): ModpackInspected = call(
@@ -1220,6 +1283,18 @@ class AgentClient(
     /** The commands the running server's help lists; empty while it's stopped. */
     suspend fun consoleCommands(serverId: String): CommandList =
         get("${server(serverId)}/console/commands", CommandList.serializer())
+
+    /** The Console page's named buttons. */
+    suspend fun commandButtons(serverId: String): CommandButtons =
+        get("${server(serverId)}/command-buttons", CommandButtons.serializer())
+
+    /** Replaces this server's buttons; the agent checks each command. */
+    suspend fun saveCommandButtons(serverId: String, buttons: List<CommandButton>): CommandButtons {
+        val body = buildJsonObject {
+            put("buttons", JsonArray(buttons.map { buildJsonObject { put("name", it.name); put("command", it.command) } }))
+        }
+        return call(request("${server(serverId)}/command-buttons").put(body.toBody()).build(), CommandButtons.serializer())
+    }
 
     /** Minecraft's own log files (logs/), newest first. */
     suspend fun logFiles(serverId: String): LogFiles = get("${server(serverId)}/logs/files", LogFiles.serializer())

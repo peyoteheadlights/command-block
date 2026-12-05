@@ -246,6 +246,49 @@ final class PcSettingsTests: XCTestCase {
         XCTAssertEqual(path(1), "/api/security/revoke-sessions")
     }
 
+    // MARK: - Your PCs
+
+    func testAPcAskingToJoinIsAllowedOrRefusedInThePcsWords() async throws {
+        let ask = PcJoinAsk(id: "j1", name: "Gaming PC", createdAt: 1_700_000_000)
+        XCTAssertTrue(PcSettings.joinWords(strings, ask).contains(Display.clock(1_700_000_000)))
+        XCTAssertTrue(PcSettings.joinWords(strings, PcJoinAsk(id: "j1", name: "Gaming PC")).contains(strings.t("value.unknown")))
+        XCTAssertEqual(PcSettings.answered(strings, ask, allow: true), "Gaming PC joined your account.")
+        XCTAssertEqual(PcSettings.answered(strings, ask, allow: false), "Gaming PC wasn't allowed.")
+        let c = client()
+        StubAgent.json("""
+            {"this_pc": "a", "joined": true, "pcs": [],
+             "joins": [{"id": "j1", "name": "Gaming PC", "address": "10.0.0.2", "created_at": 1700000000.0, "expires_at": 1700000600.0}],
+             "resets": [{"pc": "b", "name": "Laptop", "record": "x"}], "joining": false}
+            """)
+        StubAgent.json("{\"ok\": true, \"allowed\": true}")
+        StubAgent.json("{\"ok\": true, \"waiting\": false, \"allowed\": false}")
+        StubAgent.json("{\"detail\": \"Allow it from a device that was signed in before Gaming PC asked.\"}", status: 403)
+        StubAgent.json("{\"ok\": true}")
+        // A helper's answer has no joins or resets at all.
+        StubAgent.json("{\"this_pc\": \"a\", \"joined\": true, \"pcs\": []}")
+        let asks = try await c.yourPcs()
+        XCTAssertEqual(asks.joins.map(\.name), ["Gaming PC"])
+        XCTAssertEqual(asks.resets.map(\.pc), ["b"])
+        XCTAssertEqual(asks.resets.map(\.name), ["Laptop"])
+        XCTAssertEqual(path(0), "/api/pcs")
+        let allowed = try await c.answerJoin(id: "j1", allow: true)
+        XCTAssertEqual(allowed.allowed, true)
+        XCTAssertEqual(path(1), "/api/pcs/joins/j1/allow")
+        try await c.answerJoin(id: "j1", allow: false)
+        XCTAssertEqual(StubAgent.requests[2].request.httpMethod, "POST")
+        XCTAssertEqual(path(2), "/api/pcs/joins/j1/refuse")
+        do {
+            try await c.answerJoin(id: "j1", allow: true)
+            XCTFail("a newer sign-in can't allow")
+        } catch AgentError.notAllowed(let reason) {
+            XCTAssertEqual(reason, "Allow it from a device that was signed in before Gaming PC asked.")
+        }
+        try await c.confirmReset(pc: "b")
+        XCTAssertEqual(path(4), "/api/pcs/resets/b/confirm")
+        let helper = try await c.yourPcs()
+        XCTAssertTrue(helper.joins.isEmpty && helper.resets.isEmpty)
+    }
+
     // MARK: - The app update
 
     private let upToDate = UpdateStatus(current: "1.9.0", checkedAt: 1, canInstall: true)
@@ -254,6 +297,33 @@ final class PcSettingsTests: XCTestCase {
         status.available = true
         status.latest = Release(version: "1.10.0", notes: "- Faster\n\n* Moderators\n")
         return status
+    }
+
+    func testOtherPCsAreAskedOnlyWhereThePairedPCListsAnAddressAndAFingerprint() throws {
+        let a = String(repeating: "a", count: 64), b = String(repeating: "b", count: 64)
+        let list = try JSONDecoder().decode(YourPcs.self, from: Data("""
+            {"this_pc": "a", "joined": true, "pcs": [
+              {"id": "a", "name": "Main PC", "address": "10.0.0.1", "port": 8765, "fingerprint": "\(a)", "this": true, "reach": {}},
+              {"id": "b", "name": "Gaming PC", "address": "10.0.0.2", "port": 9000, "fingerprint": "\(b)", "this": false, "reach": {}},
+              {"id": "c", "name": "Old laptop", "address": null, "port": null, "fingerprint": null, "this": false, "reach": {}}]}
+            """.utf8))
+        XCTAssertEqual(OtherPcs.reachable(list).map(\.id), ["b"])
+        XCTAssertEqual(OtherPcs.pairing(OtherPcs.reachable(list)[0]), Pairing(host: "10.0.0.2", port: 9000, fingerprint: b))
+        XCTAssertEqual(OtherPcs.hereName(strings, list), "Main PC")
+        XCTAssertEqual(OtherPcs.hereName(strings, YourPcs()), strings.t("desktop.pcs.this_pc"))
+    }
+
+    func testAnotherPCsServerGetsTheButtonThatPCTakesNow() throws {
+        func row(_ label: String, _ can: [String] = []) throws -> ServerRow {
+            let json = #"{"id": "s", "name": "Survival", "state": "x", "label": "\#(label)", "can": \#(can)}"#
+            return try JSONDecoder().decode(ServerRow.self, from: Data(json.utf8))
+        }
+        func pick(_ r: ServerRow) -> String { let (action, can) = OtherPcs.mainAction(r); return "\(action) \(can)" }
+        XCTAssertEqual(pick(try row("online", ["stop", "restart"])), "stop true")
+        XCTAssertEqual(pick(try row("stopping", ["force_stop"])), "force_stop true")
+        XCTAssertEqual(pick(try row("offline", ["start"])), "start true")
+        XCTAssertEqual(pick(try row("crashed")), "start false")
+        XCTAssertEqual(pick(try row("starting")), "stop false")
     }
 
     func testTheUpdateScreensStates() {

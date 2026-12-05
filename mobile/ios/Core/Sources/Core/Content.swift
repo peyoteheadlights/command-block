@@ -168,6 +168,40 @@ public enum Content {
     }
 }
 
+/// How sure the app is that a mod file is the real one, as the desktop app says it.
+public enum ModChecks {
+    static let curseForgePage = "https://www.curseforge.com/"
+
+    /// The row's line: a file or GitHub jar nobody checked, or CurseForge's weaker sha1.
+    public static func line(_ strings: Strings, _ mod: Mod) -> String? {
+        if mod.source == "file" || mod.source == "github" { return strings.t("desktop.mods.not_checked") }
+        if mod.checkedWith == "sha1" { return strings.t("desktop.mods.checked_sha1") }
+        return nil
+    }
+
+    /// "Added X." and, when no site lists the file, "Not checked by Modrinth."
+    public static func added(_ strings: Strings, _ name: String, checkedBy: String?) -> String {
+        let words = strings.t("mobile.content.added", ["name": name])
+        return checkedBy == nil ? "\(words) \(strings.t("desktop.mods.not_checked"))." : words
+    }
+
+    /// After an install: "Some mods it needs wait under Needs you." when any do.
+    public static func installed(_ strings: Strings, _ words: String, _ done: ModInstalled) -> String {
+        done.needsYou.isEmpty ? words : "\(words) \(strings.t("desktop.mods.needs_you_added"))"
+    }
+
+    /// One file of a pasted GitHub release, as the pick list shows it.
+    public static func linkFile(_ strings: Strings, _ file: ModLinkFile) -> String {
+        "\(file.filename)  ·  \(Display.bytes(strings, file.size))"
+    }
+
+    /// Only CurseForge's own pages open from Needs you.
+    public static func needsYouPage(_ url: String?) -> URL? {
+        guard let url = url, url.hasPrefix(curseForgePage) else { return nil }
+        return URL(string: url)
+    }
+}
+
 /// Modrinth search results and the install confirmation (installMod in mods.js).
 public enum Install {
     /// The version that would be installed: the newest that fits.
@@ -674,6 +708,9 @@ public enum DownloadLinks {
             lines.append(strings.t("link.not_listening", ["why": why]))
         } else if link.on {
             lines.append(link.modpackUrl.map { strings.t("link.modpack", ["url": $0]) } ?? strings.t("link.no_modpack"))
+            if let route = link.route { lines.append(strings.t("link.via_\(route)")) }
+            if let why = link.internetProblem { lines.append(strings.t("link.internet_problem", ["why": why])) }
+            if let port = link.tunnelPort { lines.append(strings.t("link.playit_tunnel", ["port": String(port)])) }
             lines.append(strings.t("link.speed", ["speed": Display.bytes(strings, link.speedCapBytes)]))
             lines.append(strings.t("link.new_hint"))
         } else if let why = link.whyNot {

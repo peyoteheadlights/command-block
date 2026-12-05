@@ -637,4 +637,20 @@ class WorldTest {
             assertEquals("Bearer $token", download.getHeader("Authorization"))
         }
     }
+
+    @Test
+    fun `a new season sends the trimmed seed and says where the old world went`() = runBlocking {
+        TestAgent().use { agent ->
+            val c = client(agent)
+            agent.server.enqueue(agent.json("""{"ok": true, "job_id": "j", "seed": null,
+              "safety_backup": {"id": 3, "name": "season.zip"}, "undo": null}"""))
+            val season = c.newSeason("s", " 123 ", announce = false)
+            assertEquals("j", season.jobId)
+            assertNull(season.seed)
+            assertEquals(3L, season.safetyBackup?.id)
+            val sent = agent.server.takeRequest()
+            assertEquals("/api/servers/s/world/new-season", sent.path)
+            assertEquals("""{"seed":"123","announce":false,"confirm":true}""", sent.body.readUtf8())
+        }
+    }
 }

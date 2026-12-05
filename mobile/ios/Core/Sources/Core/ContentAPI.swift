@@ -40,9 +40,10 @@ extension AgentClient {
         _ = try await call("POST", content(serverId) + "/mods/side", body: body, as: Ok.self)
     }
 
-    /// A mod, resource pack or shader pack for players only.
-    public func uploadForPlayers(serverId: String, file: PickedFile) async throws {
-        _ = try await upload(content(serverId) + "/mods/player-only/upload?confirm=true", file, as: Ok.self)
+    /// A mod, resource pack or shader pack for players only. A file no site lists is
+    /// refused with a "confirm" problem (the warning) until `confirm` is true.
+    public func uploadForPlayers(serverId: String, file: PickedFile, confirm: Bool = false) async throws {
+        _ = try await upload(content(serverId) + "/mods/player-only/upload?confirm=\(confirm)", file, as: Ok.self)
     }
 
     /// A missing player-only file, downloaded again from Modrinth and checked by its hash.
@@ -231,6 +232,26 @@ extension AgentClient {
     /// refused with a "confirm" problem (the warning) until `confirm` is true.
     public func uploadMod(serverId: String, file: PickedFile, confirm: Bool = false) async throws -> ModUploaded {
         try await upload(content(serverId) + "/mods/upload?confirm=\(confirm)", file, as: ModUploaded.self)
+    }
+
+    /// What a pasted link offers: a GitHub release's files, or "download it in your browser".
+    /// Nothing is downloaded.
+    public func readModLink(serverId: String, url: String) async throws -> ModLink {
+        let body = try AgentClient.encode(["url": url])
+        return try await call("POST", content(serverId) + "/mods/link", body: body, slow: true, as: ModLink.self)
+    }
+
+    /// Adds the picked file of a read link; refused with a "confirm" problem like `uploadMod`.
+    public func addModLink(serverId: String, versionId: String, confirm: Bool = false) async throws -> ModUploaded {
+        let body = try AgentClient.encode(LinkAddBody(versionId: versionId, confirm: confirm))
+        return try await call("POST", content(serverId) + "/mods/link/add", body: body, slow: true, as: ModUploaded.self)
+    }
+
+    /// Takes a mod off Needs you without adding it.
+    @discardableResult
+    public func dismissNeedsYou(serverId: String, project: String) async throws -> Ok {
+        let body = try AgentClient.encode(["project": project])
+        return try await call("POST", content(serverId) + "/mods/needs-you/dismiss", body: body, as: Ok.self)
     }
 
     /// Reads a modpack (.mrpack); with `serverId`, also what importing it there would do.
@@ -563,6 +584,15 @@ extension AgentClient {
             try c.encode(project, forKey: .project)
             try c.encode(versionId, forKey: .versionId)
             try c.encode(installDependencies, forKey: .installDependencies)
+        }
+    }
+
+    private struct LinkAddBody: Encodable {
+        let versionId: String
+        let confirm: Bool
+        enum CodingKeys: String, CodingKey {
+            case confirm
+            case versionId = "version_id"
         }
     }
 

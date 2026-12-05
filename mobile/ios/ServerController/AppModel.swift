@@ -52,6 +52,8 @@ final class AppModel {
     @ObservationIgnored private(set) lazy var discord = makeDiscordPages()
     /// Rented servers on a host's panel (All servers).
     @ObservationIgnored private(set) lazy var rented = makeRentedPages()
+    /// The owner's other PCs and their servers (All servers).
+    @ObservationIgnored private(set) lazy var elsewhere = makeElsewherePages()
 
     // The pages of the signed-in account, made again when it signs out so
     // nothing of one PC or account shows on the next.
@@ -77,6 +79,16 @@ final class AppModel {
 
     private func makeDiscordPages() -> DiscordPages {
         DiscordPages(client: { [weak self] in self?.client }, noted: { [weak self] problem in self?.note(problem) }, strings: strings)
+    }
+
+    private func makeElsewherePages() -> ElsewherePages {
+        let log = requestLog
+        return ElsewherePages(client: { [weak self] in self?.client }, clientFor: { pairing in
+            // Another PC of the same account: the same sign-in, a certificate
+            // pinned to the fingerprint the paired agent gave, and a 401 there
+            // doesn't sign the phone out of the paired PC.
+            AgentClient(pairing: pairing, token: { TokenStore.read() }, log: log, strict: true)
+        })
     }
 
     private func makeRentedPages() -> RentedPages {
@@ -370,10 +382,11 @@ final class AppModel {
 
     /// Everyone was signed out from PC settings, this phone too: its
     /// sign-in is already gone on the PC.
-    func signedOutEverywhere() {
+    func signedOutEverywhere(notice: String? = nil) {
         stopLive()
         TokenStore.delete()
         clearSignedIn()
+        signInNotice = notice
     }
 
     /// The PC ended the sign-in (signed out on its Security page, a helper
@@ -418,6 +431,7 @@ final class AppModel {
         pcSettings = makePcPages()
         discord = makeDiscordPages()
         rented = makeRentedPages()
+        elsewhere = makeElsewherePages()
         startAnswers = [:]
     }
 
@@ -435,6 +449,7 @@ final class AppModel {
 
     func refreshServers() async {
         guard let client = client, signedIn else { return }
+        Task { await elsewhere.load() }
         let now = Date().timeIntervalSince1970
         do {
             let list = try await client.servers()

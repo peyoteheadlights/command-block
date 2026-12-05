@@ -132,6 +132,23 @@ extension AgentClient {
         return try await call("POST", "/api/servers", body: body, as: ServerAdded.self)
     }
 
+    /// The servers whose off-PC copies are in `folder` on the PC. Only read.
+    public func readBackupFolder(_ folder: String) async throws -> BackupFolderServers {
+        let body = try AgentClient.encode(["folder": folder.trimmingCharacters(in: .whitespaces)])
+        return try await call("POST", "/api/bring-back/read", body: body, slow: true, as: BackupFolderServers.self)
+    }
+
+    /// Rebuilds one server from its newest copy in `folder`, as a task.
+    /// `minecraft`: only when its copies don't say.
+    public func bringBack(folder: String, server: BackedUpServer, directory: String, minecraft: String?, eulaAccepted: Bool) async throws -> DuplicateStarted {
+        var fields: [String: JSONValue] = [
+            "folder": .string(folder.trimmingCharacters(in: .whitespaces)), "server": .string(server.id), "name": .string(server.name),
+            "directory": .string(directory), "eula_accepted": .bool(eulaAccepted),
+        ]
+        if let version = minecraft?.trimmingCharacters(in: .whitespaces), !version.isEmpty { fields["minecraft_version"] = .string(version) }
+        return try await call("POST", "/api/bring-back", body: try AgentClient.encode(fields), as: DuplicateStarted.self)
+    }
+
     /// Makes a new server from a pack already read by `inspectModpack`.
     /// `ownJars`: its own jars were shown and said yes to.
     public func modpackServer(token: String, name: String, directory: String, memoryMb: Int?, color: String?, eulaAccepted: Bool, ownJars: Bool = false) async throws -> ServerCreated {

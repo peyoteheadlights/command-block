@@ -1,12 +1,14 @@
 package io.github.peyoteheadlights.mcsc.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -23,11 +25,12 @@ class WorldImportActions(
     val pickFolder: () -> Unit,
     val stop: () -> Unit,
     val takeHome: () -> Unit,
+    val newSeason: () -> Unit,
 )
 
 /**
  * "Bring a world in" (a zip from the phone, a folder on the PC or one of
- * single-player's saves) and "Take the world home" (world.js). Each card
+ * single-player's saves), "New season" and "Take the world home" (world.js). Each card
  * shows only to someone allowed to use it.
  */
 fun LazyListScope.worldImportCards(
@@ -77,6 +80,34 @@ fun LazyListScope.worldImportCards(
                         Presses(listOf(Press(t("import.use"), { world.pickWorldFolder(save.path, strings) }, enabled = free)))
                     }
                 }
+            }
+        }
+    }
+    if (WorldImport.canImport(vm.me)) {
+        item { SectionTitle(t("season.title")) }
+        item {
+            val colors = LocalColors.current
+            Card {
+                Note(t("season.lead"), color = colors.text, modifier = Modifier.padding(top = 10.dp))
+                OutlinedTextField(
+                    value = world.seasonSeed,
+                    onValueChange = { world.seasonSeed = it.take(32) },
+                    label = { Text(t("season.seed")) },
+                    placeholder = { Text(t("season.seed_hint")) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Tick(t("season.announce"), world.seasonAnnounce) { world.seasonAnnounce = it }
+                Presses(
+                    listOf(
+                        Press(
+                            t(if (world.busy == "season") "season.starting" else "season.button"),
+                            actions.newSeason,
+                            danger = true,
+                            enabled = world.busy == null,
+                        ),
+                    ),
+                )
             }
         }
     }

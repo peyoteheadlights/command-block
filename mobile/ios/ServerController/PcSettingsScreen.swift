@@ -32,6 +32,8 @@ final class PcPages {
     func stop() {
         stopped = true
     }
+    /// PCs asking to join, and password resets to confirm.
+    private(set) var asks: YourPcs?
     private(set) var devices = PageRead<[Device]>()
     private(set) var startup = PageRead<StartupReport>()
     private(set) var busy: String?
@@ -57,6 +59,7 @@ final class PcPages {
         async let power = try? client.power()
         async let latest = try? client.updates()
         async let old = try? client.oldCopy()
+        async let asks = try? client.yourPcs()
         async let measured = Self.measure(client, measure)
         do {
             view = PageRead(value: try await client.pcSettings())
@@ -69,6 +72,7 @@ final class PcPages {
         let update = await latest
         if updating == nil { self.update = update }
         oldCopy = (await old)?.oldCopy
+        self.asks = await asks
         let sizes = await measured
         if measure {
             self.sizes = sizes
@@ -157,6 +161,27 @@ final class PcPages {
             noted(problem)
             startup = PageRead(problem: problem)
         }
+    }
+
+    // MARK: your PCs
+
+    func answerJoin(_ ask: PcJoinAsk, allow: Bool) async {
+        await run("join:" + ask.id) { client in
+            try await client.answerJoin(id: ask.id, allow: allow)
+            asks = try? await client.yourPcs()
+            return Said(text: PcSettings.answered(strings, ask, allow: allow), good: true)
+        }
+    }
+
+    /// Owner sign-ins end on every PC, this phone too. True when it was done.
+    func confirmReset(_ reset: PcResetAsk) async -> Bool {
+        var done = false
+        await run("reset:" + reset.pc) { client in
+            try await client.confirmReset(pc: reset.pc)
+            done = true
+            return nil
+        }
+        return done
     }
 
     // MARK: signed-in devices
@@ -335,6 +360,29 @@ struct PcSettingsScreen: View {
             }
             if pages.said != nil {
                 Section { SaidRow(said: pages.said, palette: model.basePalette(colorScheme)) }
+            }
+            ForEach(pages.asks?.joins ?? []) { ask in
+                Section(model.t("desktop.pcs.allow_title", ["pc": ask.name])) {
+                    Text(PcSettings.joinWords(model.strings, ask))
+                    Button(model.t("desktop.pcs.allow")) { Task { await pages.answerJoin(ask, allow: true) } }
+                        .disabled(pages.busy != nil)
+                        .frame(minHeight: 44)
+                    Button(model.t("desktop.pcs.refuse")) { Task { await pages.answerJoin(ask, allow: false) } }
+                        .disabled(pages.busy != nil)
+                        .frame(minHeight: 44)
+                }
+            }
+            ForEach(pages.asks?.resets ?? []) { reset in
+                Section(model.t("desktop.pcs.reset_title", ["pc": reset.name])) {
+                    Text(model.t("desktop.pcs.reset_words", ["pc": reset.name]))
+                    Button(model.t("desktop.pcs.reset_confirm")) {
+                        Task {
+                            if await pages.confirmReset(reset) { model.signedOutEverywhere(notice: model.t("desktop.pcs.reset_done")) }
+                        }
+                    }
+                    .disabled(pages.busy != nil)
+                    .frame(minHeight: 44)
+                }
             }
             Section {
                 NavigationLink {

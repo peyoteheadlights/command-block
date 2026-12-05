@@ -43,8 +43,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 
-/** What a button did, said once it is done: good news or a problem. */
-data class Said(val text: String, val good: Boolean)
+/** What a button did, said once it is done: good news or a problem;
+ * [undo] offers Undo next to it until something else is said. */
+data class Said(val text: String, val good: Boolean, val undo: Boolean = false)
 
 /** A backup on its way to this phone: bytes so far and the size, when the PC said it. */
 data class Downloading(val name: String, val done: Long, val size: Long?)
@@ -243,7 +244,10 @@ class WorldPages(
     fun move(startAfter: Boolean, strings: Strings) {
         val ask = moving ?: return
         moving = null
-        work(ask.direction, strings, reload = ::loadBackups) {
+        work(ask.direction, strings, reload = {
+            loadTimeline()
+            loadBackups()
+        }) {
             Said(ChangeList.done(strings, ask.direction, it.moveChange(serverId, ask.direction, startAfter)), good = true)
         }
     }
@@ -380,6 +384,20 @@ class WorldPages(
         }) {
             Said(WorldImport.done(strings, it.importWorld(serverId, read.token)), good = true)
         }
+    }
+
+    /** The New season card's seed (empty: random) and whether Discord is told. */
+    var seasonSeed by mutableStateOf("")
+    var seasonAnnounce by mutableStateOf(true)
+
+    /** Backs the whole server up as a season and clears the world; Undo brings it back. */
+    fun newSeason(strings: Strings) = work("season", strings, reload = {
+        loadTimeline()
+        loadBackups()
+    }) {
+        val done = it.newSeason(serverId, seasonSeed, seasonAnnounce)
+        seasonSeed = ""
+        Said(strings.t("season.done"), good = true, undo = done.undo != null || done.safetyBackup != null)
     }
 
     /** Packs the world as a zip, downloads it into [folder] (only the newest

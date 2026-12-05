@@ -36,7 +36,7 @@ final class SetupTests: XCTestCase {
      "start_timeout": 300.0, "stop_timeout": 90, "autostart_minecraft": false, "cpu_cores": []},
      "color": "#3366CC", "palette": [{"id": "blue", "name": "Blue", "hex": "#3366CC"}],
      "monitor": {"auto_restart": true, "restart_delay": 10.5, "max_crashes": 5, "crash_window_minutes": 10},
-     "backups": {"keep_daily": 7, "keep_weekly": 4, "keep_monthly": 3}, "mods": {}, "overrides": {}, "editable": [],
+     "backups": {"keep_daily": 7, "keep_weekly": 4, "keep_monthly": 3, "on_stop": false}, "mods": {}, "overrides": {}, "editable": [],
      "cpu": {"logical_cores": 8, "supported": true, "unsupported_reason": null, "others": [],
        "status": {"configured": null, "applied": null, "applied_reason": "The server is not running", "problems": []}},
      "sleep": {"enabled": true, "minutes": 30, "players_online": 0, "stops_in": 125.0, "list_answered": true}}
@@ -58,6 +58,7 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(ServerForm.initial(settings, "server.start_timeout"), "300")
         XCTAssertEqual(ServerForm.initial(settings, "backups.keep_daily"), "7")
         XCTAssertEqual(ServerForm.initial(settings, "server.autostart_minecraft"), "false")
+        XCTAssertEqual(ServerForm.initial(settings, "backups.on_stop"), "false")
         XCTAssertEqual(settings.cpu.logicalCores, 8)
         XCTAssertNil(settings.cpu.status.configured)
         XCTAssertEqual(settings.palette.first?.id, "blue")
@@ -81,6 +82,7 @@ final class SetupTests: XCTestCase {
             "monitor.restart_delay": "20",
             "backups.keep_daily": "3",
             "server.autosleep_minutes": "soon",
+            "backups.on_stop": "true",
         ])
         XCTAssertEqual(sent, [
             "server.name": .string("Creative"),
@@ -88,6 +90,7 @@ final class SetupTests: XCTestCase {
             "monitor.restart_delay": .number(20),
             "server.autosleep_minutes": .string("soon"),
             "backups.keep_daily": .number(3),
+            "backups.on_stop": .bool(true),
         ])
         XCTAssertTrue(ServerForm.changed(settings, [ServerForm.NAME: "  "]).isEmpty)
     }
@@ -622,5 +625,45 @@ final class SetupTests: XCTestCase {
         XCTAssertTrue(ConsoleFriendsText.state(s, info.consoleFriends!)!.contains("ABCD1234"))
         let done = ConsoleFriends(available: true, on: true, gamertag: "SpareTag")
         XCTAssertTrue(ConsoleFriendsText.state(s, done)!.contains("SpareTag"))
+    }
+
+    func testServersInABackupFolderAreTickedOnlyWhenTheyCanComeBackAndArentHere() throws {
+        let json = #"{"servers": [{"id": "a", "name": "Survival", "type": "paper", "type_name": "Paper", "minecraft": "1.21.1", "backup_name": "x.zip", "backup_at": 1.0, "size_bytes": 2048, "copies": 2, "here": false, "problem": null}, {"id": "b", "name": "Lobby", "type_name": null, "minecraft": null, "backup_name": "y.zip", "backup_at": 1.0, "size_bytes": 10, "copies": 1, "here": true}, {"id": "c", "name": "Old", "backup_name": "z.zip", "backup_at": 1.0, "size_bytes": 10, "copies": 1, "here": false, "problem": "Its newest copy can't be read."}]}"#
+        let servers = try JSONDecoder().decode(BackupFolderServers.self, from: Data(json.utf8)).servers
+        XCTAssertTrue(BringBack.ticked(servers[0]))
+        XCTAssertFalse(BringBack.ticked(servers[1]))
+        XCTAssertFalse(BringBack.ticked(servers[2]))
+        let newest = s.t("back.newest", ["when": "14:05", "size": Display.bytes(s, 2048)])
+        XCTAssertEqual(BringBack.about(s, servers[0], when: "14:05"), "Paper 1.21.1  ·  " + newest)
+        XCTAssertTrue(BringBack.about(s, servers[1], when: "14:05").hasSuffix("  ·  " + s.t("back.here")))
+        XCTAssertEqual(BringBack.about(s, servers[2], when: "14:05"), "Its newest copy can't be read.")
+        XCTAssertFalse(BringBack.needsVersion(servers[0]))
+        XCTAssertTrue(BringBack.needsVersion(servers[1]))
+    }
+
+    func testBringingServersBackNeedsAPickAFolderAndMinecraftsRules() {
+        XCTAssertEqual(BringBack.blocked(s, picked: 0, parent: "C:/Minecraft", ruled: true), s.t("back.need_pick"))
+        XCTAssertEqual(BringBack.blocked(s, picked: 1, parent: " ", ruled: true), s.t("back.need_pick"))
+        XCTAssertEqual(BringBack.blocked(s, picked: 1, parent: "C:/Minecraft", ruled: false), s.t("new.need_eula"))
+        XCTAssertNil(BringBack.blocked(s, picked: 1, parent: "C:/Minecraft", ruled: true))
+    }
+
+    func testAServerBroughtBackGetsItsOwnFolderNeverThePickedOne() {
+        XCTAssertEqual(BringBack.folderFor("C:/Minecraft", "Survival"), "C:/Minecraft/Survival")
+        XCTAssertNil(BringBack.folderFor("C:/Minecraft", "???"))
+        XCTAssertNil(BringBack.folderFor("C:/Minecraft/", " "))
+    }
+
+    func testABackupFolderIsReadThenEachServerBroughtBackThroughTheAgentsRoutes() async throws {
+        let c = client()
+        StubAgent.json(#"{"servers": [{"id": "a", "name": "Survival", "minecraft": null, "backup_name": "x.zip", "backup_at": 1.0, "size_bytes": 1, "copies": 1, "here": false}]}"#)
+        let server = try await c.readBackupFolder(" E:/Backups ").servers[0]
+        XCTAssertEqual(path(0), "/api/bring-back/read")
+        XCTAssertEqual(body(0), #"{"folder":"E:/Backups"}"#)
+        StubAgent.json(#"{"ok": true, "job": {"id": "j", "kind": "bring_in", "state": "running"}}"#)
+        let started = try await c.bringBack(folder: "E:/Backups", server: server, directory: "C:/Minecraft/Survival", minecraft: " 1.21.1 ", eulaAccepted: true)
+        XCTAssertEqual(started.job.id, "j")
+        XCTAssertEqual(path(1), "/api/bring-back")
+        XCTAssertEqual(body(1), #"{"directory":"C:/Minecraft/Survival","eula_accepted":true,"folder":"E:/Backups","minecraft_version":"1.21.1","name":"Survival","server":"a"}"#)
     }
 }

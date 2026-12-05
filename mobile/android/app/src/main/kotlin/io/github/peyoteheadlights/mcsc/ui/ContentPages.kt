@@ -19,6 +19,10 @@ import io.github.peyoteheadlights.mcsc.core.Install
 import io.github.peyoteheadlights.mcsc.core.JarScanReport
 import io.github.peyoteheadlights.mcsc.core.Job
 import io.github.peyoteheadlights.mcsc.core.Mod
+import io.github.peyoteheadlights.mcsc.core.ModChecks
+import io.github.peyoteheadlights.mcsc.core.ModLink
+import io.github.peyoteheadlights.mcsc.core.ModLinkFile
+import io.github.peyoteheadlights.mcsc.core.NeedsYou
 import io.github.peyoteheadlights.mcsc.core.ModHistory
 import io.github.peyoteheadlights.mcsc.core.ModImpact
 import io.github.peyoteheadlights.mcsc.core.ModList
@@ -440,7 +444,8 @@ class ContentPages(
         work("install:${read.project.slug}", strings, reload = ::loadMods) {
             val done = it.installMod(serverId, read.project.slug, version.versionId, withDependencies)
             val name = done.installed?.name ?: read.project.title
-            Said(strings.t("mobile.content.installed", "name" to name, "version" to (done.installed?.version ?: version.versionNumber ?: strings.t("value.unknown"))), good = true)
+            val words = strings.t("mobile.content.installed", "name" to name, "version" to (done.installed?.version ?: version.versionNumber ?: strings.t("value.unknown")))
+            Said(ModChecks.installed(strings, words, done), good = true)
         }
     }
 
@@ -474,8 +479,16 @@ class ContentPages(
     var modpack: ModpackInspected? by mutableStateOf(null)
         private set
 
-    /** A picked file no site lists, waiting for "Add it anyway": the agent's warning and its SHA-512. */
-    class Unknown(val file: PickedFile, val warning: String, val sha512: String?)
+    /** A file no site lists, waiting for "Add it anyway": the agent's warning and its SHA-512.
+     *  [file] is a picked file; null for a pasted link's file ([linkFile]). */
+    class Unknown(
+        val name: String,
+        val warning: String,
+        val sha512: String?,
+        val file: PickedFile? = null,
+        val forPlayers: Boolean = false,
+        val linkFile: ModLinkFile? = null,
+    )
 
     var unknown: Unknown? by mutableStateOf(null)
         private set
@@ -485,16 +498,64 @@ class ContentPages(
             it.uploadMod(serverId, file, confirm)
         } catch (e: AgentException.Failed) {
             val warning = e.problems["confirm"] ?: throw e
-            unknown = Unknown(file, warning, e.problems["sha512"])
+            unknown = Unknown(file.name, warning, e.problems["sha512"], file = file)
             return@work null
         }
-        Said(strings.t("mobile.content.added", "name" to (done.installed?.name ?: file.name)), good = true)
+        Said(ModChecks.added(strings, done.installed?.name ?: file.name, done.checkedBy), good = true)
     }
 
     fun addUnknown(strings: Strings) {
-        val file = unknown?.file ?: return
+        val ask = unknown ?: return
         unknown = null
-        uploadMod(file, strings, confirm = true)
+        val file = ask.file
+        when {
+            ask.linkFile != null -> addLinkFile(ask.linkFile, strings, confirm = true)
+            file == null -> Unit
+            ask.forPlayers -> uploadForPlayers(file, strings, confirm = true)
+            else -> uploadMod(file, strings, confirm = true)
+        }
+    }
+
+    // ------------------------------------------------------------ a pasted link
+    /** A read GitHub release, waiting for a file to be picked. */
+    var modLink: ModLink? by mutableStateOf(null)
+        private set
+
+    /** Reads the link on the PC; a link that isn't a GitHub release says so in the agent's words. */
+    fun readLink(url: String, strings: Strings) = work("link", strings) {
+        val read = it.readModLink(serverId, url.trim())
+        when {
+            read.kind != "github" -> Said(read.message.orEmpty(), good = false)
+            read.files.isEmpty() -> Said(strings.t("desktop.mods.link_none"), good = false)
+            else -> {
+                modLink = read
+                null
+            }
+        }
+    }
+
+    fun closeLink() {
+        modLink = null
+    }
+
+    fun addLinkFile(file: ModLinkFile, strings: Strings, confirm: Boolean = false) {
+        modLink = null
+        work("link", strings, reload = ::loadMods) {
+            val done = try {
+                it.addModLink(serverId, file.versionId, confirm)
+            } catch (e: AgentException.Failed) {
+                val warning = e.problems["confirm"] ?: throw e
+                unknown = Unknown(file.filename, warning, e.problems["sha512"], linkFile = file)
+                return@work null
+            }
+            Said(ModChecks.added(strings, done.installed?.name ?: file.filename, done.checkedBy), good = true)
+        }
+    }
+
+    // ------------------------------------------------------------ Needs you
+    fun dismissNeedsYou(need: NeedsYou, strings: Strings) = work("needs:${need.project}", strings, reload = ::loadMods) {
+        it.dismissNeedsYou(serverId, need.project)
+        null
     }
 
     fun cancelUnknown() {
@@ -549,8 +610,14 @@ class ContentPages(
         Said(strings.t("sides.marked_$side", "name" to name), good = true)
     }
 
-    fun uploadForPlayers(file: PickedFile, strings: Strings) = work("players", strings, reload = ::loadMods) {
-        it.uploadForPlayers(serverId, file)
+    fun uploadForPlayers(file: PickedFile, strings: Strings, confirm: Boolean = false) = work("players", strings, reload = ::loadMods) {
+        try {
+            it.uploadForPlayers(serverId, file, confirm)
+        } catch (e: AgentException.Failed) {
+            val warning = e.problems["confirm"] ?: throw e
+            unknown = Unknown(file.name, warning, e.problems["sha512"], file = file, forPlayers = true)
+            return@work null
+        }
         Said(strings.t("sides.players_added", "name" to file.name), good = true)
     }
 

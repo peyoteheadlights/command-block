@@ -22,7 +22,7 @@ class SetupTest {
         "start_timeout": 300.0, "stop_timeout": 90, "autostart_minecraft": false, "cpu_cores": []},
         "color": "#3366CC", "palette": [{"id": "blue", "name": "Blue", "hex": "#3366CC"}],
         "monitor": {"auto_restart": true, "restart_delay": 10.5, "max_crashes": 5, "crash_window_minutes": 10},
-        "backups": {"keep_daily": 7, "keep_weekly": 4, "keep_monthly": 3}, "mods": {}, "overrides": {}, "editable": [],
+        "backups": {"keep_daily": 7, "keep_weekly": 4, "keep_monthly": 3, "on_stop": false}, "mods": {}, "overrides": {}, "editable": [],
         "cpu": {"logical_cores": 8, "supported": true, "unsupported_reason": null, "others": [],
             "status": {"configured": null, "applied": null, "applied_reason": "The server is not running", "problems": []}},
         "sleep": {"enabled": true, "minutes": 30, "players_online": 0, "stops_in": 125.0, "list_answered": true}}"""
@@ -40,6 +40,7 @@ class SetupTest {
         assertEquals("300", ServerForm.initial(s, "server.start_timeout"))
         assertEquals("7", ServerForm.initial(s, "backups.keep_daily"))
         assertEquals("false", ServerForm.initial(s, "server.autostart_minecraft"))
+        assertEquals("false", ServerForm.initial(s, "backups.on_stop"))
         assertEquals(8, s.cpu.logicalCores)
         assertNull(s.cpu.status.configured)
         assertEquals("blue", s.palette.single().id)
@@ -65,6 +66,7 @@ class SetupTest {
             "monitor.restart_delay" to "20",
             "backups.keep_daily" to "3",
             "server.autosleep_minutes" to "soon",
+            "backups.on_stop" to "true",
         ))
         assertEquals(buildJsonObject {
             put("server.name", "Creative")
@@ -72,6 +74,7 @@ class SetupTest {
             put("monitor.restart_delay", 20.0)
             put("server.autosleep_minutes", "soon")
             put("backups.keep_daily", 3)
+            put("backups.on_stop", true)
         }, sent)
         // A blank name is never sent.
         assertTrue(ServerForm.changed(s, mapOf(ServerForm.NAME to "  ")).isEmpty())
@@ -648,4 +651,63 @@ class SetupTest {
             assertEquals("""{"enabled":true,"accept_risks":true}""", sent.body.readUtf8())
         }
     }
+
+    @Test
+    fun `servers in a backup folder are ticked only when they can come back and aren't here`() {
+        val read = json.decodeFromString(BackupFolderServers.serializer(), """{"servers": [
+            {"id": "a", "name": "Survival", "type": "paper", "type_name": "Paper", "minecraft": "1.21.1", "backup_name": "x.zip",
+             "backup_at": 1.0, "size_bytes": 2048, "copies": 2, "here": false, "problem": null},
+            {"id": "b", "name": "Lobby", "type_name": null, "minecraft": null, "backup_name": "y.zip",
+             "backup_at": 1.0, "size_bytes": 10, "copies": 1, "here": true},
+            {"id": "c", "name": "Old", "backup_name": "z.zip", "backup_at": 1.0, "size_bytes": 10, "copies": 1, "here": false,
+             "problem": "Its newest copy can't be read."}]}""")
+        val (a, b, c) = read.servers
+        assertTrue(BringBack.ticked(a))
+        assertFalse(BringBack.ticked(b))
+        assertFalse(BringBack.ticked(c))
+        val newest = strings.t("back.newest", "when" to "14:05", "size" to Display.bytes(strings, 2048))
+        assertEquals("Paper 1.21.1  ·  $newest", BringBack.about(strings, a, "14:05"))
+        assertTrue(BringBack.about(strings, b, "14:05").endsWith("  ·  " + strings.t("back.here")))
+        assertEquals("Its newest copy can't be read.", BringBack.about(strings, c, "14:05"))
+        assertFalse(BringBack.needsVersion(a))
+        assertTrue(BringBack.needsVersion(b))
+    }
+
+    @Test
+    fun `bringing servers back needs a pick, a folder and Minecraft's rules`() {
+        assertEquals(strings.t("back.need_pick"), BringBack.blocked(strings, 0, "C:\\Minecraft", true))
+        assertEquals(strings.t("back.need_pick"), BringBack.blocked(strings, 1, " ", true))
+        assertEquals(strings.t("new.need_eula"), BringBack.blocked(strings, 1, "C:\\Minecraft", false))
+        assertNull(BringBack.blocked(strings, 1, "C:\\Minecraft", true))
+    }
+
+    @Test
+    fun `a server brought back gets its own folder, never the picked one`() {
+        assertEquals("C:\\Minecraft\\Survival", BringBack.folderFor("C:\\Minecraft", "Survival"))
+        assertNull(BringBack.folderFor("C:\\Minecraft", "???"))
+        assertNull(BringBack.folderFor("C:\\Minecraft\\", " "))
+    }
+
+    @Test
+    fun `a backup folder is read, then each server brought back through the agent's routes`() = runBlocking {
+        TestAgent().use { agent ->
+            val c = client(agent)
+            agent.server.enqueue(agent.json("""{"servers": [{"id": "a", "name": "Survival", "minecraft": null,
+                "backup_name": "x.zip", "backup_at": 1.0, "size_bytes": 1, "copies": 1, "here": false}]}"""))
+            val server = c.readBackupFolder(" E:\\Backups ").servers.single()
+            val read = agent.server.takeRequest()
+            assertEquals("/api/bring-back/read", read.path)
+            assertEquals("""{"folder":"E:\\Backups"}""", read.body.readUtf8())
+
+            agent.server.enqueue(agent.json("""{"ok": true, "job": {"id": "j", "kind": "bring_in", "state": "running"}}"""))
+            assertEquals("j", c.bringBack("E:\\Backups", server, "C:\\Minecraft\\Survival", " 1.21.1 ", eulaAccepted = true).job.id)
+            val back = agent.server.takeRequest()
+            assertEquals("/api/bring-back", back.path)
+            assertEquals(
+                """{"folder":"E:\\Backups","server":"a","name":"Survival","directory":"C:\\Minecraft\\Survival","minecraft_version":"1.21.1","eula_accepted":true}""",
+                back.body.readUtf8(),
+            )
+        }
+    }
 }
+

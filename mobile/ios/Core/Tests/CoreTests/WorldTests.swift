@@ -667,4 +667,15 @@ final class WorldTests: XCTestCase {
         XCTAssertEqual(StubAgent.requests[6].request.url?.query, "filename=My%20World.zip")
         XCTAssertEqual(StubAgent.requests[6].request.value(forHTTPHeaderField: "Authorization"), "Bearer \(self.token)")
     }
+
+    func testANewSeasonSendsTheTrimmedSeedAndSaysWhereTheOldWorldWent() async throws {
+        let c = client()
+        StubAgent.json(#"{"ok": true, "job_id": "j", "seed": null, "safety_backup": {"id": 3, "name": "season.zip"}, "undo": null}"#)
+        let season = try await c.newSeason(serverId: "s", seed: " 123 ", announce: false)
+        XCTAssertEqual(season.jobId, "j")
+        XCTAssertNil(season.seed)
+        XCTAssertEqual(season.safetyBackup?.name, "season.zip")
+        XCTAssertEqual(path(0), "/api/servers/s/world/new-season")
+        XCTAssertEqual(body(0), #"{"announce":false,"confirm":true,"seed":"123"}"#)
+    }
 }

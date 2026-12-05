@@ -101,6 +101,35 @@ final class ServerPages {
         commands = (try? await client.consoleCommands(serverId: serverId).commands.map(\.name)) ?? []
     }
 
+    /// The owner's named command buttons above the box; nil until they loaded,
+    /// so the editor never starts from an empty list by mistake.
+    var buttons: [CommandButton]? = nil
+    var buttonsProblem: String? = nil
+    var savingButtons = false
+
+    func loadButtons() async {
+        guard let client = client() else { return }
+        // No buttons shown is fine: typing works the same without.
+        buttons = try? await client.commandButtons(serverId: serverId).buttons
+    }
+
+    /// Saves the edit box; true once the agent took every line.
+    func saveButtons(_ text: String, _ strings: Strings) async -> Bool {
+        guard let client = client(), !savingButtons else { return false }
+        buttonsProblem = nil
+        savingButtons = true
+        defer { savingButtons = false }
+        do {
+            buttons = try await client.saveCommandButtons(serverId: serverId, buttons: ServerListing.buttonsFrom(text)).buttons
+            return true
+        } catch let problem as AgentError {
+            buttonsProblem = problem.message(strings)
+        } catch {
+            buttonsProblem = error.localizedDescription
+        }
+        return false
+    }
+
     // MARK: Older logs
 
     var logFiles = PageRead<[LogFile]>()
@@ -341,6 +370,14 @@ final class ServerPages {
 
     func loadPlayers() async {
         await load(\.players) { client, id in try await client.players(serverId: id) }
+    }
+
+    /// Players by hour of the day. Nil until read, and the card stays hidden if it can't be.
+    private(set) var hours: PlayerHours? = nil
+
+    func loadHours() async {
+        guard let client = client() else { return }
+        hours = try? await client.playerHours(serverId: serverId)
     }
 
     /// What was sent to the server: this phone's own presses first, then

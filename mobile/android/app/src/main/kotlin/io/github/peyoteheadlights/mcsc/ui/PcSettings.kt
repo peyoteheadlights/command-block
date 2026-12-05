@@ -35,6 +35,8 @@ import io.github.peyoteheadlights.mcsc.core.Display
 import io.github.peyoteheadlights.mcsc.core.ExportSizes
 import io.github.peyoteheadlights.mcsc.core.HelpFiles
 import io.github.peyoteheadlights.mcsc.core.OldCopy
+import io.github.peyoteheadlights.mcsc.core.PcJoinAsk
+import io.github.peyoteheadlights.mcsc.core.PcResetAsk
 import io.github.peyoteheadlights.mcsc.core.PcSettings
 import io.github.peyoteheadlights.mcsc.core.PcUpdate
 import io.github.peyoteheadlights.mcsc.core.PowerStatus
@@ -42,6 +44,7 @@ import io.github.peyoteheadlights.mcsc.core.PcSettingsView
 import io.github.peyoteheadlights.mcsc.core.StartupReport
 import io.github.peyoteheadlights.mcsc.core.Strings
 import io.github.peyoteheadlights.mcsc.core.UpdateStatus
+import io.github.peyoteheadlights.mcsc.core.YourPcs
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -72,6 +75,9 @@ class PcPages(
     var sizes: ExportSizes? by mutableStateOf(null)
         private set
     var devices: Read<List<Device>> by mutableStateOf(Read())
+        private set
+    /** PCs asking to join, and password resets to confirm. */
+    var asks: YourPcs? by mutableStateOf(null)
         private set
     var startup: Read<StartupReport> by mutableStateOf(Read())
         private set
@@ -116,6 +122,7 @@ class PcPages(
         scope.launch { power = runCatching { c.power() }.getOrNull() }
         scope.launch { runCatching { c.updates() }.getOrNull().let { if (updating == null) update = it } }
         scope.launch { oldCopy = runCatching { c.oldCopy().oldCopy }.getOrNull() }
+        scope.launch { asks = runCatching { c.yourPcs() }.getOrNull() }
         if (measure) {
             scope.launch {
                 sizes = runCatching { c.exportSizes() }.getOrNull()
@@ -202,6 +209,20 @@ class PcPages(
                 Read(problem = Message.of(e))
             }
         }
+    }
+
+    // ------------------------------------------------------------ your PCs
+    fun answerJoin(ask: PcJoinAsk, allow: Boolean, strings: Strings) = run("join:${ask.id}", strings) { c ->
+        c.answerJoin(ask.id, allow)
+        asks = runCatching { c.yourPcs() }.getOrNull()
+        Said(PcSettings.answered(strings, ask, allow), good = true)
+    }
+
+    /** Owner sign-ins end on every PC, this phone too: [onDone] takes it to the sign-in screen. */
+    fun confirmReset(reset: PcResetAsk, strings: Strings, onDone: () -> Unit) = run("reset:${reset.pc}", strings) { c ->
+        c.confirmReset(reset.pc)
+        onDone()
+        null
     }
 
     // ------------------------------------------------------------ signed-in devices
@@ -372,6 +393,39 @@ fun PcSettingsScreen(vm: AppViewModel, onBack: () -> Unit, onDevices: () -> Unit
         LazyColumn(contentPadding = ScreenPadding, modifier = Modifier.padding(padding).fillMaxSize()) {
             pages.view.problem?.let { item { ProblemNote(it, onRetry = pages::load) } }
             item { SaidNote(pages.said) }
+            pages.asks?.let { asks ->
+                for (ask in asks.joins) {
+                    item {
+                        Card {
+                            Item(t("desktop.pcs.allow_title", "pc" to ask.name))
+                            Note(PcSettings.joinWords(strings, ask))
+                            Presses(
+                                listOf(
+                                    Press(t("desktop.pcs.allow"), { pages.answerJoin(ask, true, strings) }, enabled = pages.busy == null),
+                                    Press(t("desktop.pcs.refuse"), { pages.answerJoin(ask, false, strings) }, enabled = pages.busy == null),
+                                ),
+                            )
+                        }
+                    }
+                }
+                for (reset in asks.resets) {
+                    item {
+                        Card {
+                            Item(t("desktop.pcs.reset_title", "pc" to reset.name))
+                            Note(t("desktop.pcs.reset_words", "pc" to reset.name))
+                            Presses(
+                                listOf(
+                                    Press(
+                                        t("desktop.pcs.reset_confirm"),
+                                        { pages.confirmReset(reset, strings) { vm.signedOutEverywhere(Message("desktop.pcs.reset_done")) } },
+                                        enabled = pages.busy == null,
+                                    ),
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
             item {
                 Card {
                     Item(t("mobile.pc.devices"), info = t("mobile.pc.devices_hint"), onClick = onDevices)

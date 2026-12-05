@@ -244,6 +244,121 @@ public struct HelpFileMade: Decodable, Equatable, Sendable {
     public var filename: String
 }
 
+/// A PC asking to join the owner's account (GET /api/pcs, owner only).
+public struct PcJoinAsk: Decodable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var name: String
+    public var createdAt: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name
+        case createdAt = "created_at"
+    }
+
+    public init(id: String, name: String = "", createdAt: Double? = nil) {
+        self.id = id
+        self.name = name
+        self.createdAt = createdAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        createdAt = try c.decodeIfPresent(Double.self, forKey: .createdAt)
+    }
+}
+
+/// An owner password reset made on another PC, waiting to be confirmed.
+public struct PcResetAsk: Decodable, Equatable, Sendable, Identifiable {
+    public var pc: String
+    public var name: String
+    public var id: String { pc }
+
+    enum CodingKeys: String, CodingKey { case pc, name }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        pc = try c.decode(String.self, forKey: .pc)
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+    }
+}
+
+/// One PC of the owner's account, as the paired agent lists it.
+public struct YourPc: Decodable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var name: String
+    public var address: String?
+    public var port: Int?
+    public var fingerprint: String?
+    /// The paired PC itself.
+    public var here: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, address, port, fingerprint
+        case here = "this"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        address = try c.decodeIfPresent(String.self, forKey: .address)
+        port = try c.decodeIfPresent(Int.self, forKey: .port)
+        fingerprint = try c.decodeIfPresent(String.self, forKey: .fingerprint)
+        here = try c.decodeIfPresent(Bool.self, forKey: .here) ?? false
+    }
+}
+
+/// GET /api/pcs: the owner's PCs and what waits for the owner.
+public struct YourPcs: Decodable, Equatable, Sendable {
+    public var pcs: [YourPc]
+    public var joins: [PcJoinAsk]
+    public var resets: [PcResetAsk]
+
+    enum CodingKeys: String, CodingKey { case pcs, joins, resets }
+
+    public init() {
+        pcs = []
+        joins = []
+        resets = []
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        pcs = try c.decodeIfPresent([YourPc].self, forKey: .pcs) ?? []
+        joins = try c.decodeIfPresent([PcJoinAsk].self, forKey: .joins) ?? []
+        resets = try c.decodeIfPresent([PcResetAsk].self, forKey: .resets) ?? []
+    }
+}
+
+/// The owner's other PCs on All servers, like the desktop app: only the ones
+/// the paired agent gave an address and fingerprint for are asked.
+public enum OtherPcs {
+    public static func reachable(_ list: YourPcs) -> [YourPc] {
+        list.pcs.filter { !$0.here && !($0.address ?? "").isEmpty && $0.port != nil && $0.fingerprint != nil }
+    }
+
+    public static func pairing(_ pc: YourPc) -> Pairing {
+        Pairing(host: pc.address ?? "", port: pc.port ?? DEFAULT_PORT, fingerprint: pc.fingerprint)
+    }
+
+    public static func hereName(_ strings: Strings, _ list: YourPcs) -> String {
+        if let name = list.pcs.first(where: { $0.here })?.name, !name.isEmpty { return name }
+        return strings.t("desktop.pcs.this_pc")
+    }
+
+    /// The one button another PC's server gets, and whether it can be pressed now.
+    public static func mainAction(_ row: ServerRow) -> (action: String, can: Bool) {
+        if let action = ["force_stop", "stop", "start"].first(where: { row.can.contains($0) }) { return (action, true) }
+        return (["offline", "crashed", "unknown"].contains(row.label) ? "start" : "stop", false)
+    }
+}
+
+public struct JoinAnswer: Decodable, Equatable, Sendable {
+    public var allowed: Bool?
+}
+
 public struct SessionsRevoked: Decodable, Equatable, Sendable {
     public var revoked: Int
 }
@@ -635,6 +750,17 @@ public enum PcSettings {
         }
     }
 
+    // MARK: your PCs
+
+    /// "It asked at 14:05 ...": the time the PC asked, or unknown when the agent doesn't say.
+    public static func joinWords(_ strings: Strings, _ ask: PcJoinAsk) -> String {
+        strings.t("desktop.pcs.allow_words", ["time": ask.createdAt.map { Display.clock($0) } ?? strings.t("value.unknown")])
+    }
+
+    public static func answered(_ strings: Strings, _ ask: PcJoinAsk, allow: Bool) -> String {
+        strings.t(allow ? "desktop.pcs.allowed" : "desktop.pcs.refused", ["pc": ask.name])
+    }
+
     // MARK: signed-in devices
 
     /// Every account's devices, this account first, then by name; this phone first in its list.
@@ -715,6 +841,21 @@ public enum PcUpdate {
 }
 
 extension AgentClient {
+    public func yourPcs() async throws -> YourPcs {
+        try await call("GET", "/api/pcs", as: YourPcs.self)
+    }
+
+    /// "Allow <PC> to join your account?" The PC refuses an allow from a sign-in newer than the ask.
+    @discardableResult
+    public func answerJoin(id: String, allow: Bool) async throws -> JoinAnswer {
+        try await call("POST", "/api/pcs/joins/\(AgentClient.pathSegment(id))/\(allow ? "allow" : "refuse")", body: Data("{}".utf8), as: JoinAnswer.self)
+    }
+
+    /// A reset made on another PC becomes the owner password everywhere; owner sign-ins end.
+    public func confirmReset(pc: String) async throws {
+        _ = try await call("POST", "/api/pcs/resets/\(AgentClient.pathSegment(pc))/confirm", body: Data("{}".utf8), as: Ok.self)
+    }
+
     /// Signs every device out, this phone too.
     public func signEveryoneOut() async throws -> SessionsRevoked {
         try await call("POST", "/api/security/revoke-sessions", body: Data("{}".utf8), as: SessionsRevoked.self)

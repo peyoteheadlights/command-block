@@ -503,6 +503,7 @@ fun WorldRestoreScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit) {
     var asking by remember { mutableStateOf<WorldPoint?>(null) }
     var stopping by remember { mutableStateOf(false) }
     var pickingFolder by remember { mutableStateOf(false) }
+    var season by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val bedrock = vm.servers.list.firstOrNull { it.id == serverId }?.edition == "bedrock"
     val pickZip = rememberFilePicker { world.sendWorld(it, strings) }
@@ -545,6 +546,23 @@ fun WorldRestoreScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit) {
                     onDismiss = { stopping = false },
                 )
             }
+            world.moving?.let { ask ->
+                val (title, body) = ChangeList.ask(strings, ask.direction, ask.change, rememberNow())
+                StartAfterDialog(title, body, t("changes.${ask.direction}"), onConfirm = { world.move(it, strings) }, onDismiss = world::cancelMove)
+            }
+            if (season) {
+                Confirm(
+                    title = t("season.confirm_title", "name" to (vm.servers.list.firstOrNull { it.id == serverId }?.name ?: serverId)),
+                    body = t("season.confirm_body"),
+                    confirm = t("season.button"),
+                    danger = true,
+                    onConfirm = {
+                        season = false
+                        world.newSeason(strings)
+                    },
+                    onDismiss = { season = false },
+                )
+            }
             if (pickingFolder) {
                 FolderPickerDialog(vm, t("import.pick_title"), null, onPick = {
                     pickingFolder = false
@@ -560,6 +578,9 @@ fun WorldRestoreScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit) {
         val timeline = read.value
         item { Note(t("world.lead"), color = LocalColors.current.text, modifier = Modifier.padding(top = 8.dp)) }
         item { SaidNote(world.said) }
+        if (world.said?.undo == true && vm.canDo(Permissions.BACKUPS_RESTORE)) item {
+            Presses(listOf(Press(t("changes.undo"), { world.askMove("undo") }, danger = true, enabled = world.busy == null && world.changes != null)))
+        }
         val problem = read.problem
         when {
             problem != null -> item { ProblemNote(problem, world::loadTimeline) }
@@ -604,6 +625,7 @@ fun WorldRestoreScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit) {
                 pickZip = pickZip,
                 pickFolder = { pickingFolder = true },
                 stop = { stopping = true },
+                newSeason = { season = true },
                 takeHome = {
                     world.takeHome(sharedFolder(context, "world"), strings) { shareFile(context, it, strings.t("mobile.download.share_title")) }
                 },

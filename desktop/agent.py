@@ -30,6 +30,10 @@ FEED_LOG.setLevel(logging.INFO)
 SLOW = httpx.Timeout(15, read=7200, write=120)
 STILL_WORKING = "The PC hasn't answered for a long time. It may still be working on it."
 CHUNK = 1024 * 1024
+# The agent closes a connection after 5 s with no calls. Ours are dropped
+# sooner, so a call never goes out on one the agent is closing right then
+# (that fails as "Can't reach the agent").
+KEEP_ALIVE = httpx.Limits(keepalive_expiry=2)
 
 
 class AgentError(Exception):
@@ -101,11 +105,16 @@ class AgentClient:
             assert self.address is not None
             host, port, fingerprint, tls = self.address
             if not tls:
-                self.http = httpx.Client(base_url=f"http://{host}:{port}", timeout=15)
+                self.http = httpx.Client(
+                    base_url=f"http://{host}:{port}", timeout=15, limits=KEEP_ALIVE
+                )
             else:
                 self.ssl = pinned_context(host, port, fingerprint)
                 self.http = httpx.Client(
-                    base_url=f"https://{host}:{port}", verify=self.ssl, timeout=15
+                    base_url=f"https://{host}:{port}",
+                    verify=self.ssl,
+                    timeout=15,
+                    limits=KEEP_ALIVE,
                 )
         return self.http
 

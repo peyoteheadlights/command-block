@@ -2,10 +2,12 @@ import Core
 import Foundation
 import Observation
 
-/// What a button did, said once it is done: good news or a problem.
+/// What a button did, said once it is done: good news or a problem;
+/// `undo` offers Undo next to it until something else is said.
 struct Said: Equatable {
     let text: String
     let good: Bool
+    var undo = false
 }
 
 /// A restore waiting for "yes": the backup and what the agent says will happen.
@@ -259,7 +261,10 @@ final class WorldPages {
 
     func move(_ ask: MoveAsk, startAfter: Bool, _ strings: Strings) async {
         moving = nil
-        await work(ask.direction, strings, reload: loadBackups) { client, id in
+        await work(ask.direction, strings, reload: { [weak self] in
+            await self?.loadTimeline()
+            await self?.loadBackups()
+        }) { client, id in
             let moved = try await client.moveChange(serverId: id, direction: ask.direction, startAfter: startAfter)
             return Said(text: ChangeList.done(strings, ask.direction, moved), good: true)
         }
@@ -425,6 +430,24 @@ final class WorldPages {
             if self?.backups.value != nil { await self?.loadBackups() }
         }) { client, id in
             Said(text: WorldImport.done(strings, try await client.importWorld(serverId: id, token: read.token)), good: true)
+        }
+    }
+
+    /// The New season card's seed (empty: random) and whether Discord is told.
+    var seasonSeed = ""
+    var seasonAnnounce = true
+
+    /// Backs the whole server up as a season and clears the world; Undo brings it back.
+    func newSeason(_ strings: Strings) async {
+        let seed = seasonSeed
+        let announce = seasonAnnounce
+        await work("season", strings, reload: { [weak self] in
+            await self?.loadTimeline()
+            await self?.loadBackups()
+        }) { client, id in
+            let done = try await client.newSeason(serverId: id, seed: seed, announce: announce)
+            seasonSeed = ""
+            return Said(text: strings.t("season.done"), good: true, undo: done.undo != nil || done.safetyBackup != nil)
         }
     }
 

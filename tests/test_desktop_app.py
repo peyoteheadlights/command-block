@@ -194,6 +194,15 @@ def test_a_wrong_certificate_is_refused_before_anything_is_sent(tls_server):
         pinned_context("127.0.0.1", port, "0" * 64)
 
 
+def test_the_app_drops_an_idle_connection_before_the_agent_does():
+    """Reusing one the agent is closing right then fails as "Agent not running"."""
+    import uvicorn
+
+    from desktop.agent import KEEP_ALIVE
+
+    assert KEEP_ALIVE.keepalive_expiry < uvicorn.Config(app=None).timeout_keep_alive
+
+
 def test_every_route_the_desktop_app_uses_exists_and_is_typed():
     from pathlib import Path
 
@@ -394,10 +403,28 @@ def test_start_stop_and_restart_work_from_the_header(qapp, agent_http):
         return sum(e["type"] == "server_started" for e in events["events"])
 
     wait_for(qapp, lambda: starts() == 1, pause=0.3)
+    window.restart_countdown = lambda: True  # the countdown, left to run out
     press("Restart")
     wait_for(qapp, lambda: starts() == 2 and state() == "ONLINE", timeout=30, pause=0.3)
     press("Stop")
     wait_for(qapp, lambda: state() == "OFFLINE", timeout=30, pause=0.3)
+
+
+def test_restart_counts_down_and_can_be_cancelled(qapp):
+    from PySide6.QtCore import QTimer
+
+    parent = QtWidgets.QWidget()
+    seen: list[str] = []
+
+    def cancel():
+        box = QtWidgets.QApplication.activeModalWidget()
+        seen.append(box.text())
+        box.reject()
+
+    QTimer.singleShot(0, cancel)
+    assert MainWindow.restart_countdown(parent) is False
+    assert seen == ["Restarting in 5…"]
+    assert MainWindow.restart_countdown(parent, seconds=1) is True  # left to run out
 
 
 def test_paused_restarts_can_be_allowed_again_from_the_header(qapp, agent_http):
@@ -1667,7 +1694,8 @@ def test_an_answer_about_a_server_no_longer_open_is_dropped(qapp, agent_http):
 def test_an_unchecked_player_count_is_shown_as_unknown(qapp, agent_http):
     window = signed_in_on(qapp, agent_http, "Survival")
     panel = window.server_screen.panel
-    wait_for(qapp, lambda: "Online now" in panel.online_title.text())  # its own load is in
+    # Its own loads are in: the sign-in's account answer loads the panel again.
+    wait_for(qapp, lambda: window.role == "owner" and not window._tasks)
     panel.show_players({"state": "ONLINE"}, {"online_count": None, "max_players": 20})
     qapp.processEvents()
     assert panel.online_title.text() == "Online now (? of 20)"

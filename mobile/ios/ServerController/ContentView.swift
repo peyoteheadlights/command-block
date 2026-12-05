@@ -44,6 +44,7 @@ struct ContentView: View {
     @State private var choosingSide: SideAsk?
     @State private var query = ""
     @State private var packQuery = ""
+    @State private var linkUrl = ""
     @State private var farRadius = ""
     @State private var web: WebLink?
 
@@ -109,6 +110,22 @@ struct ContentView: View {
                     }
                 }
                 Button(model.t("mobile.common.cancel"), role: .cancel) {}
+            }
+            .confirmationDialog(
+                model.t("desktop.mods.link_pick", ["name": content.modLink.map { $0.name ?? $0.repo ?? "" } ?? ""]),
+                isPresented: Binding(get: { content.modLink != nil }, set: { if !$0 { content.modLink = nil } }),
+                titleVisibility: .visible,
+                presenting: content.modLink
+            ) { read in
+                ForEach(read.files) { file in
+                    Button(ModChecks.linkFile(model.strings, file)) {
+                        let strings = model.strings
+                        Task { await content.addLinkFile(file, strings) }
+                    }
+                }
+                Button(model.t("mobile.common.cancel"), role: .cancel) {}
+            } message: { _ in
+                Text(model.t("desktop.mods.link_pick_body"))
             }
             .sheet(item: $content.versions) { ask in
                 VersionsSheet(content: content, ask: ask, palette: palette)
@@ -177,7 +194,7 @@ struct ContentView: View {
             }
         }
         if let ask = content.unknown {
-            var lines = [ask.file.name, ask.warning]
+            var lines = [ask.name, ask.warning]
             if let hash = ask.sha512 { lines.append(strings.t("desktop.mods.unknown_hash", ["hash": hash])) }
             return ContentConfirm(
                 title: strings.t("desktop.mods.unknown_title"),
@@ -185,7 +202,7 @@ struct ContentView: View {
                 confirm: strings.t("desktop.mods.unknown_add"),
                 cancel: { content.throwAway(ask) }
             ) {
-                Task { await content.uploadMod(ask.file, strings, confirm: true) }
+                Task { await content.addUnknown(ask, strings) }
             }
         }
         return nil
@@ -355,7 +372,7 @@ struct ContentView: View {
                         Task { await content.removePack(strings) }
                     },
                 ]), palette: palette)
-                Text(hiding: model.t("pack.tailscale_only")).foregroundStyle(palette.textSecondary)
+                Text(hiding: model.t("pack.who_gets_it")).foregroundStyle(palette.textSecondary)
             }
         }
         .task(id: serverId) { await content.loadLink() }
@@ -722,6 +739,10 @@ struct ContentView: View {
                 }
             }
 
+            if !list.needsYou.isEmpty {
+                needsYouCard(content, list.needsYou, ready: idle, palette)
+            }
+
             SectionTitle(
                 text: kind == .plugins ? model.t("page.plugins") + " · \(list.mods.count)" : strings.tn("mods.installed", count: list.mods.count),
                 palette: palette
@@ -919,6 +940,11 @@ struct ContentView: View {
                     .font(.footnote)
                     .foregroundStyle(palette.accentInk)
             }
+            if let check = ModChecks.line(strings, mod) {
+                Text(hiding: check)
+                    .font(.footnote)
+                    .foregroundStyle(palette.textSecondary)
+            }
             if mod.addedByYou == true {
                 Text(hiding: model.t("linked.added_by_you"))
                     .font(.footnote)
@@ -1094,6 +1120,30 @@ struct ContentView: View {
         }
     }
 
+    /// CurseForge mods whose authors keep them from other apps: opened and added by hand.
+    @ViewBuilder
+    private func needsYouCard(_ content: ContentPages, _ needs: [NeedsYou], ready: Bool, _ palette: Palette) -> some View {
+        SectionTitle(text: model.t("desktop.mods.needs_you"), palette: palette)
+        CardBox(palette: palette) {
+            Hint(text: model.t("mobile.content.needs_you_intro"), palette: palette)
+            ForEach(needs) { need in
+                Text(hiding: need.name ?? need.filename ?? "")
+                    .foregroundStyle(palette.textPrimary)
+                if let file = need.filename {
+                    Hint(text: model.t("desktop.mods.needs_you_file", ["file": file]), palette: palette)
+                }
+                Presses(presses: (ModChecks.needsYouPage(need.page).map { url in [
+                    Press(title: model.t("desktop.mods.open_curseforge"), enabled: true) { web = WebLink(url: url) },
+                ] } ?? []) + (model.can(Permissions.MODS_MANAGE) ? [
+                    Press(title: model.t("desktop.mods.needs_you_remove"), enabled: ready) {
+                        let strings = model.strings
+                        Task { await content.dismissNeedsYou(need, strings) }
+                    },
+                ] : []), palette: palette)
+            }
+        }
+    }
+
     /// A .jar from the phone, or a Modrinth modpack imported into this server.
     @ViewBuilder
     private func addFiles(_ content: ContentPages, _ palette: Palette) -> some View {
@@ -1111,6 +1161,23 @@ struct ContentView: View {
             Presses(presses: [
                 Press(title: model.t("mobile.content.add_file"), enabled: busy == nil) { picking = .jar },
                 Press(title: model.t("mobile.content.modpack_choose"), enabled: busy == nil) { picking = .modpack },
+            ], palette: palette)
+            TextField(model.t("desktop.mods.link_placeholder"), text: Binding(get: { linkUrl }, set: { linkUrl = String($0.prefix(500)) }))
+                .textFieldStyle(.roundedBorder)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            if busy == "link" {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Hint(text: model.t("mobile.content.working"), palette: palette)
+                }
+            }
+            Presses(presses: [
+                Press(title: model.t("desktop.mods.link_read"), enabled: busy == nil && !linkUrl.trimmingCharacters(in: .whitespaces).isEmpty) {
+                    let strings = model.strings
+                    let url = linkUrl
+                    Task { await content.readLink(url, strings) }
+                },
             ], palette: palette)
             Hint(text: model.t("pack.into_intro"), palette: palette)
             TextField(model.t("pack.find_placeholder"), text: Binding(get: { packQuery }, set: { packQuery = String($0.prefix(100)) }))

@@ -676,6 +676,7 @@ struct WorldRestoreView: View {
     @State private var stopping = false
     @State private var pickingZip = false
     @State private var pickingFolder = false
+    @State private var season = false
 
     private var world: WorldPages { model.pages(serverId).world }
 
@@ -691,7 +692,7 @@ struct WorldRestoreView: View {
                         WorldImportCards(
                             world: world, timeline: world.timeline.value, bedrock: bedrock, palette: palette,
                             pickZip: { pickingZip = true }, pickFolder: { pickingFolder = true }, stop: { stopping = true },
-                            now: context.date.timeIntervalSince1970
+                            newSeason: { season = true }, now: context.date.timeIntervalSince1970
                         )
                     }
                     .padding(16)
@@ -715,6 +716,21 @@ struct WorldRestoreView: View {
                     Text(model.t("world.confirm_body", ["loss": WorldRestore.lossLine(model.strings, point)]) + "\n\n" + model.t("world.confirm_safety"))
                 }
             )
+            .alert(model.t("season.confirm_title", ["name": model.servers.first { $0.id == serverId }?.name ?? serverId]), isPresented: $season) {
+                Button(model.t("season.button"), role: .destructive) {
+                    let strings = model.strings
+                    Task { await world.newSeason(strings) }
+                }
+                Button(model.t("mobile.common.cancel"), role: .cancel) {}
+            } message: {
+                Text(model.t("season.confirm_body"))
+            }
+            .sheet(item: $world.moving) { ask in
+                MoveSheet(ask: ask) { startAfter in
+                    let strings = model.strings
+                    Task { await world.move(ask, startAfter: startAfter, strings) }
+                }
+            }
             .alert(model.t("confirm.stop_title"), isPresented: $stopping) {
                 Button(model.t("action.stop"), role: .destructive) { stop() }
                 Button(model.t("mobile.common.cancel"), role: .cancel) {}
@@ -790,6 +806,13 @@ struct WorldRestoreView: View {
         Text(model.t("world.lead"))
             .foregroundStyle(palette.textPrimary)
         SaidRow(said: world.said, palette: palette)
+        if world.said?.undo == true, model.can(Permissions.BACKUPS_RESTORE) {
+            Presses(presses: [
+                Press(title: model.t("changes.undo"), danger: true, enabled: world.busy == nil && world.changes != nil) {
+                    world.askMove("undo")
+                },
+            ], palette: palette)
+        }
         if let problem = world.timeline.problem {
             // Whether the server is off is a current state: not shown after a failed read.
             ProblemCard(problem: problem, palette: palette) { await world.loadTimeline() }

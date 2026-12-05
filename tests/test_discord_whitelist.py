@@ -50,9 +50,14 @@ def pressed(fake, custom_id, **kwargs) -> str:  # noqa: F811
     return wait_for(lambda: fake.replies(token))[-1]
 
 
-def whitelisted(ctx) -> list[str]:
+def whitelisted(ctx) -> list[str] | None:
+    """None while the fake server is part way through writing it, as
+    Minecraft writes it in place too."""
     path = ctx.config.server_dir / "whitelist.json"
-    return [p["name"] for p in json.loads(path.read_text())] if path.is_file() else []
+    try:
+        return [p["name"] for p in json.loads(path.read_text())] if path.is_file() else []
+    except ValueError:
+        return None
 
 
 def offline_mode(ctx) -> None:

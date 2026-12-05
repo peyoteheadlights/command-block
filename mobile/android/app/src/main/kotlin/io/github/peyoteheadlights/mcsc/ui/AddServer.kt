@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.peyoteheadlights.mcsc.core.AddServer
+import io.github.peyoteheadlights.mcsc.core.BringBack
 import io.github.peyoteheadlights.mcsc.core.Display
 import io.github.peyoteheadlights.mcsc.core.Memory
 import io.github.peyoteheadlights.mcsc.core.Modpacks
@@ -38,7 +39,8 @@ import io.github.peyoteheadlights.mcsc.core.NewServerOptions
  * The "+" on All servers (pages/add-server.js and panels/newserver.js):
  * a new server (Java or Bedrock, the kinds compared, a version, name,
  * color, memory and folder, then Minecraft's rules ticked by the person),
- * one from a modpack file on the phone, or one already on the PC. Nothing
+ * one from a modpack file on the phone, one already on the PC, or servers
+ * brought back from a backup folder. Nothing
  * is started; the new server opens once it's there.
  */
 @Composable
@@ -46,6 +48,7 @@ fun AddServerScreen(vm: AppViewModel, onBack: () -> Unit, onOpen: (String) -> Un
     val adding = vm.adding
     val colors = LocalColors.current
     var picking by remember { mutableStateOf(false) }
+    var pickingBackups by remember { mutableStateOf(false) }
     val leave = {
         adding.leave()
         onBack()
@@ -67,6 +70,12 @@ fun AddServerScreen(vm: AppViewModel, onBack: () -> Unit, onOpen: (String) -> Un
             adding.typedFolder = null
         }, onDismiss = { picking = false })
     }
+    if (pickingBackups) {
+        FolderPickerDialog(vm, t("back.folder"), adding.backFolder.ifBlank { null }, onPick = {
+            pickingBackups = false
+            adding.backFolder = it
+        }, onDismiss = { pickingBackups = false })
+    }
     Scaffold(containerColor = colors.sheet, topBar = { Bar(t("mobile.add.title"), onBack = leave) }) { padding ->
         LazyColumn(contentPadding = ScreenPadding, verticalArrangement = Gap, modifier = Modifier.padding(padding).fillMaxSize()) {
             adding.task?.let { job ->
@@ -87,6 +96,7 @@ fun AddServerScreen(vm: AppViewModel, onBack: () -> Unit, onOpen: (String) -> Un
                         Item(t("add.way_new"), info = t("mobile.add.way_new_hint"), onClick = { adding.begin(AddServer.NEW) })
                         Item(t("add.way_modpack"), info = t("mobile.add.way_modpack_hint"), onClick = { adding.begin(AddServer.MODPACK) })
                         Item(t("add.way_have"), info = t("mobile.add.way_have_hint"), onClick = { adding.begin(AddServer.HAVE) })
+                        Item(t("back.title"), info = t("mobile.add.way_back_hint"), onClick = { adding.begin(AddServer.BACK) })
                     }
                 }
                 return@LazyColumn
@@ -97,6 +107,7 @@ fun AddServerScreen(vm: AppViewModel, onBack: () -> Unit, onOpen: (String) -> Un
             when (way) {
                 AddServer.NEW -> newServer(vm, adding, options) { picking = true }
                 AddServer.MODPACK -> fromModpack(vm, adding, options) { picking = true }
+                AddServer.BACK -> bringBack(vm, adding, options, onPickBackups = { pickingBackups = true }) { picking = true }
                 else -> alreadyThere(vm, adding, options) { picking = true }
             }
             adding.addedLines.forEach { line -> item { Note(line, color = colors.text) } }
@@ -387,5 +398,74 @@ private fun LazyListScope.alreadyThere(vm: AppViewModel, adding: AddServerPages,
                 ) { Text(t(if (adding.busy == "add") "add.adding" else "add.submit")) }
             }
         }
+    }
+}
+
+private fun LazyListScope.bringBack(
+    vm: AppViewModel,
+    adding: AddServerPages,
+    options: NewServerOptions,
+    onPickBackups: () -> Unit,
+    onPickFolder: () -> Unit,
+) {
+    item { SectionTitle(t("back.title")) }
+    item {
+        val strings = vm.strings
+        Card {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Gap) {
+                Text(t("back.intro"), color = LocalColors.current.text2)
+                OutlinedTextField(
+                    value = adding.backFolder,
+                    onValueChange = { adding.backFolder = it.take(260) },
+                    label = { Text(t("back.folder")) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedButton(onClick = onPickBackups) { Text(t("mobile.add.pick_folder")) }
+                OutlinedButton(onClick = { adding.readBackups(strings) }, enabled = adding.busy == null && adding.backFolder.isNotBlank()) {
+                    Text(t(if (adding.busy == "back_read") "bring.reading" else "bring.read"))
+                }
+            }
+        }
+    }
+    val found = adding.backFound ?: return
+    item {
+        val strings = vm.strings
+        Card {
+            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                for (server in found) {
+                    Tick(
+                        server.name,
+                        checked = adding.backTicked[server.id] == true,
+                        subtitle = BringBack.about(strings, server, Display.dateTime(strings, server.backupAt)),
+                        enabled = server.problem == null,
+                    ) { adding.backTicked[server.id] = it }
+                    if (server.problem == null && BringBack.needsVersion(server)) {
+                        OutlinedTextField(
+                            value = adding.backVersions[server.id].orEmpty(),
+                            onValueChange = { adding.backVersions[server.id] = it.take(64) },
+                            label = { Text(t("back.version")) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+    item {
+        Card {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Gap) {
+                folderField(vm, adding, t("back.where"), t("back.where_hint"), onPickFolder)
+            }
+        }
+    }
+    rulesStep(vm, adding, options, "java")
+    item {
+        Button(
+            onClick = { adding.bringBack(vm.strings) },
+            enabled = adding.busy == null,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        ) { Text(t("back.button")) }
     }
 }
