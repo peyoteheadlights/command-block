@@ -621,6 +621,7 @@ class MainWindow(FramelessWindow):
     HELPER_SYNC_MS = 300_000  # the helping PC refreshes its key list this often
     OWN_UPDATE_FIRST_MS = 60_000  # a moderator's PC: the first update check
     OWN_UPDATE_POLL_MS = 3_600_000  # then is a day up? (self_update.due)
+    ME_RETRY_MS = 2_000  # who is signed in didn't load: ask again after this
 
     def __init__(self, agent: AgentClient, pc: WindowsPC, dark: bool | None = None) -> None:
         super().__init__(pc)
@@ -1838,8 +1839,19 @@ class MainWindow(FramelessWindow):
         self.refresh()
         self.mode_picked = False
         self.run(self.agent.preferences, self.mode_loaded, lambda _e: None)
-        self.run(self.agent.me, self.me_loaded, lambda _e: None)
+        self.load_me()
         self.run(self.agent.version, self.version_loaded, lambda _e: None)
+
+    def load_me(self) -> None:
+        """Who is signed in. No role's buttons show until this answers, so a
+        failed ask is tried again while still signed in."""
+
+        def failed(exc: Exception) -> None:
+            log.warning("couldn't load the signed-in account: %s", exc)
+            if self.agent.token and not isinstance(exc, SignedOut):
+                QTimer.singleShot(self.ME_RETRY_MS, self.load_me)
+
+        self.run(self.agent.me, self.me_loaded, failed)
 
     def signed_in_once(self) -> None:
         """From the installer: kept signed in, then the Tailscale step."""
