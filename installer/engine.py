@@ -52,6 +52,8 @@ from .uninstall import servers_inside
 INSTALL, UPDATE, REPAIR, MIGRATE = "install", "update", "repair", "migrate"
 OLD_COPY_RECORD = "old-copy.json"
 UPDATE_RESULT = "last-update.json"
+# Install answers kept in the install record for updates and repairs.
+REMEMBERED_ANSWERS = ("start_with_pc", "allow_devices", "server_ports_only")
 # Kept in the data folder while a new install is unfinished: only then may
 # the password it saved be replaced by the one typed on a try again.
 INSTALL_UNFINISHED = "install-unfinished"
@@ -272,10 +274,12 @@ class Engine:
         self.previous_launch: dict[str, str] | None = None
         self.stopped_servers: list[str] = []
         self.agent_stopped = False
+        self.startup_paused = False
         self.certificate_renewed = False
         self.server_user_made = False  # set once step_server_user made it
         self.starter_stopped = False  # the starter service, stopped to replace its files
         self.notes: list[str] = []
+        self._keep_install_answers()
         self._plan()
 
     # ------------------------------------------------------------ paths
@@ -290,6 +294,16 @@ class Engine:
     @property
     def existing(self) -> bool:
         return self.c.action in (UPDATE, REPAIR, MIGRATE)
+
+    def _keep_install_answers(self) -> None:
+        """Updates and repairs don't ask these again, so the answers given at
+        install (kept in the install record) are used instead of defaults."""
+        if not (self.existing and self.c.found):
+            return
+        record = appinfo.install_record(self.c.found.program_dir) or {}
+        for key in REMEMBERED_ANSWERS:
+            if isinstance(record.get(key), bool):
+                setattr(self.c, key, record[key])
 
     # ------------------------------------------------------------ plan
     def _plan(self) -> None:
@@ -334,6 +348,30 @@ class Engine:
 
     # ------------------------------------------------------------ run
     def run(self) -> Result:
+        """Every way out gives a Result: the window, the quiet run and the
+        apps (last-update.json) all wait for one."""
+        try:
+            return self._run()
+        except Exception as exc:
+            result = Result(
+                ok=False,
+                action=self.c.action,
+                version=self.version,
+                message="Something unexpected went wrong. The log has the details.",
+                details=self.log.scrub(f"{type(exc).__name__}: {exc}"),
+                log_path=str(self.log.path),
+            )
+            self._record_result(result)
+            if self.existing:
+                self._resume_startup()
+            self._reopen_app()
+            try:
+                self.log.write("install_crashed", traceback=traceback.format_exc()[-4000:])
+            except Exception:
+                pass
+            return result
+
+    def _run(self) -> Result:
         self.log.write(
             "install_started",
             version=self.version,
@@ -490,26 +528,10 @@ class Engine:
             return None
 
     def _record_result(self, result: Result) -> None:
-        """Where the apps read how the last update went."""
-        try:
-            folder = layout.updates_dir(self.c.data_root)
-            folder.mkdir(parents=True, exist_ok=True)
-            (folder / UPDATE_RESULT).write_text(
-                json.dumps({**result.to_dict(), "from_app": self.c.from_app}, indent=2),
-                encoding="utf-8",
-            )
-        except OSError:
-            pass
+        record_result(self.c, result)
 
     def _reopen_app(self) -> None:
-        """An update from the app closed the desktop app; open it again,
-        whether the update worked or was put back."""
-        if not self.c.from_app or self.c.agent_only:
-            return
-        try:
-            self.system.reopen_app(self.c.program_dir if self.c.connect_only else None)
-        except Exception as exc:
-            self.log.write("app_not_reopened", error=str(exc))
+        reopen_app(self.system, self.c, self.log)
 
     # ------------------------------------------------------------ steps
     def step_check(self) -> str | None:
@@ -559,7 +581,20 @@ class Engine:
             self.system.remove_old_startup()
         return skipped
 
+    def _pause_startup(self) -> None:
+        # The task's keep-alive starts the app again within a minute, even
+        # one that wasn't running, so it is off until the install is done.
+        self.startup_paused = True
+        if not self.system.pause_startup():
+            self.log.write("startup_task_not_paused")
+
+    def _resume_startup(self) -> None:
+        if self.startup_paused and not self.system.resume_startup():
+            self.log.write("startup_task_not_resumed")
+        self.startup_paused = False
+
     def _stop(self) -> str | None:
+        self._pause_startup()
         port, tls, token = self._settings()
         if not self.system.agent_answers(port, tls):
             return "The server panel wasn't running."
@@ -618,6 +653,7 @@ class Engine:
             "version": self.version,
             "data_root": str(self.c.data_root),
             "installed_by": "installer",
+            **{key: getattr(self.c, key) for key in REMEMBERED_ANSWERS},
         }
         if self.c.connect_only:
             record["connect_only"] = True
@@ -1016,6 +1052,7 @@ class Engine:
             "working_directory": str(self.c.program_dir),
         }
         self.system.register_startup(launch, mode)
+        self.startup_paused = False  # registering makes an enabled task
         self.log.write("startup_task", mode=mode, **launch)
         return None
 
@@ -1128,10 +1165,12 @@ class Engine:
         done). None means nothing had been changed that needed it."""
         changed = self.new_program_created or self.created_settings
         if not changed and not self.agent_stopped and not self.stopped_servers:
+            self._resume_startup()
             return None, "Nothing had been changed yet."
         actions = []
         try:
             if not changed and not self.agent_stopped:
+                self._resume_startup()
                 # Only Minecraft servers were stopped, through the app,
                 # which is still running: start them again.
                 port, tls, token = self._settings()
@@ -1141,6 +1180,7 @@ class Engine:
                 self.log.write("rolled_back", actions=actions)
                 return True, "; ".join(actions)
             port, tls, _ = self._settings()
+            self._pause_startup()
             self.system.stop_agent(port, tls)
             if self.new_program_created:
                 shutil.rmtree(self.c.program_dir, ignore_errors=True)
@@ -1173,6 +1213,7 @@ class Engine:
                 self.system.register_startup(launch, self.previous_launch.get("mode") or "manual")
                 actions.append("pointed the startup task back at the old copy")
             if self.existing:
+                self._resume_startup()
                 self.system.start_agent()
                 port, tls, token = self._settings()
                 if self.system.wait_for_agent(port, tls):
@@ -1186,10 +1227,37 @@ class Engine:
                     self.log.write("rollback_incomplete", actions=actions)
                     return False, "; ".join(actions)
         except Exception as exc:
+            if self.existing:
+                self._resume_startup()
             self.log.write("rollback_failed", error=f"{type(exc).__name__}: {exc}", actions=actions)
             return False, "; ".join([*actions, f"then: {exc}"])
         self.log.write("rolled_back", actions=actions)
         return True, "; ".join(actions)
+
+
+def record_result(c: Choices, result: Result) -> None:
+    """Where the apps read how the last update went."""
+    try:
+        folder = layout.updates_dir(c.data_root)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / UPDATE_RESULT).write_text(
+            json.dumps({**result.to_dict(), "from_app": c.from_app}, indent=2),
+            encoding="utf-8",
+        )
+    except OSError:
+        pass
+
+
+def reopen_app(system: System, c: Choices, log: InstallLog | None = None) -> None:
+    """An update from the app closed the desktop app; open it again,
+    whether the update worked or was put back."""
+    if not c.from_app or c.agent_only:
+        return
+    try:
+        system.reopen_app(c.program_dir if c.connect_only else None)
+    except Exception as exc:
+        if log:
+            log.write("app_not_reopened", error=str(exc))
 
 
 def _rename_when_free(source: Path, target: Path, tries: int = 10) -> None:

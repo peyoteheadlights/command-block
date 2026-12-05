@@ -90,6 +90,14 @@ def test_not_after_a_crash_or_another_problem(ready, client, monkeypatch):
     assert ask(client)["show"] is True
 
 
+def test_checking_for_problems_keeps_the_owners_snoozes(ready, client):
+    ctx = next(iter(ready.servers.values()))
+    snoozes = {"dismissed": [], "snoozed": {"addon_suggestion": "fp"}}
+    ctx.db.set_setting(recommendations.STATE_KEY, snoozes)
+    assert ask(client)["show"] is True
+    assert ctx.db.get_setting(recommendations.STATE_KEY) == snoozes
+
+
 def test_not_after_a_failed_backup(ready, client, monkeypatch):
     ctx = next(iter(ready.servers.values()))
     monkeypatch.setattr(ctx.backups, "list_backups", lambda: [{"status": "failed"}])

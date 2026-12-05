@@ -31,6 +31,10 @@ class SystemError_(RuntimeError):
 
 
 LOOPBACK = "127.0.0.1"
+# Shared by every setup on this PC, whoever runs it (the update task runs
+# in another Windows session, so the name is Global).
+SETUP_MUTEX = "Global\\CommandBlockSetup"
+ERROR_ALREADY_EXISTS = 183
 
 
 def contact_host(network_host: str | None) -> str:
@@ -75,6 +79,29 @@ class System:
     # The address the app listens on (contact_host); callers set it from the
     # settings before asking the app anything.
     host: str = LOOPBACK
+
+    # ------------------------------------------------------------ one setup at a time
+    _setup_lock = None
+
+    def hold_setup_lock(self) -> bool:
+        """Take the named mutex every setup on this PC shares, kept until
+        this process ends. False when another setup holds it. A setup that
+        may not make a Global name (connecting only, no Administrator
+        rights) goes on: it doesn't touch the shared folders."""
+        if not IS_WINDOWS or self._setup_lock is not None:
+            return True
+        import ctypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateMutexW.restype = ctypes.c_void_p
+        handle = kernel32.CreateMutexW(None, False, SETUP_MUTEX)
+        if not handle:
+            return True
+        if ctypes.get_last_error() == ERROR_ALREADY_EXISTS:
+            kernel32.CloseHandle(ctypes.c_void_p(handle))
+            return False
+        System._setup_lock = handle
+        return True
 
     # ------------------------------------------------------------ tools
     def run(self, args: list[str], timeout: float = 120) -> tuple[int, str, str]:
@@ -187,6 +214,22 @@ class System:
                 "Windows didn't start the server panel.",
                 f"schtasks /Run exited {code}: {(err or out).strip()}",
             )
+
+    def pause_startup(self) -> bool:
+        """Turn the startup task off so its keep-alive can't start the app
+        while its files are replaced. False when Windows refused."""
+        return self._change_startup("/DISABLE")
+
+    def resume_startup(self) -> bool:
+        return self._change_startup("/ENABLE")
+
+    def _change_startup(self, switch: str) -> bool:
+        # The task may still carry the old copy's name.
+        codes = [
+            self.run(["schtasks.exe", "/Change", "/TN", name, switch])[0]
+            for name in (autostart.TASK_NAME, autostart.OLD_TASK_NAME)
+        ]
+        return 0 in codes
 
     # ------------------------------------------------------------ registration
     def register_startup(self, launch: dict[str, str], mode: str) -> dict[str, Any]:

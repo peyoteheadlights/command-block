@@ -17,7 +17,7 @@ from agent.events import EventBus
 from agent.minecraft.process import MinecraftServer
 from agent.mods.dependencies import describe_range, valid_identifier
 from agent.mods.manager import ModError, ModManager
-from agent.mods.modrinth import ModrinthNotFound
+from agent.mods.modrinth import ModrinthError, ModrinthNotFound
 
 from .test_mods import make_jar
 
@@ -322,6 +322,23 @@ async def test_a_dependency_missing_from_modrinth_is_explained(mods, config):
     use(mods, {})
     plan = await mods.deps.plan()
     assert plan["unresolvable"][0]["reason"] == "Not found on Modrinth. Install it manually."
+
+
+async def test_a_failed_search_is_not_remembered_as_not_found(mods, config):
+    fake = use(mods, {"secret-lib": {"project_id": "P9", "title": "Secret Lib", "versions": []}})
+    real_project = fake.project
+
+    async def gone(id_or_slug):
+        raise ModrinthNotFound("Modrinth doesn't have that.")
+
+    async def down(*args, **kwargs):
+        raise ModrinthError("Modrinth isn't answering.")
+
+    fake.project, fake.search = gone, down
+    with pytest.raises(ModrinthError):
+        await mods.deps.resolve_project("secret-lib")
+    fake.project = real_project
+    assert (await mods.deps.resolve_project("secret-lib"))["project_id"] == "P9"
 
 
 async def test_malicious_identifiers_are_refused(mods, config):
