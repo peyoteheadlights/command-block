@@ -156,8 +156,10 @@ def test_the_page_paints_small_and_large_and_moderators_get_the_level_roles(qapp
         )
 
     wait_for_window(qapp, tick)
-    tick().setChecked(False)
-    button(page, "Save Levels").click()
+    # A reload rebuilds the Levels box, so untick and save on the same one.
+    box = tick()
+    box.setChecked(False)
+    button(box.parentWidget(), "Save Levels").click()
     wait_for(
         lambda: core.db.get_setting("discord_levels", {}).get(GUILD_ID, {}).get("announce") is False
     )

@@ -4,6 +4,8 @@ real agent with the fake Minecraft servers."""
 
 from __future__ import annotations
 
+import threading
+
 import pytest
 
 from .fake_pc import FakePC
@@ -121,6 +123,82 @@ def test_chat_shows_what_players_say_live_and_sends_as_server(qapp, agent_http):
     wait_for(qapp, lambda: "Server: welcome" in page.chat.toPlainText())
     # Same as the console: cleared when the agent answers, maybe after the line.
     wait_for(qapp, lambda: page.message.text() == "")
+
+
+def test_an_older_chat_answer_does_not_wipe_a_live_line(qapp, agent_http):
+    headers = running(qapp, agent_http)
+    window = signed_in_on(qapp, agent_http)
+    page = open_page(qapp, window, "Players and chat")
+    wait_for(qapp, lambda: page.send.isEnabled())
+    real, asked, newer_back = window.agent.on, [], threading.Event()
+
+    def on(sid, method, path, body=None, slow=False):
+        answer = real(sid, method, path, body, slow)
+        if path.startswith("/chat?"):
+            asked.append(path)
+            if len(asked) == 1:
+                newer_back.wait(15)  # the first answer comes back last
+            else:
+                newer_back.set()
+        return answer
+
+    window.agent.on = on
+    page.load()
+    wait_for(qapp, lambda: asked)
+    command(agent_http, headers, "fakechat Alex hello there")
+    wait_for(qapp, lambda: "Alex: hello there" in page.chat.toPlainText())
+    page.load()
+    wait_for(qapp, lambda: not window._tasks)
+    assert "Alex: hello there" in page.chat.toPlainText()
+
+
+CHAT = "/api/servers/survival/chat"
+
+
+def test_chat_said_while_the_live_feed_was_away_shows_once_it_is_back(qapp, agent_http):
+    headers = running(qapp, agent_http)
+    window = signed_in_on(qapp, agent_http)
+    page = open_page(qapp, window, "Players and chat")
+    wait_for(qapp, lambda: page.send.isEnabled())
+    tps = "/api/servers/survival/tps"
+    wait_for(
+        qapp, lambda: agent_http.get(tps, headers=headers).json()["state"] == "active", 15, 0.2
+    )
+    window.feed.stop()
+    wait_for(qapp, lambda: not any(t.name == "live feed" for t in threading.enumerate()))
+    # Nothing left that would reload the page anyway.
+    wait_for(qapp, lambda: not window.soon.isActive() and not window._tasks)
+    command(agent_http, headers, "fakechat Alex anyone here")
+    wait_for(qapp, lambda: "anyone here" in agent_http.get(CHAT, headers=headers).text, 15, 0.2)
+    window.feed.start()
+    wait_for(qapp, lambda: "Alex: anyone here" in page.chat.toPlainText())
+
+
+def test_chat_said_while_the_feed_was_away_shows_even_if_the_first_alerts_failed(
+    qapp, agent_http, monkeypatch
+):
+    from desktop.agent import AgentClient, Unreachable
+
+    real, tries = AgentClient.alerts, []
+
+    def alerts(self, after=0):
+        tries.append(after)
+        if len(tries) == 1:
+            raise Unreachable("Can't reach the agent.")
+        return real(self, after)
+
+    monkeypatch.setattr(AgentClient, "alerts", alerts)
+    headers = running(qapp, agent_http)
+    window = signed_in_on(qapp, agent_http)
+    page = open_page(qapp, window, "Players and chat")
+    wait_for(qapp, lambda: page.send.isEnabled() and tries)
+    window.feed.stop()
+    wait_for(qapp, lambda: not any(t.name == "live feed" for t in threading.enumerate()))
+    wait_for(qapp, lambda: not window.soon.isActive() and not window._tasks)
+    command(agent_http, headers, "fakechat Alex anyone here")
+    wait_for(qapp, lambda: "anyone here" in agent_http.get(CHAT, headers=headers).text, 15, 0.2)
+    window.feed.start()
+    wait_for(qapp, lambda: "Alex: anyone here" in page.chat.toPlainText())
 
 
 def test_chat_lines_from_before_the_page_opened_are_loaded(qapp, agent_http):
