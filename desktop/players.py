@@ -96,6 +96,7 @@ class PlayersPage(Page):
         self.lines: dict[str, QLabel] = {}  # action id -> its line under "Sent to the server"
         self.stats: dict[tuple[str, str], str] = {}  # (server, player) -> their stats, while open
         self.heard: list[dict] = []  # chat lines that came live since /chat was asked
+        self.chat_asked = 0  # how many times /chat was asked, so only the last answer shows
         self.notice = label(text("players.start_first"), "notice")
         self.notice.hide()  # until the agent says the server is off
         self.column.addWidget(self.notice)
@@ -221,7 +222,16 @@ class PlayersPage(Page):
         self.ask("GET", "/players/hours", self.show_hours, lambda _e: self.hours_card.hide())
         if self.may("console.read"):
             self.heard = []
-            self.ask("GET", "/chat?lines=200", self.show_chat, lambda _e: None)
+            self.chat_asked += 1
+            asked = self.chat_asked
+            # Answers can come back out of order. An older one would wipe a
+            # line that came live after it was asked, so only the last counts.
+            self.ask(
+                "GET",
+                "/chat?lines=200",
+                lambda data: self.show_chat(data) if asked == self.chat_asked else None,
+                lambda _e: None,
+            )
         self.chat_card.setVisible(self.may("console.read"))
         if self.may("players.manage"):
             self.ask("GET", "/discord-links", self.show_links, lambda _e: None)

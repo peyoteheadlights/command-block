@@ -125,6 +125,33 @@ def test_chat_shows_what_players_say_live_and_sends_as_server(qapp, agent_http):
     wait_for(qapp, lambda: page.message.text() == "")
 
 
+def test_an_older_chat_answer_does_not_wipe_a_live_line(qapp, agent_http):
+    headers = running(qapp, agent_http)
+    window = signed_in_on(qapp, agent_http)
+    page = open_page(qapp, window, "Players and chat")
+    wait_for(qapp, lambda: page.send.isEnabled())
+    real, asked, newer_back = window.agent.on, [], threading.Event()
+
+    def on(sid, method, path, body=None, slow=False):
+        answer = real(sid, method, path, body, slow)
+        if path.startswith("/chat?"):
+            asked.append(path)
+            if len(asked) == 1:
+                newer_back.wait(15)  # the first answer comes back last
+            else:
+                newer_back.set()
+        return answer
+
+    window.agent.on = on
+    page.load()
+    wait_for(qapp, lambda: asked)
+    command(agent_http, headers, "fakechat Alex hello there")
+    wait_for(qapp, lambda: "Alex: hello there" in page.chat.toPlainText())
+    page.load()
+    wait_for(qapp, lambda: not window._tasks)
+    assert "Alex: hello there" in page.chat.toPlainText()
+
+
 CHAT = "/api/servers/survival/chat"
 
 
