@@ -1,0 +1,65 @@
+name: Safety notes
+
+# Signs data/catalog.json with the data key and puts it, with its signature,
+# on the "data" pre-release the apps read it from (agent/notes.py). Runs when
+# the file changes on main, or by hand (docs/releases.md).
+on:
+  push:
+    branches: [main]
+    paths: [data/catalog.json]
+  workflow_dispatch:
+
+# Nothing by default; each job asks for only what it needs.
+permissions: {}
+
+jobs:
+  # The data key is only in this job, which installs nothing but the app's
+  # own (hash-locked) libraries and can't write to the repo.
+  sign:
+    name: Sign the notes file
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version-file: .python-version
+      - run: python -m pip install --require-hashes -r requirements.lock
+      - name: Sign
+        env:
+          MCSC_DATA_SIGNING_KEY: ${{ secrets.MCSC_DATA_SIGNING_KEY }}
+        run: python scripts/sign_notes.py data/catalog.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: notes
+          path: |
+            data/catalog.json
+            data/catalog.json.sig
+          if-no-files-found: error
+
+  publish:
+    name: Put it on the data pre-release
+    needs: sign
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # the only job that can write: it uploads the two files
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: notes
+          path: notes
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view data --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create data --repo "$GITHUB_REPOSITORY" --prerelease \
+              --target "$GITHUB_SHA" --title "Safety notes" \
+              --notes "The signed safety notes file Command Block reads (data/catalog.json)."
+          gh release upload data --repo "$GITHUB_REPOSITORY" --clobber \
+            notes/catalog.json notes/catalog.json.sig

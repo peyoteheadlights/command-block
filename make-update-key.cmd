@@ -33,7 +33,7 @@ if errorlevel 1 (
     goto :done
 )
 :run
-%PY% scripts\make_update_key.py --github
+%PY% scripts\make_update_key.py --github %*
 set "CODE=%ERRORLEVEL%"
 :done
 rem When double-clicked, keep the window open so the result can be read.
