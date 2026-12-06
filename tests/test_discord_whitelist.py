@@ -389,6 +389,53 @@ def test_ignored_and_removed_addresses_and_a_gone_add_on(agent, fake, monkeypatc
     stop(agent)
 
 
+def test_an_allowed_address_stays_on_the_add_ons_list_until_it_can_be_taken_off(
+    agent,  # noqa: F811
+    fake,  # noqa: F811
+    monkeypatch,
+):
+    monkeypatch.setenv(wl.KEY_ENV, "A" * 43 + "=")
+    set_up(agent)
+    core = core_of(agent)
+    ctx = online(agent)
+    played(core, "Alex", ALEX, 2)
+    has_addons(monkeypatch, "ipwl")
+    refused(agent)
+    row = wait_for(lambda: core.db.query_one("SELECT * FROM ip_addresses"))
+    address = f"/api/servers/test/whitelist/addresses/{row['id']}"
+    assert agent.post(address, json={"answer": "allow"}).status_code == 200
+    wait_for(lambda: ctx.player_actions.recent()[0].state == "done")
+    # Ignore only answers a new address: an allowed one stays allowed.
+    ignored = agent.post(address, json={"answer": "ignore"})
+    assert ignored.status_code == 400 and "new" in ignored.json()["detail"]
+    assert core.db.query_one("SELECT state FROM ip_addresses")["state"] == "allowed"
+    # Offline, the add-on can't take it off its list, so the row stays.
+    stop(agent)
+    removed = agent.delete(address)
+    assert removed.status_code == 400 and "Start" in removed.json()["detail"]
+    assert core.db.query_one("SELECT state FROM ip_addresses")["state"] == "allowed"
+
+
+def test_a_whitelist_removal_that_could_not_be_sent_is_tried_again(
+    agent,  # noqa: F811
+    fake,  # noqa: F811
+    monkeypatch,
+):
+    from agent.minecraft.playeractions import PlayerActionError
+
+    core = core_of(agent)
+    ctx = online(agent)
+    core.db.set_setting(wl.REMOVALS_KEY, {"test": ["Alex", "Sam"]})
+
+    async def broken(kind, name):
+        raise PlayerActionError("The server didn't answer.")
+
+    monkeypatch.setattr(ctx.player_actions, "send", broken)
+    call(agent, core.whitelist._later, ctx, wl.REMOVALS_KEY, "whitelist_remove")
+    assert core.db.get_setting(wl.REMOVALS_KEY, {}) == {"test": ["Alex", "Sam"]}
+    stop(agent)
+
+
 def test_minecrafts_own_refusal_counts_only_when_the_name_was_allowed(
     agent,  # noqa: F811
     fake,  # noqa: F811

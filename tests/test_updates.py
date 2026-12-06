@@ -592,6 +592,23 @@ def test_an_update_the_installer_turned_down_fails_the_job(
     assert job["state"] == "failed" and "Not enough disk space" in job["message"]
 
 
+def test_a_second_install_click_waits_for_the_update_already_running(
+    multi_client, github, installed, task_runs
+):
+    multi_client.post("/api/updates/check")
+    first = multi_client.post("/api/updates/install")
+    assert first.status_code == 200, first.text
+    second = multi_client.post("/api/updates/install")
+    assert second.status_code == 409, second.text
+    assert "finish" in second.json()["detail"]
+    for _ in range(200):
+        if task_runs:
+            break
+        time.sleep(0.05)
+    finished(multi_client, ok=True)
+    assert wait(multi_client, first.json()["job"]["id"])["state"] == "succeeded"
+
+
 def test_an_installer_that_never_starts_fails_the_job(
     multi_client, github, installed, task_runs, monkeypatch
 ):

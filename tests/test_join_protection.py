@@ -752,6 +752,26 @@ def test_start_when_someone_joins_wakes_a_slept_server_once(agent):
         socket.create_connection(("127.0.0.1", public), timeout=1)
 
 
+def test_a_slept_server_that_wont_start_on_join_alerts_the_owner(agent, monkeypatch):
+    from agent.minecraft.process import ServerError
+
+    settings(agent, **{"server.start_on_join": True})
+    ctx = ctx_of(agent)
+    public = ctx.core.ports.port_of(ctx).port
+    ctx.server.stopped_for_sleep = True
+    wait_for(lambda: ctx.core.guard.status(ctx)["asleep"])
+
+    async def broken(**kwargs):
+        raise ServerError("Java isn't installed")
+
+    monkeypatch.setattr(ctx.server, "start", broken)
+    assert asyncio.run(join(public, "Steve"))[0] == "out"
+    failed = wait_for(lambda: alerts(agent, "start_failed"))[0]
+    assert "Java isn't installed" in failed["message"] and failed["level"] == "error"
+    starts = [r for r in ctx.db.audit_entries() if r.get("action") == "start_on_join"]
+    assert starts[0]["result"] == "failed"
+
+
 def test_launch_mode_needs_a_set_up_server_and_ends_by_itself(agent):
     (Path(ctx_of(agent).config.server_dir) / "world" / "level.dat").unlink()
     response = agent.post(f"{BASE}/join-protection/launch", json={"hours": 24, "players": 100})
@@ -787,6 +807,25 @@ def test_blocks_can_be_added_and_removed_and_are_kept(agent):
     )
     assert response.status_code == 200
     assert agent.get(f"{BASE}/join-protection").json()["blocks"] == []
+
+
+def test_blocks_made_by_the_guard_and_the_owner_at_once_are_all_kept(agent):
+    import threading
+
+    ctx = ctx_of(agent)
+    hub = ctx.core.guard
+
+    def blocks(first: int) -> None:
+        for n in range(first, first + 25):
+            hub.block(ctx, f"198.51.100.{n}", "admin")
+
+    threads = [threading.Thread(target=blocks, args=(n * 25,)) for n in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(hub.technical(ctx)["blocks"]) == 200
+    assert len(ctx.db.get_setting("join_blocks")) == 200
 
 
 def test_size_follows_who_its_for_and_the_owners_pick(agent):

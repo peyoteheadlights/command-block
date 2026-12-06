@@ -35,6 +35,12 @@ RELAUNCHED = "--relaunched-from-temp"
 REMOVE_LEFTOVERS = "--remove-leftovers"
 # installer/apply_update.py's staging folder: "<program folder>.update".
 UPDATE_FOLDER_SUFFIX = ".update"
+# The same names as installer/layout.py and engine.py (this file uses only
+# the standard library): where an update from the app reads how it went.
+UPDATES = "updates"
+RESULT_FILE = "last-update.json"
+REOPEN_TASK = "Command Block reopen"
+DESKTOP_EXE = "CommandBlock.exe"
 
 
 def bundle_dir() -> Path:
@@ -74,6 +80,63 @@ def message(text: str) -> None:
         ctypes.windll.user32.MessageBoxW(None, text, "Command Block setup", 0x10)
     else:
         print(text, file=sys.stderr)
+
+
+def reopen_app(program: Path | None = None) -> None:
+    """Open the desktop app again with its reopen task. A copy for
+    connecting only has no task, so it starts the app from ``program``."""
+    if os.name != "nt":
+        return
+    try:
+        if program is None:
+            subprocess.run(
+                ["schtasks.exe", "/Run", "/TN", REOPEN_TASK],
+                capture_output=True,
+                creationflags=NO_WINDOW,
+            )
+        else:
+            detached = 0x00000008
+            subprocess.Popen(
+                [str(program / DESKTOP_EXE), "--after-update"],
+                creationflags=detached,
+                close_fds=True,
+            )
+    except OSError:
+        pass
+
+
+def update_failed(args: list[str], version: str, text: str) -> None:
+    """An update from the app runs with no one watching and after the app
+    was closed for it: say how it went where the app reads it, and open
+    the app again."""
+    program = Path(args[args.index("--program-dir") + 1])
+    record = json.loads((program / "install.json").read_text(encoding="utf-8"))
+    folder = Path(record["data_root"]) / UPDATES
+    folder.mkdir(parents=True, exist_ok=True)
+    result = {
+        "ok": False,
+        "action": "update",
+        "version": version,
+        "failed_step": "unpack",
+        "message": text,
+        "rolled_back": None,
+        "from_app": True,
+    }
+    (folder / RESULT_FILE).write_text(json.dumps(result, indent=2), encoding="utf-8")
+    reopen_app(program if record.get("connect_only") else None)
+
+
+def failed(args: list[str], manifest: dict, text: str) -> int:
+    """Show why setup.exe stopped, or, for an update from the app, tell the
+    app and open it again."""
+    if "--from-app" not in args:
+        message(text)
+        return 3
+    try:
+        update_failed(args, str(manifest.get("version") or ""), text)
+    except Exception:
+        reopen_app()
+    return 3
 
 
 def remove_leftovers(folder: Path, tries: int = 120, wait: float = 0.5) -> int:
@@ -125,18 +188,22 @@ def main() -> int:
         return subprocess.call([str(copy), RELAUNCHED, "--program-dir", str(me.parent), *args])
 
     folder = bundle_dir()
+    manifest: dict = {}
     try:
         manifest = json.loads((folder / "payload.json").read_text(encoding="utf-8"))
         staging = Path(tempfile.mkdtemp(prefix="mcsc-setup-files-", dir=unpack_parent(me)))
         program = unpack(folder / "payload.zip", manifest, staging)
     except Exception as exc:
-        message(f"The setup file couldn't be opened: {exc}")
-        return 3
+        text = f"The setup file couldn't be opened: {exc}"
+        return failed(args, manifest, text)
     try:
         return subprocess.call(
             [str(program / "mcsc.exe"), "setup", "--setup-exe", str(me), *args],
             creationflags=NO_WINDOW,
         )
+    except OSError as exc:
+        text = f"The setup couldn't start: {exc}"
+        return failed(args, manifest, text)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
 

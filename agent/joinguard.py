@@ -149,6 +149,11 @@ def at_home(host: str) -> bool:
     return any(ip in net for net in HOME_NETS if net.version == ip.version)
 
 
+# The guard's thread and the agent's thread both change the block lists and
+# the join log: they take this lock first.
+STATE_LOCK = threading.RLock()
+
+
 # ---------------------------------------------------------------- the rules
 class Rules:
     """One server's limits, blocks, burst rule and Join queue."""
@@ -177,11 +182,12 @@ class Rules:
     # -- per address ------------------------------------------------------
     def refused(self, key: str, host: str) -> str | None:
         """Why this address may not connect at all, or None."""
-        block = self.blocks.get(key)
-        if block and block["until"] is not None and block["until"] <= self.clock():
-            block["until"] = 0.0  # ran out; "times" is kept so the next one is longer
-        if block and block["until"] != 0.0:
-            return "blocked"
+        with STATE_LOCK:
+            block = self.blocks.get(key)
+            if block and block["until"] is not None and block["until"] <= self.clock():
+                block["until"] = 0.0  # ran out; "times" is kept so the next one is longer
+            if block and block["until"] != 0.0:
+                return "blocked"
         if self.home_only and not at_home(host):
             return "home_only"
         return None
@@ -211,46 +217,50 @@ class Rules:
 
     def broke(self, key: str, why: str) -> bool:
         """Count one limit break. True when it blocked the address."""
-        now = self.clock()
-        self.count_away()
-        seen = self.breaks.setdefault(key, deque())
-        while seen and now - seen[0] >= BREAK_WINDOW:
-            seen.popleft()
-        seen.append(now)
-        if len(seen) < BREAKS_TO_BLOCK:
-            return False
-        seen.clear()
-        times = (self.blocks.get(key) or {}).get("times", 0) + 1
-        length = min(FIRST_BLOCK * 2 ** (times - 1), LONGEST_BLOCK)
-        self.block(key, now + length, why, "guard", times)
-        return True
+        with STATE_LOCK:
+            now = self.clock()
+            self.count_away()
+            seen = self.breaks.setdefault(key, deque())
+            while seen and now - seen[0] >= BREAK_WINDOW:
+                seen.popleft()
+            seen.append(now)
+            if len(seen) < BREAKS_TO_BLOCK:
+                return False
+            seen.clear()
+            times = (self.blocks.get(key) or {}).get("times", 0) + 1
+            length = min(FIRST_BLOCK * 2 ** (times - 1), LONGEST_BLOCK)
+            self.block(key, now + length, why, "guard", times)
+            return True
 
     def block(
         self, key: str, until: float | None, why: str, by: str, times: int | None = None
     ) -> None:
-        old = self.blocks.get(key) or {}
-        self.blocks[key] = {
-            "until": until,
-            "times": times if times is not None else old.get("times", 0),
-            "why": why,
-            "by": by,
-            "since": self.clock(),
-        }
-        self.on_block(key, self.blocks[key])
+        with STATE_LOCK:
+            old = self.blocks.get(key) or {}
+            self.blocks[key] = {
+                "until": until,
+                "times": times if times is not None else old.get("times", 0),
+                "why": why,
+                "by": by,
+                "since": self.clock(),
+            }
+            self.on_block(key, self.blocks[key])
 
     def unblock(self, key: str) -> bool:
-        if self.blocks.pop(key, None) is None:
-            return False
-        self.on_block(key, None)
-        return True
+        with STATE_LOCK:
+            if self.blocks.pop(key, None) is None:
+                return False
+            self.on_block(key, None)
+            return True
 
     def block_list(self) -> list[dict[str, Any]]:
         now = self.clock()
-        return [
-            {"address": key, **block}
-            for key, block in sorted(self.blocks.items())
-            if block["until"] is None or block["until"] > now
-        ]
+        with STATE_LOCK:
+            return [
+                {"address": key, **block}
+                for key, block in sorted(self.blocks.items())
+                if block["until"] is None or block["until"] > now
+            ]
 
     def count_away(self) -> None:
         day = time.strftime("%Y-%m-%d", time.localtime(self.clock()))
@@ -800,8 +810,9 @@ class Listener:
 
     def remember(self, name: str, key: str, result: str) -> None:
         row = {"name": name, "address": key, "result": result, "ts": time.time()}
-        self.log.append(row)
-        self.unsaved.append(row)
+        with STATE_LOCK:
+            self.log.append(row)
+            self.unsaved.append(row)
 
 
 class _Prefixed:
@@ -1279,8 +1290,24 @@ class GuardHub:
                 return
             try:  # the port stays answered until the start takes it (before_launch)
                 await ctx.server.start(actor="someone joining")
-            except ServerError as exc:
-                log.info("a slept server couldn't be woken: %s", exc)
+            except Exception as exc:
+                if not isinstance(exc, ServerError):
+                    log.exception("start on join failed")
+                why = str(exc) or type(exc).__name__
+                ctx.db.audit(
+                    "start_on_join",
+                    user="someone joining",
+                    target=ctx.name,
+                    result="failed",
+                    detail=why,
+                )
+                await ctx.bus.publish(
+                    Event(
+                        type="start_failed",
+                        level="error",
+                        message=f"Someone tried to join, but the server didn't start: {why}",
+                    )
+                )
                 return
             ctx.db.audit("start_on_join", user="someone joining", target=ctx.name)
 
@@ -1342,7 +1369,8 @@ class GuardHub:
         from .whitelist import mask
 
         for server_id, listener in self.listeners.items():
-            rows, listener.unsaved = listener.unsaved, []
+            with STATE_LOCK:
+                rows, listener.unsaved = listener.unsaved, []
             if not rows:
                 continue
             db = self.core.db
@@ -1379,7 +1407,9 @@ class GuardHub:
     def address_of(self, ctx: ServerContext, name: str) -> str | None:
         """The address a name last joined from on this run, or None."""
         listener = self.listeners.get(ctx.server_id)
-        for row in reversed(listener.log if listener else ()):
+        with STATE_LOCK:
+            rows = list(listener.log) if listener else []
+        for row in reversed(rows):
             if row["name"].lower() == name.lower():
                 return str(row["address"])
         return None

@@ -530,6 +530,17 @@ def test_a_github_release_link_lists_its_files_and_installs_the_one_picked(paper
     )
     assert (folder / "TreePlugin-1.3.jar").is_file()
 
+    # Back to 1.2: the 1.3 release is offered again.
+    saved = client.get("/api/mods/versions/TreePlugin", headers=headers).json()["versions"]
+    old = next(v for v in saved if v["filename"] == "TreePlugin-1.2.jar")
+    client.post(
+        "/api/mods/rollback",
+        json={"mod_id": "TreePlugin", "archive_path": old["archive_path"]},
+        headers=headers,
+    ).raise_for_status()
+    plan = client.get("/api/mods/update-all", headers=headers).json()
+    assert [u["latest_version"] for u in plan["updates"]] == ["v1.3"]
+
 
 @pytest.mark.parametrize(
     "url",

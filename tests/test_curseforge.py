@@ -311,6 +311,7 @@ def test_install_checks_sha1_records_only_ids_and_adds_needed_mods(fabric, relay
         "project": "curseforge:394468",
         "version_id": "curseforge:394468-5001",
         "version": "lithium 0.11.0",
+        "sha256": hashlib.sha256(relay.jar(5001)).hexdigest(),
     }
 
 

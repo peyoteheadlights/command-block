@@ -17,11 +17,12 @@ from pathlib import Path
 
 import pytest
 
-from agent import datafolder
+from agent import appinfo, datafolder
 from agent.config import SECRET_ENV_KEYS
 from agent.security.auth import hash_password
 from installer import detect, engine, fileops, layout, restorepoint, uninstall
 from installer import serveruser as serveruser_setup
+from installer import system as installer_system
 from installer.engine import Choices, Engine
 from installer.progress import Progress
 
@@ -43,9 +44,14 @@ class FakeSystem:
         self.fail_start = False
         self.start_count = 0
         self.task_launch = None
+        self.task_enabled = True
+        self.other_setup_running = False
 
     def is_admin(self):
         return True
+
+    def hold_setup_lock(self):
+        return not self.other_setup_running
 
     def agent_answers(self, port, tls=True):
         self.hosts_asked.append(self.host)
@@ -75,8 +81,21 @@ class FakeSystem:
         self.running = False
         return True
 
+    def pause_startup(self):
+        self.calls.append(("pause_startup",))
+        self.task_enabled = False
+        return True
+
+    def resume_startup(self):
+        self.calls.append(("resume_startup",))
+        self.task_enabled = True
+        return True
+
     def start_agent(self):
         self.calls.append(("start_agent",))
+        if not self.task_enabled:
+            # Like schtasks /Run on a disabled task.
+            raise installer_system.SystemError_("the startup task is disabled")
         self.start_count += 1
         # A failing update: the new version never answers, the old one does.
         self.running = not (self.fail_start and self.start_count == 1)
@@ -84,6 +103,7 @@ class FakeSystem:
     def register_startup(self, launch, mode):
         self.calls.append(("register_startup", launch["command"], mode))
         self.task_launch = {**launch, "mode": mode}
+        self.task_enabled = True  # schtasks /Create makes an enabled task
         return {}
 
     def previous_startup_launch(self):
@@ -381,6 +401,9 @@ def test_a_setup_ps1_install_is_moved_verified_and_left_in_place(tmp_path, place
         "version": "1.2.0",
         "data_root": str(places["data"]),
         "installed_by": "installer",
+        "start_with_pc": True,
+        "allow_devices": True,
+        "server_ports_only": True,
     }
     assert detect.classify(places["program"]).kind == detect.INSTALLER
 
@@ -717,6 +740,111 @@ def test_a_failed_update_rolls_back_to_the_restore_point(tmp_path, places, progr
     assert last["ok"] is False and last["rolled_back"] is True
 
 
+def test_the_startup_task_cannot_start_the_old_copy_while_it_is_replaced(places, program_files):
+    found = make_installer_copy(places, "1.0.0")
+    system = FakeSystem()
+    system.running = True
+    enabled_while_copying = []
+    real_close = system.close_app
+
+    def close_and_check():
+        enabled_while_copying.append(system.task_enabled)
+        real_close()
+
+    system.close_app = close_and_check
+    choices = Choices(
+        action=engine.UPDATE, program_dir=places["program"], data_root=places["data"], found=found
+    )
+    _, result, _ = run_engine(choices, program_files, system)
+
+    assert result.ok, result.message
+    assert enabled_while_copying == [False]
+    names = [c[0] for c in system.calls]
+    assert names.index("pause_startup") < names.index("stop_agent")
+    assert system.task_enabled
+
+
+def test_a_rolled_back_update_turns_the_startup_task_back_on(places, program_files):
+    found = make_installer_copy(places, "1.0.0")
+    system = FakeSystem()
+    system.running = True
+    system.fail_start = True
+    choices = Choices(
+        action=engine.UPDATE, program_dir=places["program"], data_root=places["data"], found=found
+    )
+    _, result, _ = run_engine(choices, program_files, system)
+
+    assert result.rolled_back is True, result.rollback_detail
+    assert system.task_enabled
+    names = [c[0] for c in system.calls]
+    last_stop = len(names) - 1 - names[::-1].index("stop_agent")
+    assert "pause_startup" in names[:last_stop]
+    assert names.index("resume_startup", last_stop) < len(names) - 1 - names[::-1].index(
+        "start_agent"
+    )
+
+
+def test_a_roll_back_that_fails_halfway_still_turns_the_startup_task_back_on(
+    places, program_files, monkeypatch
+):
+    found = make_installer_copy(places, "1.0.0")
+    system = FakeSystem()
+    system.running = True
+    system.fail_start = True
+
+    def broken(point):
+        raise OSError("the settings copy is gone")
+
+    monkeypatch.setattr(engine.restorepoint, "restore", broken)
+    choices = Choices(
+        action=engine.UPDATE, program_dir=places["program"], data_root=places["data"], found=found
+    )
+    _, result, _ = run_engine(choices, program_files, system)
+
+    assert result.rolled_back is False
+    assert system.task_enabled
+
+
+def test_an_update_that_crashes_turns_the_startup_task_back_on(places, program_files):
+    found = make_installer_copy(places, "1.0.0")
+    system = FakeSystem()
+    system.running = True
+
+    def crash(port, tls):
+        raise RuntimeError("something nobody expected")
+
+    system.stop_agent = crash
+    choices = Choices(
+        action=engine.UPDATE, program_dir=places["program"], data_root=places["data"], found=found
+    )
+    _, result, _ = run_engine(choices, program_files, system)
+
+    assert not result.ok and "unexpected" in result.message
+    assert system.task_enabled
+
+
+def test_an_update_failing_before_anything_changed_turns_the_startup_task_back_on(
+    places, program_files
+):
+    found = make_installer_copy(places, "1.0.0")
+    system = FakeSystem()
+    system.running = True
+
+    def refuse(port, tls):
+        system.calls.append(("stop_agent",))
+        return False
+
+    system.stop_agent = refuse
+    choices = Choices(
+        action=engine.UPDATE, program_dir=places["program"], data_root=places["data"], found=found
+    )
+    _, result, _ = run_engine(choices, program_files, system)
+
+    assert not result.ok
+    assert system.called("pause_startup")
+    assert system.task_enabled
+
+
 # ====================================================================
 # a new install, and its log
 # ====================================================================
@@ -916,6 +1044,125 @@ def test_the_setup_file_refuses_paths_outside_its_folder(tmp_path):
     with pytest.raises(RuntimeError, match="unsafe path"):
         bootstrap.unpack(archive, {"files": {}}, tmp_path / "out")
     assert not (tmp_path / "evil.txt").exists()
+
+
+def test_a_setup_file_that_cant_unpack_during_an_app_update_says_so_and_reopens_the_app(
+    tmp_path, places, monkeypatch
+):
+    from installer import bootstrap
+
+    make_installer_copy(places, "1.0.0")
+    shown, reopened = [], []
+    monkeypatch.setattr(bootstrap, "bundle_dir", lambda: tmp_path / "empty")  # no payload
+    monkeypatch.setattr(bootstrap, "message", shown.append)
+    monkeypatch.setattr(bootstrap, "reopen_app", lambda: reopened.append(True))
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "setup.exe",
+            bootstrap.RELAUNCHED,
+            "--update",
+            "--quiet",
+            "--from-app",
+            "--program-dir",
+            str(places["program"]),
+        ],
+    )
+
+    assert bootstrap.main() == 3
+    assert shown == []  # nobody sees a box under the update task
+    assert reopened == [True]
+    last = json.loads((places["data"] / "updates" / engine.UPDATE_RESULT).read_text())
+    assert last["ok"] is False and last["from_app"] is True
+    assert last["failed_step"] == "unpack" and "couldn't be opened" in last["message"]
+
+
+def test_a_setup_that_cant_start_during_an_app_update_says_so_and_reopens_the_app(
+    tmp_path, places, monkeypatch
+):
+    from installer import bootstrap
+
+    make_installer_copy(places, "1.0.0")
+    (tmp_path / "bundle").mkdir()
+    (tmp_path / "bundle" / "payload.json").write_text('{"version": "2.0.0"}')
+    reopened = []
+    monkeypatch.setattr(bootstrap, "bundle_dir", lambda: tmp_path / "bundle")
+    monkeypatch.setattr(bootstrap, "unpack", lambda *a: tmp_path / "program")
+    monkeypatch.setattr(bootstrap, "reopen_app", lambda program=None: reopened.append(program))
+
+    def blocked(*a, **k):
+        raise OSError("blocked by antivirus")
+
+    monkeypatch.setattr(bootstrap.subprocess, "call", blocked)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "setup.exe",
+            bootstrap.RELAUNCHED,
+            "--update",
+            "--quiet",
+            "--from-app",
+            "--program-dir",
+            str(places["program"]),
+        ],
+    )
+
+    assert bootstrap.main() == 3
+    assert reopened == [None]
+    last = json.loads((places["data"] / "updates" / engine.UPDATE_RESULT).read_text())
+    assert last["ok"] is False and last["version"] == "2.0.0"
+    assert "blocked by antivirus" in last["message"]
+
+
+def test_a_failed_update_of_a_connect_only_copy_opens_the_app_itself(places, monkeypatch):
+    from installer import bootstrap
+
+    make_installer_copy(places, "1.0.0")
+    record = json.loads((places["program"] / "install.json").read_text())
+    (places["program"] / "install.json").write_text(json.dumps({**record, "connect_only": True}))
+    reopened = []
+    monkeypatch.setattr(bootstrap, "reopen_app", lambda program=None: reopened.append(program))
+
+    bootstrap.update_failed(["--program-dir", str(places["program"])], "2.0.0", "broken")
+    assert reopened == [places["program"]]  # a connect-only copy has no reopen task
+
+
+def test_the_setup_file_names_the_same_places_as_the_installer():
+    from installer import bootstrap
+
+    assert bootstrap.REOPEN_TASK == layout.REOPEN_TASK
+    assert bootstrap.RESULT_FILE == engine.UPDATE_RESULT
+    assert bootstrap.DESKTOP_EXE == appinfo.DESKTOP_EXE
+    assert layout.updates_dir(Path("x")) == Path("x") / bootstrap.UPDATES
+
+
+def test_a_crash_outside_the_steps_still_ends_with_a_result_and_reopens_the_app(
+    places, program_files, monkeypatch
+):
+    found = make_installer_copy(places, "1.0.0")
+    system = FakeSystem()
+    system.running = True
+    reopened = []
+    system.reopen_app = lambda program_dir=None: reopened.append(True)
+    choices = Choices(
+        action=engine.UPDATE,
+        program_dir=places["program"],
+        data_root=places["data"],
+        found=found,
+        from_app=True,
+    )
+    eng = Engine(choices, program_files, system=system, version="1.2.0")
+
+    def broken():
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(eng.progress, "complete", broken)
+    result = eng.run()
+
+    assert not result.ok and "disk full" in result.details
+    assert reopened == [True]
+    last = json.loads((places["data"] / "updates" / engine.UPDATE_RESULT).read_text())
+    assert last["ok"] is False and last["from_app"] is True
 
 
 def test_a_failed_lock_down_fails_the_password_step_and_rolls_back(
@@ -1382,6 +1629,76 @@ def connect_wizard(program_files, system, **args):
     return wizard.Wizard(argparse.Namespace(**values), system=system)
 
 
+def test_a_second_setup_waits_for_the_one_already_running(places, program_files, monkeypatch):
+    from installer import wizard
+
+    monkeypatch.setattr(
+        wizard.detect, "probe_windows", lambda: {"task_folder": None, "registry_folder": None}
+    )
+    make_installer_copy(places, "1.0.0")
+    system = FakeSystem()
+    system.other_setup_running = True
+    reopened = []
+    system.reopen_app = lambda program_dir=None: reopened.append(True)
+    args = wizard.build_parser().parse_args(
+        [
+            "--quiet",
+            "--update",
+            "--from-app",
+            "--program-dir",
+            str(places["program"]),
+            "--source",
+            str(program_files),
+        ]
+    )
+    w = wizard.Wizard(args, system=system)
+    assert w.start({})["problem"] == wizard.ALREADY_RUNNING
+    assert w.engine is None and not system.called("stop_agent")
+
+    # The quiet update from the app tells the app and opens it again.
+    assert wizard.quiet(w) == 1
+    assert reopened == [True]
+    last = json.loads((places["data"] / "updates" / engine.UPDATE_RESULT).read_text())
+    assert last["ok"] is False and last["from_app"] is True
+    assert last["message"] == wizard.ALREADY_RUNNING
+    assert (places["program"] / "CommandBlockAgent.exe").read_bytes() == b"old agent"
+
+
+def test_a_quiet_update_that_cant_start_tells_the_app_and_opens_it_again(
+    places, program_files, monkeypatch
+):
+    from installer import wizard
+
+    monkeypatch.setattr(
+        wizard.detect, "probe_windows", lambda: {"task_folder": None, "registry_folder": None}
+    )
+    make_installer_copy(places, "1.0.0")
+    system = FakeSystem()
+    reopened = []
+    system.reopen_app = lambda program_dir=None: reopened.append(True)
+
+    def no_log(folder):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(wizard, "InstallLog", no_log)
+    args = wizard.build_parser().parse_args(
+        [
+            "--quiet",
+            "--update",
+            "--from-app",
+            "--program-dir",
+            str(places["program"]),
+            "--source",
+            str(program_files),
+        ]
+    )
+
+    assert wizard.quiet(wizard.Wizard(args, system=system)) == 1
+    assert reopened == [True]
+    last = json.loads((places["data"] / "updates" / engine.UPDATE_RESULT).read_text())
+    assert last["ok"] is False and "disk full" in last["message"]
+
+
 def test_connect_only_goes_in_the_persons_own_folders_with_its_two_choices(
     program_files, monkeypatch
 ):
@@ -1780,3 +2097,59 @@ def test_a_new_install_tried_again_uses_the_password_typed_last(places, program_
     env = (places["data"] / "config" / ".env").read_text()
     saved = env.split("MCSC_ADMIN_PASSWORD_HASH=")[1].split("\n")[0]
     assert verify_password("a different long password", saved)
+
+
+def test_pausing_the_startup_task_turns_off_both_task_names():
+    from installer import autostart
+    from installer.system import System
+
+    ran = []
+
+    class Recording(System):
+        def run(self, args, timeout=120):
+            ran.append(args)
+            # Only the current name is registered on this PC.
+            return (0, "", "") if args[3] == autostart.TASK_NAME else (1, "", "not found")
+
+    assert Recording().pause_startup() is True
+    assert Recording().resume_startup() is True
+    assert ["schtasks.exe", "/Change", "/TN", autostart.TASK_NAME, "/DISABLE"] in ran
+    assert ["schtasks.exe", "/Change", "/TN", autostart.OLD_TASK_NAME, "/DISABLE"] in ran
+    assert ["schtasks.exe", "/Change", "/TN", autostart.TASK_NAME, "/ENABLE"] in ran
+
+    class Refused(System):
+        def run(self, args, timeout=120):
+            return 1, "", "Access is denied."
+
+    assert Refused().pause_startup() is False
+
+
+def test_an_update_keeps_the_firewall_and_startup_answers_given_at_install(
+    tmp_path, places, program_files
+):
+    choices = new_install(places, start_with_pc=False, allow_devices=False, server_ports_only=False)
+    _, result, _ = run_engine(choices, program_files)
+    assert result.ok, result.message
+    record = json.loads((places["program"] / "install.json").read_text())
+    assert record["start_with_pc"] is False
+    assert record["allow_devices"] is False
+    assert record["server_ports_only"] is False
+
+    # An update asks nothing, so its choices hold the defaults.
+    found = detect.classify(places["program"])
+    system = FakeSystem()
+    system.running = True
+    system.task_launch = None  # the task was removed by hand since
+    update = Choices(
+        action=engine.UPDATE, program_dir=places["program"], data_root=places["data"], found=found
+    )
+    _, result, _ = run_engine(update, program_files, system, version="1.3.0")
+
+    assert result.ok, result.message
+    assert not system.called("firewall")
+    assert not system.called("server_ports")
+    assert ("register_startup", str(places["program"] / "CommandBlockAgent.exe"), "manual") in [
+        c[:3] for c in system.calls
+    ]
+    record = json.loads((places["program"] / "install.json").read_text())
+    assert record["allow_devices"] is False

@@ -1422,13 +1422,15 @@ class MainWindow(FramelessWindow):
 
     def alert_clicked(self, key: str, action: str) -> None:
         """A Windows alert, or one of its buttons, was clicked. Restart
-        restarts the server without opening the window; anything else
-        opens the alert's page (several at once: the bell)."""
+        counts down and restarts the server without opening the window;
+        anything else opens the alert's page (several at once: the bell)."""
         alert = self.popped.get(key)
         if action in ("start", "no") and alert:
             self.answer_start_request(alert, action == "start")
             return
         if action == "restart" and alert:
+            if not self.restart_countdown():
+                return
             server = str(alert["server_id"])
             self.run(
                 lambda: self.agent.server_action(server, "restart"),
