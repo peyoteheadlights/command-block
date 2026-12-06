@@ -61,7 +61,7 @@ CONFIRM = "REPLACE"
 class Key:
     file: Path  # where the public half goes
     name: str  # the line in that file
-    secret: str  # the GitHub secret the private half goes to
+    github_name: str  # the GitHub secret the private half goes to
     batch: str
     refused: str  # what copies with the old key refuse
 
@@ -132,9 +132,9 @@ def github_problem(
     return None
 
 
-def secret_exists(repo: str, run: Run, secret: str = GITHUB_NAME) -> bool:
+def secret_exists(repo: str, run: Run, name: str = GITHUB_NAME) -> bool:
     listed = run(["secret", "list", "--repo", repo])
-    return any(line.split("\t")[0].strip() == secret for line in listed.stdout.splitlines())
+    return any(line.split("\t")[0].strip() == name for line in listed.stdout.splitlines())
 
 
 def to_github(
@@ -161,8 +161,8 @@ def to_github(
     existing = []
     if built_in_key(signing_file, key):
         existing.append(f"{shown} already has a public key.")
-    if secret_exists(repo, run, key.secret):
-        existing.append(f"GitHub already has the secret {key.secret}.")
+    if secret_exists(repo, run, key.github_name):
+        existing.append(f"GitHub already has the secret {key.github_name}.")
     if existing:
         print("\n".join(existing))
         print(
@@ -175,14 +175,14 @@ def to_github(
             return 1
 
     private, public = signing.new_key()
-    saved = run(["secret", "set", key.secret, "--repo", repo], stdin=private)
+    saved = run(["secret", "set", key.github_name, "--repo", repo], stdin=private)
     if saved.returncode != 0:
         detail = (saved.stderr or saved.stdout).strip()
         print(f"GitHub didn't take the secret:\n    {detail}\nNothing was changed.")
         return 1
     write_public_key(public, signing_file, key)
 
-    print(f"\nDone. The private key is saved on GitHub as the secret {key.secret}")
+    print(f"\nDone. The private key is saved on GitHub as the secret {key.github_name}")
     print(f"for {repo}. It isn't in any file on this PC.")
     print(f"The public key was written to {shown}.\n")
     answer = ask("Show the private key once, to keep a copy in your password manager? [y/N] ")
@@ -210,7 +210,7 @@ def print_only(key: Key = UPDATE) -> int:
     print("Private key (save it now; it isn't shown again or written anywhere):\n")
     print(f"    {private}\n")
     print("1. GitHub > Settings > Secrets and variables > Actions > New repository secret")
-    print(f"   Name: {key.secret}   Value: the line above")
+    print(f"   Name: {key.github_name}   Value: the line above")
     print("2. Save the same line in your password manager.")
     print(f"\nThe public key was written to {key.file.relative_to(ROOT)}. Commit that change.")
     return 0
