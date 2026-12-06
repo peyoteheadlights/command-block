@@ -51,6 +51,30 @@ Never paste the private key into an issue, a chat, a commit or a log.
 people to install that release by hand once
 ([security](security.md#the-signing-key)).
 
+## Once: the data key
+
+The safety notes file (`data/catalog.json`, see `agent/notes.py`) has its
+own key, so a leaked one can at worst show false warnings, never push an
+update. Double-click **`make-data-key.cmd`** in the project folder. It works
+like `make-update-key.cmd`: the private half becomes the secret
+`MCSC_DATA_SIGNING_KEY`, the public half goes into `agent/notes.py`
+(`DATA_PUBLIC_KEY`), and an existing key is only replaced when you type
+`REPLACE`. Commit `agent/notes.py`; copies built from then on read the
+notes.
+
+## Publishing the safety notes
+
+`.github/workflows/notes.yml` signs `data/catalog.json` and uploads it with
+`catalog.json.sig` to the `data` pre-release (made on its first run). It
+runs when the file changes on main, or by hand:
+
+```powershell
+gh workflow run notes.yml --repo peyoteheadlights/command-block
+```
+
+Raise `serial` every time: apps refuse a number lower than one they have
+seen. It refuses to sign a file the app would refuse.
+
 ## Every release
 
 1. **Version.** Set `__version__` in `agent/__init__.py`. Bump the middle

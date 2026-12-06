@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from agent import signing
-from scripts import make_update_key, release_check, sign_release
+from scripts import make_update_key, release_check, sign_notes, sign_release
 
 ROOT = Path(__file__).resolve().parent.parent
 REPO = "owner/repo"
@@ -196,3 +196,82 @@ def test_signing_names_the_batch_file_when_the_secret_is_missing(monkeypatch, ca
     monkeypatch.delenv("MCSC_UPDATE_SIGNING_KEY", raising=False)
     assert sign_release.main(["setup.exe"]) == 1
     assert "make-update-key.cmd" in capsys.readouterr().out
+
+
+@pytest.fixture
+def notes_copy(tmp_path):
+    from agent import notes
+
+    copy = tmp_path / "notes.py"
+    copy.write_text(Path(notes.__file__).read_text(encoding="utf-8"), encoding="utf-8")
+    return copy
+
+
+def test_the_data_key_goes_to_its_own_secret_and_into_notes(notes_copy, capsys):
+    gh = FakeGh()
+    key = make_update_key.DATA
+    # The built-in test key counts as a key: REPLACE is still asked for.
+    assert (
+        make_update_key.to_github(
+            REPO, signing_file=notes_copy, key=key, run=gh, which=has_gh, ask=answers("")
+        )
+        == 1
+    )
+    assert gh.stored() == []
+    assert (
+        make_update_key.to_github(
+            REPO, signing_file=notes_copy, key=key, run=gh, which=has_gh, ask=answers("REPLACE", "")
+        )
+        == 0
+    )
+    [(args, private)] = [(a, s) for a, s in gh.calls if a[:2] == ["secret", "set"]]
+    assert args[2] == "MCSC_DATA_SIGNING_KEY"
+    assert signing.public_key_of(private) == make_update_key.built_in_key(notes_copy, key)
+    out = capsys.readouterr().out
+    assert private not in out and "git add agent/notes.py" in out
+
+
+def test_the_data_batch_file_runs_the_update_one_with_data():
+    text = (ROOT / "make-data-key.cmd").read_text(encoding="utf-8")
+    assert 'make-update-key.cmd" --data' in text and "pause" in text
+    assert r"scripts\make_update_key.py --github %*" in (ROOT / "make-update-key.cmd").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_notes_are_signed_only_with_a_built_in_data_key_and_only_when_good(monkeypatch, tmp_path):
+    from agent import notes
+
+    private, public = signing.new_key()
+    document = tmp_path / "catalog.json"
+    document.write_bytes((ROOT / "data" / "catalog.json").read_bytes())
+    with pytest.raises(SystemExit, match="isn't the key built into"):
+        sign_notes.sign_notes(document, private)
+
+    monkeypatch.setattr(notes, "DATA_PUBLIC_KEY", public)
+    sig = sign_notes.sign_notes(document, private)
+    found = notes.check(document.read_bytes(), sig.read_text("utf-8"), [public], 0, 0, "99.0.0")
+    assert found.serial >= 1
+
+    sig.unlink()
+    document.write_text('{"schema": 1}', encoding="utf-8")
+    with pytest.raises(SystemExit, match="would refuse"):
+        sign_notes.sign_notes(document, private)
+    assert not sig.exists()
+
+
+def test_signing_notes_names_the_batch_file_when_the_secret_is_missing(monkeypatch, capsys):
+    monkeypatch.delenv("MCSC_DATA_SIGNING_KEY", raising=False)
+    assert sign_notes.main(["catalog.json"]) == 1
+    assert "make-data-key.cmd" in capsys.readouterr().out
+
+
+def test_the_data_key_is_only_in_the_notes_sign_job():
+    import json
+
+    import yaml
+
+    flow = yaml.safe_load((ROOT / ".github" / "workflows" / "notes.yml").read_text("utf-8"))
+    holders = [n for n, job in flow["jobs"].items() if "MCSC_DATA_SIGNING_KEY" in json.dumps(job)]
+    assert holders == ["sign"]
+    assert set(flow["jobs"]["sign"]["permissions"].values()) == {"read"}

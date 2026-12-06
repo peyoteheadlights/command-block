@@ -941,9 +941,9 @@ never fetched. Its known problems for Diagnose server
 (`agent/knownproblems.py`) are a short pattern (200 characters, must
 compile, only ever searched with, on text cut to 2000 characters), a plain
 sentence and the name of a change the app already has; data can't add a
-new kind of change, and each change still checks the server and asks first. Until the real data key exists the built-in key is a test key
-whose private half was never kept, so every copy refuses every file and
-says "Couldn't check for safety notes".
+new kind of change, and each change still checks the server and asks first. While the built-in key is the first test key, whose private half was never
+kept, every copy refuses every file and says "Couldn't check for safety
+notes". `make-data-key.cmd` makes the real key (docs/releases.md).
 
 Nothing downloaded is executed by the agent, with the documented exceptions
 under Command injection: the loader installer, Chunker (shipped with the
