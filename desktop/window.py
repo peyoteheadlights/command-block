@@ -1301,8 +1301,9 @@ class MainWindow(FramelessWindow):
                 lambda _e: None,
             )
             # Chat and console lines said while the feed was away only come
-            # back when the open page loads again.
-            self.parts_due = True
+            # back when the open page loads again. Not on the first connect,
+            # the page has just loaded.
+            self.parts_due = self.parts_due or self.caught_up
             self.soon.start()
         elif kind == "event":
             event = message.get("event") or {}
