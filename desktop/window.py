@@ -645,6 +645,7 @@ class MainWindow(FramelessWindow):
         self.alerts: list[dict] = []  # newest first, as the bell lists them
         self.last_alert = 0  # the newest alert id seen, to catch up after a reconnect
         self.caught_up = False  # the alerts from before signing in are loaded
+        self.feed_was_up = False  # the feed connected once since signing in
         self.read_up_to = 0  # how far this account has read the alerts, on any device
         self.popped: dict[str, dict] = {}  # the alert behind each Windows alert, by id
         self.allowed: dict[str, list[str]] = {}  # server id -> what this account may do
@@ -1303,7 +1304,8 @@ class MainWindow(FramelessWindow):
             # Chat and console lines said while the feed was away only come
             # back when the open page loads again. Not on the first connect,
             # the page has just loaded.
-            self.parts_due = self.parts_due or self.caught_up
+            self.parts_due = self.parts_due or self.feed_was_up
+            self.feed_was_up = True
             self.soon.start()
         elif kind == "event":
             event = message.get("event") or {}
@@ -1868,7 +1870,7 @@ class MainWindow(FramelessWindow):
         """Back to the sign-in screen, forgetting any saved sign-in."""
         self.feed.stop()
         self.alerts, self.last_alert, self.read_up_to, self.popped = [], 0, 0, {}
-        self.caught_up = False
+        self.caught_up = self.feed_was_up = False
         self.allowed, self.role, self.user = {}, None, None
         self.account_permissions = []
         self.pc.set_setting("help_wake", "")  # a signed-out PC helps no more
