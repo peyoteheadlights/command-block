@@ -65,6 +65,7 @@ def test_workflows_ask_for_least_permissions():
                 assert (path.name, name) in {
                     ("release.yml", "publish"),
                     ("companion-release.yml", "github"),
+                    ("notes.yml", "publish"),
                 }, (path.name, name)
 
 

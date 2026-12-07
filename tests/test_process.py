@@ -101,12 +101,14 @@ async def test_auto_restart_after_crash(make_config):
     await server.start()
     await server.wait_online(timeout=15)
     await server.send_command("crash")
+    # Right after "crash" the state is still the old ONLINE, so wait for the
+    # event that only comes once the restarted server is up.
     for _ in range(200):
         await asyncio.sleep(0.1)
-        if server.state is ServerState.ONLINE:
+        if [e for e in events if e.type == "server_recovered"]:
             break
-    assert server.state is ServerState.ONLINE
     assert [e for e in events if e.type == "server_recovered"]
+    assert server.state is ServerState.ONLINE
     await server.stop()
 
 

@@ -2,10 +2,12 @@
 
 ```powershell
 pip install -r requirements-dev.lock
-python -m pytest -q
+python -m pytest -q -n auto
 ```
 
-About 380 tests, a little over a minute.
+`-n auto` (pytest-xdist) runs one test worker per CPU core. About 3,400
+tests, around 12 minutes on a 4-core PC. Without `-n auto` they run one at a
+time, which takes about three times as long.
 
 ## Lint, format and type check
 
@@ -50,7 +52,8 @@ and Dependabot **pull requests** off; update the locks as in "Pinned
 versions" above.
 
 One of the test runs prints the coverage per file
-(`python -m pytest --cov=agent --cov=installer --cov-report=term:skip-covered`).
+(`python -m pytest -n auto --cov=agent --cov=installer --cov-report=term:skip-covered`).
+Every run lists its 20 slowest tests at the end of the log (`--durations=20`).
 There is no minimum; it shows which code no test reaches.
 
 ## What is safe about the tests

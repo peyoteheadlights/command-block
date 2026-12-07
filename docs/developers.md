@@ -130,7 +130,7 @@ tests/              automated tests, with a fake Minecraft server
 
 ```powershell
 pip install -r requirements-dev.lock
-python -m pytest -q
+python -m pytest -q -n auto
 python -m ruff check . ; python -m ruff format --check . ; python -m mypy
 ```
 

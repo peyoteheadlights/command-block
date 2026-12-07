@@ -73,9 +73,10 @@ MAX_BYTES = 256 * 1024
 MAX_ENTRIES = 1000
 # The public half of the data key (Ed25519, base64), separate from the
 # update key in agent/signing.py: a leaked data key can at worst show false
-# warnings, never push an app update. Until the real key is made this is a
-# test key whose private half was never kept, so every notes file is refused.
-DATA_PUBLIC_KEY = "vZnoR6H+G814CoAo7RhKmRFQDw4XBXewsIXg7USbTME="
+# warnings, never push an app update. make-data-key.cmd writes it
+# (docs/releases.md); while it is the first test key, whose private half was
+# never kept, every notes file is refused.
+DATA_PUBLIC_KEY = "NmvovLo3gebwMKw9U14XJnMgIlZNS7guACXKbhT1lfM="
 # Room for the next key, so the key can be changed without a release.
 DATA_NEXT_KEY = ""
 NOTES_URL = f"https://github.com/{downloads.REPO}/releases/download/data/catalog.json"
