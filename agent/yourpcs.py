@@ -125,8 +125,8 @@ def _reachable(me: dict[str, Any]) -> bool:
 
 
 class Ways:
-    """How this PC reaches another of the owner's PCs, in the order the apps
-    use: its home Wi-Fi address, its address, then the meeting point. The
+    """How this PC reaches another of the owner's PCs: its home Wi-Fi address
+    and its address at the same time, then the meeting point. The
     meeting point's way stays open for the next call."""
 
     def __init__(self, proof_key: Callable[[], str]) -> None:
@@ -147,18 +147,31 @@ class Ways:
                 return ca_pinned_context(host, port, extras["ca"], pc_name(extras["id"]), seconds)
             return pinned_context(host, port, where["fingerprint"], seconds)
 
+        async def attempt(host: str, seconds: float) -> tuple[str, int, ssl.SSLContext]:
+            try:
+                return host, port, await asyncio.to_thread(pin, host, port, seconds)
+            except WrongCertificate as exc:
+                if host == home and host != address:
+                    raise OSError(f"Can't reach {home}:{port}.") from exc  # another network's PC
+                raise
+
         ways = [(home, min(HOME_SECONDS, timeout))] if home and home != address else []
         if address:
             ways.append((address, timeout))
+        # Try them at the same time: a home address that isn't there (away
+        # from home, or a refused port on Windows) must not slow the address.
+        tries = [asyncio.create_task(attempt(host, seconds)) for host, seconds in ways]
         problem: OSError | None = None
-        for host, seconds in ways:
-            try:
-                return host, port, await asyncio.to_thread(pin, host, port, seconds)
-            except OSError as exc:
-                if host == home and isinstance(exc, WrongCertificate):
-                    exc = OSError(f"Can't reach {home}:{port}.")  # another network's PC
-                if not isinstance(problem, WrongCertificate):
-                    problem = exc
+        try:
+            for finished in asyncio.as_completed(tries):
+                try:
+                    return await finished
+                except OSError as exc:
+                    if not isinstance(problem, WrongCertificate):
+                        problem = exc
+        finally:
+            for task in tries:
+                task.cancel()
         if all(extras.get(k) for k in ("mp", "id", "ca")):
             try:
                 local = await self._tunnel(extras)

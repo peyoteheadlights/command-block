@@ -3,6 +3,9 @@ then the meeting point, with the PC's own key for the direct way."""
 
 from __future__ import annotations
 
+import socket
+import time
+
 import pytest
 
 from agent.security.auth import direct_proof
@@ -55,3 +58,24 @@ async def test_a_far_pc_is_reached_through_the_meeting_point_and_the_way_is_kept
 async def test_a_pc_with_no_way_left_says_so(tmp_path):
     with pytest.raises(OSError):
         await Ways(lambda: KEY).reach({"address": DEAD, "port": 9, "fingerprint": "0" * 64}, 1)
+
+
+async def test_a_home_address_that_never_answers_doesnt_slow_the_address(
+    served,  # noqa: F811 (the fixture imported above)
+    tmp_path,
+):
+    server = served()
+    silent = socket.create_server(("127.0.0.4", server.port))  # takes the connection, never answers
+    try:
+        where = {
+            "address": "127.0.0.1",
+            "port": server.port,
+            "fingerprint": "0" * 64,
+            "extras": {"id": PC_ID, "ca": ca_pin(tmp_path), "home": "127.0.0.4"},
+        }
+        started = time.monotonic()
+        host, _, _ = await Ways(lambda: KEY).reach(where, 2)
+        assert host == "127.0.0.1"
+        assert time.monotonic() - started < 1, "the address doesn't wait for the home address"
+    finally:
+        silent.close()
