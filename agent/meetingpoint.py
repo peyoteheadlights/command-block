@@ -433,7 +433,7 @@ class MeetingPoint:
         for count in ("connections", "turn"):
             part = usage.get(count)
             level = part.get("level") if isinstance(part, dict) else None
-            if LEVELS.get(level, 0) <= self._told.get(count, 0):
+            if not isinstance(level, str) or LEVELS.get(level, 0) <= self._told.get(count, 0):
                 continue
             self._told[count] = LEVELS[level]
             at = local_time(usage.get("resetAt"))

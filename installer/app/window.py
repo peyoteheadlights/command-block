@@ -1080,19 +1080,22 @@ class SetupWindow(QWidget):
             if picked:
                 folder.setText(os.path.normpath(picked))
 
-        advanced_body = column(
-            field(t("install_folder"), row(folder, button(t("browse"), browse))), problem
-        )
-        if self.answers["agent_only"]:
-            advanced_body.layout().addWidget(
-                Switch(
-                    t("use_tailscale"),
-                    t("use_tailscale_sub"),
-                    self.answers["use_tailscale"],
-                    lambda on: self.answers.__setitem__("use_tailscale", bool(on)),
-                    self.tokens,
-                )
+        tailscale = (
+            Switch(
+                t("use_tailscale"),
+                t("use_tailscale_sub"),
+                self.answers["use_tailscale"],
+                lambda on: self.answers.__setitem__("use_tailscale", bool(on)),
+                self.tokens,
             )
+            if self.answers["agent_only"]
+            else None
+        )
+        advanced_body = column(
+            field(t("install_folder"), row(folder, button(t("browse"), browse))),
+            problem,
+            tailscale,
+        )
         advanced = button(
             t("advanced"), lambda: open_advanced(not self.answers["advanced_open"]), "plain"
         )
