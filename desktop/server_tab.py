@@ -396,7 +396,8 @@ class ServerScreen(QWidget):
         self.row: dict = {}
         body = self.body = QHBoxLayout(self)
         body.setContentsMargins(20, 18, 20, 16)
-        body.setSpacing(16)
+        # As wide as the right margin, so a page's scroll bar sits centred either way.
+        body.setSpacing(20)
         center = QVBoxLayout()
         center.setSpacing(12)
         self.header = Header(window)
@@ -427,6 +428,7 @@ class ServerScreen(QWidget):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidget(overview)
+        scroll.verticalScrollBar().setObjectName("pageBar")
         self.page_widgets: dict[str, QWidget] = {"Overview": scroll}
         self.pages.addWidget(scroll)
         for page, _words, _icon, _technical in PAGES[1:]:

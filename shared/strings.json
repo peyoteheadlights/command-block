@@ -2936,7 +2936,7 @@
 "desktop.self_update.now": ["Update now", "Update now"],
 "desktop.self_update.later": ["Later", "Later"],
 "desktop.self_update.failed": ["The update couldn't be installed: {why}", "Update refused: {why}"],
-"desktop.page.quests": ["Quests and Community events", "Quests and Community events"],
+"desktop.page.quests": ["Quests and\nRoleplay", "Quests and\nRoleplay"],
 "quests.no_bot": ["Players join quests in Discord, so quests need the Discord bot. The owner sets it up on the Discord page.", "Quests are joined with /quest join in Discord: the bot has to be connected (Discord page, owner only)."],
 "quests.list": ["Quests", "Quests going on"],
 "quests.none": ["No quests yet. Make one below.", "No active quests."],
