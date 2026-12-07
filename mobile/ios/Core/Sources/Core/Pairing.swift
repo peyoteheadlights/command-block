@@ -8,6 +8,10 @@ public let DEFAULT_PORT = 8765
 ///
 /// The pairing code is an ordinary link (agent/pairing.py):
 ///   https://<address>:<port>/?pair=1&fp=<certificate SHA-256>&api=<API version>
+/// and, from newer agents, &id=<PC id>&ca=<SHA-256 of the PC's own CA>
+/// &home=<home Wi-Fi address>&mp=<meeting point>. With `pcId` and `ca` the
+/// app trusts any certificate the PC's CA made for `<id>.commandblock.invalid`,
+/// and can reach the PC at home, at its address or through the meeting point.
 /// A typed address has no fingerprint: the app then only accepts a
 /// certificate the phone already trusts, or one the person confirms by
 /// comparing the fingerprint shown in the desktop app.
@@ -16,12 +20,23 @@ public struct Pairing: Codable, Equatable, Hashable, Sendable {
     public var port: Int
     public var fingerprint: String?
     public var apiVersion: Int?
+    public var pcId: String?
+    public var ca: String?
+    public var home: String?
+    public var meetingPoint: String?
 
-    public init(host: String, port: Int, fingerprint: String?, apiVersion: Int? = nil) {
+    public init(
+        host: String, port: Int, fingerprint: String?, apiVersion: Int? = nil,
+        pcId: String? = nil, ca: String? = nil, home: String? = nil, meetingPoint: String? = nil
+    ) {
         self.host = host
         self.port = port
         self.fingerprint = fingerprint
         self.apiVersion = apiVersion
+        self.pcId = pcId
+        self.ca = ca
+        self.home = home
+        self.meetingPoint = meetingPoint
     }
 
     public var origin: String {
@@ -42,7 +57,7 @@ public enum PairingProblem: Equatable, Sendable {
     case notAnAddress
     /// http:// or another scheme: only HTTPS is ever used.
     case notHttps
-    /// A pairing link whose fingerprint isn't 64 hex digits.
+    /// A pairing link whose fingerprint (or id, ca, home or mp) isn't right.
     case badFingerprint
 
     public var key: String {
@@ -120,7 +135,74 @@ public enum PairingLink {
             throw PairingParseError(.badFingerprint)
         }
         let api = fields["api"].flatMap { Int($0) }
-        return Pairing(host: host.lowercased(), port: port, fingerprint: fp.lowercased(), apiVersion: api)
+        func extra(_ key: String, _ check: (String) -> String?) throws -> String? {
+            guard let value = fields[key], !value.isEmpty else { return nil }
+            guard let good = check(value) else { throw PairingParseError(.badFingerprint) }
+            return good
+        }
+        return try Pairing(
+            host: host.lowercased(), port: port, fingerprint: fp.lowercased(), apiVersion: api,
+            pcId: extra("id") { isPcId($0) ? $0 : nil },
+            ca: extra("ca") { isHex64($0) ? $0.lowercased() : nil },
+            home: extra("home") { isHomeAddress($0) ? $0 : nil },
+            meetingPoint: extra("mp", meetingPointUrl)
+        )
+    }
+
+    /// 26 characters of lowercase base32, as agent/meetingpoint.py makes it.
+    private static func isPcId(_ text: String) -> Bool {
+        text.count == 26 && text.allSatisfy { c in
+            guard let v = c.asciiValue else { return false }
+            return (v >= 97 && v <= 122) || (v >= 50 && v <= 55)
+        }
+    }
+
+    /// A private IPv4 address (10/8, 172.16/12, 192.168/16), as home Wi-Fi uses.
+    private static func isHomeAddress(_ text: String) -> Bool {
+        let parts = text.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4 else { return false }
+        var numbers: [Int] = []
+        for part in parts {
+            guard (1...3).contains(part.count), part.allSatisfy({ ($0.asciiValue ?? 0) >= 48 && ($0.asciiValue ?? 0) <= 57 }),
+                  let value = Int(part), value <= 255
+            else { return false }
+            numbers.append(value)
+        }
+        let (a, b) = (numbers[0], numbers[1])
+        return a == 10 || (a == 172 && (16...31).contains(b)) || (a == 192 && b == 168)
+    }
+
+    private static let LOCAL_HOSTS: Set<String> = ["localhost", "127.0.0.1", "::1"]
+
+    /// The meeting point's WebSocket address (wss://name), or nil when the
+    /// link's `mp` isn't one: only https/wss, so the PC is never asked for in
+    /// the clear; http/ws only to this device itself (tests).
+    public static func meetingPointUrl(_ text: String) -> String? {
+        guard let url = URLComponents(string: text.trimmingCharacters(in: .whitespaces)),
+              let rawHost = url.host, !rawHost.isEmpty
+        else { return nil }
+        let host = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
+        let scheme: String
+        switch url.scheme?.lowercased() {
+        case "https", "wss": scheme = "wss"
+        case "http", "ws":
+            guard LOCAL_HOSTS.contains(host) else { return nil }
+            scheme = "ws"
+        default: return nil
+        }
+        let ipv6 = host.contains(":")
+        let hostOk = ipv6
+            ? host.allSatisfy { isHexDigit($0) || $0 == ":" }
+            : host.allSatisfy { isNameCharacter($0) }
+        guard ["", "/"].contains(url.percentEncodedPath), url.percentEncodedQuery == nil,
+              url.percentEncodedFragment == nil, url.user == nil, url.password == nil, hostOk
+        else { return nil }
+        var out = "\(scheme)://\(ipv6 ? "[\(host)]" : host)"
+        if let port = url.port {
+            guard (1...65535).contains(port) else { return nil }
+            out += ":\(port)"
+        }
+        return out
     }
 
     /// "[v6]:port", "[v6]", "name:port" or "name".

@@ -72,4 +72,50 @@ class PairingLinkTest {
     fun `fingerprints read as the desktop app shows them`() {
         assertEquals("AB:CD:01", formatFingerprint("abcd01"))
     }
+
+    private val id = "abcdefghijklmnopqrstuvwxyz"
+    private val link = "https://my-pc:8765/?pair=1&fp=$fp"
+
+    @Test
+    fun `a newer code also gives the PC id, its CA, home address and meeting point`() {
+        val p = PairingLink.parse("$link&id=$id&ca=${"CD".repeat(32)}&home=192.168.1.20&mp=https://Meet.example.workers.dev/")
+        assertEquals(id, p.pcId)
+        assertEquals("cd".repeat(32), p.ca)
+        assertEquals("192.168.1.20", p.home)
+        assertEquals("wss://meet.example.workers.dev", p.meetingPoint)
+        assertNull(PairingLink.parse(link).pcId)
+        assertNull(PairingLink.parse("$link&id=&mp=").meetingPoint)
+    }
+
+    @Test
+    fun `home addresses must be home Wi-Fi ones`() {
+        for (good in listOf("10.0.0.5", "172.16.0.1", "172.31.255.255", "192.168.0.10")) {
+            assertEquals(good, PairingLink.parse("$link&home=$good").home)
+        }
+        for (bad in listOf("8.8.8.8", "172.32.0.1", "192.169.0.1", "10.0.0.256", "10.0.0", "my-pc", "fd00::1")) {
+            val e = assertThrows(bad, PairingParseException::class.java) { PairingLink.parse("$link&home=$bad") }
+            assertEquals(PairingProblem.BadFingerprint, e.problem)
+        }
+    }
+
+    @Test
+    fun `a broken id, ca or meeting point refuses the whole code`() {
+        val bad = listOf(
+            "id=ABCDEFGHIJKLMNOPQRSTUVWXYZ", "id=abc", "id=abcdefghijklmnopqrstuvwxy1",
+            "ca=abc", "ca=${"zz".repeat(32)}",
+            "mp=http://meet.example.dev", "mp=ftp://meet.example.dev", "mp=https://meet.example.dev/path",
+            "mp=https://meet.example.dev/?x=1", "mp=https://user@meet.example.dev", "mp=meet.example.dev",
+        )
+        for (extra in bad) {
+            val e = assertThrows(extra, PairingParseException::class.java) { PairingLink.parse("$link&$extra") }
+            assertEquals(PairingProblem.BadFingerprint, e.problem)
+        }
+    }
+
+    @Test
+    fun `a plain meeting point is only allowed on this device`() {
+        assertEquals("ws://127.0.0.1:8787", PairingLink.meetingPointUrl("http://127.0.0.1:8787"))
+        assertEquals("wss://meet.example.dev:444", PairingLink.meetingPointUrl("wss://meet.example.dev:444"))
+        assertNull(PairingLink.meetingPointUrl("ws://192.168.1.2:8787"))
+    }
 }

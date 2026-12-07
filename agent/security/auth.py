@@ -139,6 +139,13 @@ def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+def direct_proof(digest: str, offer: str) -> str:
+    """What an app adds to its WebRTC offer to be offered direct candidates:
+    HMAC-SHA256 keyed with its token hash, over the offer's hash."""
+    message = "commandblock-direct-v1\n" + hashlib.sha256(offer.encode()).hexdigest()
+    return hmac.new(digest.encode(), message.encode(), hashlib.sha256).hexdigest()
+
+
 # The installer's "Open Command Block": signs the desktop app in as the
 # owner once, from this PC only, within 10 minutes. Only the code's hash and
 # expiry are kept, in the agent's data folder.
@@ -819,7 +826,33 @@ class AuthManager:
         api_token = self.config.api_token
         if api_token and hmac.compare_digest(token, api_token):
             return Principal(user="api-token", kind="api_token")
-        digest = token_hash(token)
+        return self._session(token_hash(token))
+
+    def direct_role(self, offer: str, proof: Any) -> str | None:
+        """The role of the signed-in app that made this WebRTC offer, "pc"
+        for another of the owner's PCs, or None.
+        The app proves its sign-in without sending it: an HMAC keyed with its
+        session's token hash over the offer (see direct_proof)."""
+        if not isinstance(proof, str) or len(proof) != 64:
+            return None
+        rows = self.db.query(
+            f"SELECT token_hash FROM sessions WHERE {live_session()}", (time.time(),)
+        )
+        for row in rows:
+            if hmac.compare_digest(direct_proof(row["token_hash"], offer), proof):
+                try:
+                    return self._session(row["token_hash"]).role
+                except AuthError:
+                    return None
+        # Another of the owner's PCs proves itself with its sync key's hash.
+        for pc in self.records.all("pc"):
+            key = str(pc["body"].get("sync_key_hash") or "")
+            if pc["key"] != self.records.pc and len(key) == 64:
+                if hmac.compare_digest(direct_proof(key, offer), proof):
+                    return "pc"
+        return None
+
+    def _session(self, digest: str) -> Principal:
         row = self.db.query_one("SELECT * FROM sessions WHERE token_hash = ?", (digest,))
         if not row:
             raise AuthError("You've been signed out. Sign in again.")

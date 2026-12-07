@@ -148,17 +148,63 @@ def test_the_startup_check_says_what_it_found(qapp, agent_http):
     )
 
 
+def tick(page, words):
+    found = [b for b in page.findChildren(QtWidgets.QCheckBox) if b.text() == words]
+    assert found and found[0].isVisibleTo(page), words
+    found[0].click()
+
+
+def test_simple_mode_shows_relay_and_hides_tailscale(qapp, agent_http, monkeypatch):
+    tailscale_ready(agent_http, monkeypatch)
+    tailscale_is(monkeypatch, connected=True)
+    _window, page = gear(qapp, agent_http, "pc")
+    shows(qapp, page, "Relay: phone and desktop apps reach this PC from anywhere")
+    assert "Tailscale" not in shown_buttons(page)
+    assert "Signed in as jo@example.com" not in shown_text(page)  # no Tailscale card
+    assert "No meeting point address is saved yet" in shown_text(page)
+    tick(page, "Relay: phone and desktop apps reach this PC from anywhere")
+    core = agent_http.agent.app.state.core
+    wait_for(qapp, lambda: core.config.network.relay is False)
+    wait_for(qapp, lambda: "Home network only" in shown_text(page))
+
+
+def test_ticking_tailscale_in_technical_mode_opens_its_step(qapp, agent_http, monkeypatch):
+    tailscale_ready(agent_http, monkeypatch)
+    tailscale_is(monkeypatch, installed=False)
+    window, page = gear(qapp, agent_http, "pc")
+    window.set_mode(True)
+    page.load()
+    shows(qapp, page, "Tailscale (agent listens on the tailnet address)")
+    tick(page, "Tailscale (agent listens on the tailnet address)")
+    assert window.screen_name == "Tailscale"
+
+
+def test_moderators_go_direct_only_when_ticked_in_technical_mode(qapp, agent_http):
+    window, page = gear(qapp, agent_http, "pc")
+    shows(qapp, page, "Relay: phone and desktop apps reach this PC from anywhere")
+    boxes = [b.text() for b in page.findChildren(QtWidgets.QCheckBox) if b.isVisibleTo(page)]
+    assert not any("connect directly" in words for words in boxes)  # Technical only
+    window.set_mode(True)
+    page.load()
+    shows(qapp, page, "Relay (meeting point, WebRTC)")
+    tick(page, "Moderators connect directly (shares this PC's address)")
+    core = agent_http.agent.app.state.core
+    wait_for(qapp, lambda: core.config.network.moderators_direct is True)
+
+
 def test_use_a_different_account_runs_from_the_tailscale_card(qapp, agent_http, monkeypatch):
     tailscale_ready(agent_http, monkeypatch)
     tailscale_is(monkeypatch, connected=True)
     pc = FakePC()
     window, page = gear(qapp, agent_http, "pc", pc)
-    wait_for(qapp, lambda: "Signed in as jo@example.com" in shown_text(page))
+    window.set_mode(True)  # the Tailscale card shows in Technical mode
+    page.load()
+    wait_for(qapp, lambda: "jo@example.com" in shown_text(page))
     tailscale_is(monkeypatch, connected=False)
     button(page, "Use a different account").click()
     assert window.screen_name == "Tailscale"
     wait_for(qapp, lambda: pc.tailscale_logouts == 1 and pc.tailscale_ups == 1)
-    button(page, "Open Tailscale's Share page").click()
+    button(page, "Open the Tailscale admin console").click()
     assert pc.opened[-1].startswith("https://login.tailscale.com/admin/")
 
 
@@ -172,11 +218,17 @@ def test_updates_says_which_version_this_is(qapp, agent_http):
 
 
 # ------------------------------------------------------------ Moderators
+def in_tailscale_mode(agent_http, address="100.101.102.103"):
+    """The agent's address is its Tailscale one (it keeps listening where it was)."""
+    agent_http.agent.app.state.core.config.set("network.host", address)
+
+
 def test_adding_a_moderator_shows_the_invite_once_with_the_share_link(
     qapp, agent_http, monkeypatch
 ):
     tailscale_ready(agent_http, monkeypatch)  # an invite needs the pairing link
     tailscale_is(monkeypatch, connected=True)
+    in_tailscale_mode(agent_http)
     _window, page = gear(qapp, agent_http, "moderators")
     wait_for(qapp, lambda: "Their name" in shown_text(page))
     page.findChild(QtWidgets.QLineEdit, "moderatorName").setText("alex")
@@ -188,6 +240,22 @@ def test_adding_a_moderator_shows_the_invite_once_with_the_share_link(
     assert "invite=" in message and "https://login.tailscale.com/s/abc" in message
     accounts = agent_http.get("/api/accounts", headers=owner(agent_http)).json()["helpers"]
     assert [a["username"] for a in accounts] == ["alex"] and accounts[0]["invite_waiting"]
+
+
+def test_without_tailscale_mode_an_invite_has_no_tailscale_share(qapp, agent_http, monkeypatch):
+    tailscale_ready(agent_http, monkeypatch)
+    from agent import pairing
+
+    # A home Wi-Fi address, so the invite doesn't depend on this machine's network.
+    monkeypatch.setattr(pairing, "home_address", lambda: "192.168.1.20")
+    _window, page = gear(qapp, agent_http, "moderators")
+    wait_for(qapp, lambda: "Their name" in shown_text(page))
+    page.findChild(QtWidgets.QLineEdit, "moderatorName").setText("alex")
+    button(page, "Add moderator").click()
+    wait_for(qapp, lambda: "Invite alex" in shown_text(page), 20)
+    assert "Tailscale" not in shown_text(page)
+    button(page, "Copy invite").click()
+    assert "tailscale" not in QtWidgets.QApplication.clipboard().text().lower()
 
 
 def test_a_level_and_a_switch_are_saved_for_one_server(qapp, agent_http):
@@ -444,7 +512,7 @@ def test_start_the_agent_is_a_technical_switch_for_the_whole_pc(qapp, agent_http
 
 
 def test_a_saved_tailscale_key_makes_the_invites_share_link(qapp, agent_http, monkeypatch):
-    from .test_tailscale_share import TOKEN, mock_tailscale_api
+    from .test_tailscale_share import ADDRESS, TOKEN, mock_tailscale_api
 
     tailscale_ready(agent_http, monkeypatch)
     tailscale_is(monkeypatch, connected=True)
@@ -459,6 +527,7 @@ def test_a_saved_tailscale_key_makes_the_invites_share_link(qapp, agent_http, mo
     page.findChild(QtWidgets.QLineEdit, "shareSecret").setText(TOKEN)
     button(page, "Save key").click()
     wait_for(qapp, lambda: "API access token saved." in shown_text(page))
+    in_tailscale_mode(agent_http, ADDRESS)
     page.findChild(QtWidgets.QLineEdit, "moderatorName").setText("alex")
     button(page, "Add moderator").click()
     shows(qapp, page, "Make share link (API)", 20)
@@ -562,8 +631,9 @@ def test_an_agent_only_pc_says_where_its_tailscale_is_changed(
     sign_in(qapp, window)
     on_all_servers(qapp, window)
     wait_for(qapp, lambda: window.role == "owner" and window.agent_only)
+    window.set_mode(True)  # the Tailscale card shows in Technical mode
     window.pc.set_setting("section:PC settings", "pc")
     window.tools["gear"].click()
     page = window.gear.sections["pc"]
-    wait_for(qapp, lambda: "Tailscale's own icon on 100.64.0.7" in shown_text(page))
+    wait_for(qapp, lambda: "own tray app on 100.64.0.7" in shown_text(page))
     assert "Open Command Block there" not in shown_text(page)

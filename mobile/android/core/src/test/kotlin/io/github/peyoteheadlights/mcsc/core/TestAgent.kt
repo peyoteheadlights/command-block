@@ -9,7 +9,17 @@ import okhttp3.tls.HeldCertificate
 
 /** A pretend agent on https://localhost with its own self-signed certificate,
  * like the one installer/make_certs.py makes. */
-class TestAgent(names: List<String> = listOf("localhost"), expired: Boolean = false) : AutoCloseable {
+class TestAgent(
+    names: List<String> = listOf("localhost"),
+    expired: Boolean = false,
+    /** The PC's own CA: when set, it signs [certificate] and is sent with it. */
+    val ca: HeldCertificate? = null,
+    /** What is sent along with [certificate]. */
+    sentAlong: List<HeldCertificate> = listOfNotNull(ca),
+    /** Where it listens: another 127.x address can share the port. */
+    bind: String = "localhost",
+    port: Int = 0,
+) : AutoCloseable {
     val certificate: HeldCertificate = HeldCertificate.Builder()
         .commonName("Command Block")
         .apply { names.forEach { addSubjectAlternativeName(it) } }
@@ -20,16 +30,19 @@ class TestAgent(names: List<String> = listOf("localhost"), expired: Boolean = fa
                 validityInterval(now - 400 * day, now - day)
             }
         }
+        .apply { if (ca != null) signedBy(ca) }
         .build()
     val server = MockWebServer()
     val fingerprint: String = certificateFingerprint(certificate.certificate)
 
     init {
         server.useHttps(
-            HandshakeCertificates.Builder().heldCertificate(certificate).build().sslSocketFactory(),
+            HandshakeCertificates.Builder()
+                .heldCertificate(certificate, *sentAlong.map { it.certificate }.toTypedArray())
+                .build().sslSocketFactory(),
             false,
         )
-        server.start(InetAddress.getByName("localhost"), 0)
+        server.start(InetAddress.getByName(bind), port)
     }
 
     val port: Int get() = server.port
@@ -44,6 +57,20 @@ class TestAgent(names: List<String> = listOf("localhost"), expired: Boolean = fa
     override fun close() = server.shutdown()
 
     companion object {
+        const val PC_ID = "abcdefghijklmnopqrstuvwxyz"
+
+        /** A PC's own CA, as agent/security/tls.py makes one. */
+        fun newCa(): HeldCertificate = HeldCertificate.Builder().commonName("Command Block CA").certificateAuthority(0).rsa2048().build()
+
+        /** A pretend agent whose certificate [ca] made for the PC's name. */
+        fun fromCa(
+            ca: HeldCertificate = newCa(),
+            name: String = PinnedTrust.pcName(PC_ID),
+            expired: Boolean = false,
+            bind: String = "localhost",
+            port: Int = 0,
+        ) = TestAgent(listOf(name), expired, ca, bind = bind, port = port)
+
         /** A phone whose own trust store accepts [certificate] (as it
          * would a Tailscale certificate): no pin needed. */
         fun trusting(certificate: HeldCertificate): X509TrustManager =

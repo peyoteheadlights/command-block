@@ -222,6 +222,8 @@ POST /api/export
 GET /api/help-bundle
 POST /api/help-bundle
 GET /api/power
+GET /api/apps-reach
+PUT /api/apps-reach
 GET /api/system/startup
 # A help file is a zip, not JSON, so it has no typed answer; the apps
 # download it from GET /api/help-bundle/{token} to share it.

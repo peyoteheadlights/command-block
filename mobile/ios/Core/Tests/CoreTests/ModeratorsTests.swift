@@ -164,9 +164,10 @@ final class ModeratorsTests: XCTestCase {
         XCTAssertTrue(put.request.url?.absoluteString.hasSuffix("/api/accounts/sam") ?? false)
         XCTAssertTrue(String(decoding: put.body, as: UTF8.self).contains("\"grants\""))
 
-        StubAgent.json("{\"ok\": true, \"username\": \"sam\", \"expires_at\": 2.0, \"url\": \"https://pc:8765/?pair=1&invite=x&user=sam\", \"qr\": [\"101\"]}")
+        StubAgent.json("{\"ok\": true, \"username\": \"sam\", \"expires_at\": 2.0, \"url\": \"https://pc:8765/?pair=1&invite=x&user=sam\", \"qr\": [\"101\"], \"tailscale\": false}")
         let code = try await c.inviteModerator(username: "sam", forgetPassword: true)
         XCTAssertEqual(code.qr, ["101"])
+        XCTAssertEqual(code.tailscale, false)  // the Tailscale card shows only when the agent says so
         XCTAssertTrue(StubAgent.requests[1].request.url?.absoluteString.hasSuffix("/api/accounts/sam/invite") ?? false)
         XCTAssertEqual(String(decoding: StubAgent.requests[1].body, as: UTF8.self), "{\"forget_password\":true}")
 

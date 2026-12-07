@@ -26,6 +26,9 @@ settings:
 packages:
   Core:
     path: Core
+  LiveKitWebRTC:
+    url: https://github.com/livekit/webrtc-xcframework
+    exactVersion: 150.7871.10
 
 targets:
   ServerController:
@@ -85,6 +88,8 @@ targets:
     dependencies:
       - package: Core
         product: Core
+      - package: LiveKitWebRTC
+        product: LiveKitWebRTC
       - target: ServerControllerWidget
         embed: true
       - target: ServerControllerAlerts

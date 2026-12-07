@@ -285,6 +285,7 @@ class SetupWindow(QWidget):
             "server_ports_only": True,
             "install_java": None,
             "agent_only": False,
+            "use_tailscale": False,  # optional: Relay reaches the PC without it
         }
         self.path = "new"  # new | none | import | update
         self.screen_name = ""  # not "screen": that is QWidget.screen()
@@ -648,7 +649,7 @@ class SetupWindow(QWidget):
         if question and not self.ask(question, t("update_now"), t("wait")):
             return
         self.answers["found"] = index
-        if self.answers["agent_only"] and not self.wizard.tailscale().get("connected"):
+        if self.use_tailscale() and not self.wizard.tailscale().get("connected"):
             self.tailscale_screen(lambda: self.found_screen(index))
             return
         self.run()
@@ -1079,8 +1080,21 @@ class SetupWindow(QWidget):
             if picked:
                 folder.setText(os.path.normpath(picked))
 
+        tailscale = (
+            Switch(
+                t("use_tailscale"),
+                t("use_tailscale_sub"),
+                self.answers["use_tailscale"],
+                lambda on: self.answers.__setitem__("use_tailscale", bool(on)),
+                self.tokens,
+            )
+            if self.answers["agent_only"]
+            else None
+        )
         advanced_body = column(
-            field(t("install_folder"), row(folder, button(t("browse"), browse))), problem
+            field(t("install_folder"), row(folder, button(t("browse"), browse))),
+            problem,
+            tailscale,
         )
         advanced = button(
             t("advanced"), lambda: open_advanced(not self.answers["advanced_open"]), "plain"
@@ -1114,7 +1128,7 @@ class SetupWindow(QWidget):
                     folder.selectAll()
                     return
             self.answers["program_dir"] = chosen
-            if self.answers["agent_only"] and self.answers["allow_devices"]:
+            if self.use_tailscale() and self.answers["allow_devices"]:
                 self.tailscale_screen(self.options_screen)
             else:
                 self.run()
@@ -1156,9 +1170,13 @@ class SetupWindow(QWidget):
         self.install_folder_field = folder
 
     # ------------------------------------------------------------ Tailscale ("Agent only")
+    def use_tailscale(self) -> bool:
+        """The Tailscale step runs only when asked for under Advanced."""
+        return bool(self.answers["agent_only"] and self.answers["use_tailscale"])
+
     def tailscale_screen(self, back: Callable[[], None]) -> None:
-        """Nothing but Tailscale can reach an Agent only PC, so setup does
-        the Tailscale step itself, before installing. Skipping is allowed;
+        """An Agent only PC has no app to do the Tailscale step, so setup
+        does it, before installing, when asked for. Skipping is allowed;
         the last screen then says how to finish it."""
         self.tailscale_back = back
         self.tailscale_shown = None
@@ -1243,7 +1261,7 @@ class SetupWindow(QWidget):
             **{
                 k: v
                 for k, v in self.answers.items()
-                if k not in ("java_choice", "advanced_open", "tailscale_skipped")
+                if k not in ("java_choice", "advanced_open", "tailscale_skipped", "use_tailscale")
             },
             "servers": [{k: s.get(k) for k in keep} for s in self.answers["servers"]],
         }

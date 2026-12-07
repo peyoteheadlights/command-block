@@ -206,9 +206,9 @@ class Wizard:
 
     # ------------------------------------------------------------ Tailscale ("Agent only")
     def tailscale(self) -> dict[str, Any]:
-        """The Tailscale step's state. Nothing else can reach an "Agent only"
-        PC until Tailscale connects, so setup does the step the desktop app
-        does elsewhere. Connected only when Tailscale itself says so."""
+        """The Tailscale step's state, for an "Agent only" PC whose owner
+        asked for Tailscale under Advanced: setup does the step the desktop
+        app does elsewhere. Connected only when Tailscale itself says so."""
         from agent.tailscale import tailscale_status
 
         report = tailscale_status()

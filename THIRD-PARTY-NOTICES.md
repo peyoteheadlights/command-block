@@ -72,6 +72,23 @@ Copyright Steven Looman, under the Apache License 2.0
 voluptuous (BSD), python-didl-lite (Apache 2.0) and defusedxml (PSF), with the
 versions in `requirements-build.lock`.
 
+## aiortc, aioice, pylibsrtp and PyAV
+
+Apps reach the PC through the meeting point with WebRTC, using aiortc
+(https://github.com/aiortc/aiortc), aioice and pylibsrtp, Copyright (c)
+Jeremy Lainé, each under the BSD 3-Clause License
+(`licenses/aiortc-BSD-3-Clause.txt`, the same terms with each project's own
+name). pylibsrtp includes libsrtp by Cisco Systems, under the BSD 3-Clause
+License. aiortc also brings pyOpenSSL (Apache 2.0, `licenses/Apache-2.0.txt`),
+pyee (MIT), dnspython (ISC), google-crc32c (Apache 2.0) and ifaddr (MIT).
+
+aiortc needs PyAV (https://github.com/PyAV-Org/PyAV, BSD 3-Clause), and PyAV
+ships FFmpeg (https://ffmpeg.org) as separate, unchanged shared libraries
+under the GNU LGPL 3.0 (`licenses/LGPL-3.0.txt`). Those libraries load
+x264 and x265, which are under the GNU GPL 2.0 or later. Their source is at
+https://github.com/PyAV-Org/pyav-ffmpeg. Command Block only uses data
+channels and never decodes audio or video.
+
 ## YARA-X and YARA Forge
 
 Deep scan checks files with YARA-X 1.25 by VirusTotal

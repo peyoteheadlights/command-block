@@ -657,7 +657,6 @@ class MainWindow(FramelessWindow):
         # The agent's PC was installed "Agent only": it has no desktop app,
         # so "do it on that PC" means running setup there (from /version).
         self.agent_only = False
-        self.setup_unfinished = False  # the Tailscale step was skipped (yellow dot)
         self.quitting = False
         mode["technical"] = False
         self.mode_picked = False  # picked here since signing in
@@ -1107,9 +1106,13 @@ class MainWindow(FramelessWindow):
         return (mine or {}).get("name") or text("desktop.pcs.this_pc")
 
     def _client_for(self, pc: dict) -> AgentClient:
-        client = AgentClient.connect(pc["address"], int(pc["port"]), pc["fingerprint"])
-        client.token = self.agent.token
-        return client
+        return AgentClient.connect(
+            pc["address"] or "",
+            int(pc["port"]),
+            pc["fingerprint"],
+            extras=pc.get("extras") or {},
+            token=self.agent.token,
+        )
 
     def _servers_of(self, pc: dict) -> list[dict]:
         return self._client_for(pc).servers()
@@ -1758,10 +1761,7 @@ class MainWindow(FramelessWindow):
         menu: each server with Start or Stop and Open, as this account may."""
         down = [r["name"] for r in self.servers if r.get("label") == "crashed"]
         words = "\n".join([text("app.name")] + [text("desktop.tray.crashed", name=n) for n in down])
-        if self.setup_unfinished:
-            words += "\n" + text("desktop.tray.setup_unfinished")
-        dot = "red" if down else "yellow" if self.setup_unfinished else None
-        self.pc.set_tray_look(icons.tray_icon(dot), words)
+        self.pc.set_tray_look(icons.tray_icon("red" if down else None), words)
         menu = self.tray_menu
         if menu.isVisible():
             return  # not under the mouse; the next change rebuilds it
@@ -1778,8 +1778,6 @@ class MainWindow(FramelessWindow):
             )
         if self.servers and self.agent.token:
             menu.addSeparator()
-        if self.setup_unfinished:
-            menu.addAction(text("desktop.tray.finish_setup")).triggered.connect(self.finish_setup)
         menu.addAction(text("desktop.tray.open")).triggered.connect(self.bring_back)
         menu.addAction(text("desktop.tray.quit")).triggered.connect(self.quit_app)
 
@@ -1809,8 +1807,6 @@ class MainWindow(FramelessWindow):
         if self.screen_name == "Server" and self.server_screen.row:
             # a page opened before this answered showed the owner's buttons
             self.server_screen.show_page(self.server_screen.current_page)
-        if self.role == "owner" and self.agent.place == "this PC":
-            self.run(self.agent.tailscale, self.tailscale_loaded, lambda _e: None)
         if self.role == "owner":
             self.run(
                 lambda: self.agent.call("GET", "/account/welcome"),
@@ -1829,17 +1825,8 @@ class MainWindow(FramelessWindow):
         dialog.finished.connect(lambda _r: setattr(self, "welcome_open", False))
         dialog.open()
 
-    def tailscale_loaded(self, state: dict) -> None:
-        self.setup_unfinished = bool(state.get("skipped")) and not state.get("moved")
-        self.update_tray()
-
-    def tailscale_skipped(self, state: dict) -> None:
-        self.tailscale_loaded(state)
+    def tailscale_skipped(self, _state: dict) -> None:
         self.show_screen("All servers")
-
-    def finish_setup(self) -> None:
-        self.bring_back()
-        self.show_screen("Tailscale")
 
     # ------------------------------------------------------------ signing in and out
     def signed_in(self, remember: bool) -> None:
@@ -1865,9 +1852,8 @@ class MainWindow(FramelessWindow):
         self.run(self.agent.me, self.me_loaded, failed)
 
     def signed_in_once(self) -> None:
-        """From the installer: kept signed in, then the Tailscale step."""
+        """From the installer: kept signed in."""
         self.signed_in(True)
-        self.show_screen("Tailscale")
 
     def signed_out(self, problem: str = "") -> None:
         """Back to the sign-in screen, forgetting any saved sign-in."""

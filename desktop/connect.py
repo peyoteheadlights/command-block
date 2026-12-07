@@ -1,17 +1,21 @@
 """Connecting to someone else's PC (a moderator's PC has no agent of its own).
 
-Tailscale comes first: when it isn't connected on this PC, the window
-installs it (Tailscale's own signed setup, after a click) and signs it in.
-Then the moderator pastes the Tailscale share link the owner sent (it opens
-in the browser to be accepted), and the link the owner gave them: the
-pairing link, or an invite, which is the same link plus a one-time invite.
-The link holds the PC's address, port and certificate fingerprint, never a
+The moderator pastes the link the owner gave them: the pairing link, or an
+invite, which is the same link plus a one-time invite. A link with the
+meeting point reaches the PC from anywhere, so nothing else is needed. Only
+an older link that points at a Tailscale address needs Tailscale on this PC
+too: then the window installs it (Tailscale's own signed setup, after a
+click) and signs it in first, and the owner's Tailscale share link (it opens
+in the browser to be accepted) goes in the same box. The link holds the PC's address, port and certificate fingerprint, never a
 password, and the app checks the certificate before it sends anything
-(AgentClient.reach).
+(AgentClient.reach). A newer link also holds the PC's id, its own CA, its
+home Wi-Fi address and the meeting point, so the app can reach the PC from
+anywhere (desktop/agent.py link_extras).
 """
 
 from __future__ import annotations
 
+import ipaddress
 import re
 from collections.abc import Callable
 from typing import Any
@@ -22,7 +26,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 
 from . import theme
-from .agent import AgentClient, AgentError
+from .agent import AgentClient, AgentError, link_extras
 from .pc import WindowsPC
 from .ui import label, push
 from .window import Task
@@ -30,6 +34,7 @@ from .words import text
 
 SHARE_HOST = "login.tailscale.com"
 POLL_MS = 3000  # asks Tailscale while the person signs in
+TAILSCALE_RANGE = ipaddress.ip_network("100.64.0.0/10")
 
 
 def read_link(link: str) -> dict[str, Any]:
@@ -49,15 +54,22 @@ def read_link(link: str) -> dict[str, Any]:
         or not re.fullmatch(r"[0-9a-f]{64}", fingerprint)
     ):
         raise AgentError(text("desktop.connect.not_a_link"))
+    try:
+        extras = link_extras(query)
+    except ValueError:
+        raise AgentError(text("desktop.connect.not_a_link")) from None
     return {
         "host": parsed.hostname,
         "port": port,
         "fingerprint": fingerprint,
         "invite": (query.get("invite") or [""])[0] or None,
         "user": (query.get("user") or [""])[0] or None,
+        "extras": extras,
         # What's kept to connect next time: the link without the invite.
         "pc_link": parsed._replace(
-            query=urlencode({"pair": 1, "fp": fingerprint, "api": (query.get("api") or [""])[0]})
+            query=urlencode(
+                {"pair": 1, "fp": fingerprint, "api": (query.get("api") or [""])[0], **extras}
+            )
         ).geturl(),
     }
 
@@ -68,8 +80,21 @@ def is_share_link(link: str) -> bool:
     return parsed.scheme == "https" and parsed.hostname == SHARE_HOST
 
 
-def agent_for(found: dict[str, Any]) -> AgentClient:
-    return AgentClient.connect(found["host"], found["port"], found["fingerprint"])
+def needs_tailscale(found: dict[str, Any]) -> bool:
+    """A link without the meeting point that points at a Tailscale address."""
+    if "mp" in found["extras"]:
+        return False
+    host = found["host"].lower()
+    try:
+        return ipaddress.ip_address(host) in TAILSCALE_RANGE
+    except ValueError:
+        return host.endswith(".ts.net")
+
+
+def agent_for(found: dict[str, Any], token: str | None = None) -> AgentClient:
+    return AgentClient.connect(
+        found["host"], found["port"], found["fingerprint"], extras=found["extras"], token=token
+    )
 
 
 class ConnectWindow(QWidget):
@@ -81,6 +106,8 @@ class ConnectWindow(QWidget):
         self.pc, self.connected = pc, connected
         self.agent: AgentClient | None = None
         self.found: dict[str, Any] = {}
+        self.pending: dict[str, Any] | None = None  # a link waiting for Tailscale
+        self.tailscale_checked = False
         self._tasks: set[Task] = set()
         self.setWindowTitle(text("app.name"))
         self.setObjectName("desk")
@@ -155,25 +182,34 @@ class ConnectWindow(QWidget):
         self.poll = QTimer(self)
         self.poll.setInterval(POLL_MS)
         self.poll.timeout.connect(self.check_tailscale)
-        self.words.setText(text("desktop.connect.checking"))
-        self.link.hide()
-        self.check_tailscale()
+        self.ask_for_link()
 
-    # ------------------------------------------------------------ Tailscale first
+    # ---------------------------------------------- Tailscale, for older links
     def check_tailscale(self) -> None:
         self.run(self.pc.tailscale_state, self.tailscale_state, wait=False)
 
     def tailscale_state(self, state: dict) -> None:
+        if self.pending is None:
+            return  # a late answer after the window moved on (or after Skip)
         error = (state.get("error") or "").lower()
         if "in use by" in error or "another user" in error:
             # Someone else's Tailscale: never install, sign in or sign out over it.
+            self.tailscale_checked = True
+            self.pending = None
             self.ask_for_link()
             self.say(text("desktop.tailscale.other_user", why=state["error"]))
         elif state.get("connected"):
-            if self.agent is None:  # not once choosing the invite's password
+            self.tailscale_checked = True
+            if self.poll.isActive():
+                # Just set up: the owner's share must be accepted before the
+                # PC shows up, so stop at the link box (the link stays in it).
+                self.pending = None
                 self.ask_for_link()
-        elif not self.poll.isActive() and not self.link.isVisible():
-            # While signing in it moves on by itself, and after Skip it stays.
+                self.words.setText(text("desktop.connect.tailscale_ready"))
+            else:
+                self.carry_on()
+        elif not self.poll.isActive():
+            # While signing in it moves on by itself.
             installed = state.get("cli_found")
             self.show_step(
                 text("desktop.connect.tailscale_title"),
@@ -214,7 +250,15 @@ class ConnectWindow(QWidget):
 
     def skip_tailscale(self) -> None:
         self.say("")
+        self.tailscale_checked = True
+        self.carry_on()
+
+    def carry_on(self) -> None:
+        """Back to the link box, and on to the link that waited for Tailscale."""
+        found, self.pending = self.pending, None
         self.ask_for_link()
+        if found is not None:
+            self.reach(found)
 
     def ask_for_link(self) -> None:
         self.poll.stop()
@@ -270,7 +314,14 @@ class ConnectWindow(QWidget):
         except AgentError as exc:
             self.say(str(exc))
             return
+        if needs_tailscale(found) and not self.tailscale_checked:
+            self.pending = found
+            self.words.setText(text("desktop.connect.checking"))
+            self.check_tailscale()
+            return
+        self.reach(found)
 
+    def reach(self, found: dict[str, Any]) -> None:
         def work() -> AgentClient:
             agent = agent_for(found)
             agent.health()  # reaches it and checks the certificate first

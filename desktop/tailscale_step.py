@@ -228,7 +228,6 @@ class TailscaleStep(QWidget):
         self.skip.hide()
         self.other.show()
         self.window_.run(self.window_.agent.pairing, self.show_pairing, lambda _e: None)
-        self.window_.tailscale_loaded(state)
 
     def show_pairing(self, found: dict) -> None:
         if found.get("ok") and found.get("qr"):

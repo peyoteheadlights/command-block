@@ -130,6 +130,7 @@ def _invite_code(core, made: dict) -> dict:
         "url": code.get("url"),
         "qr": code.get("qr"),
         "reason": code.get("reason"),
+        "tailscale": core.tailscale.moved,
     }
 
 

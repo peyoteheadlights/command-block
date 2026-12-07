@@ -33,6 +33,7 @@ class AppGraph(private val context: Context) {
     val strings: Strings = Strings(shared.english).also { it.technical = prefs.technical }
 
     private val http = OkHttpClient()
+    private val rtc = WebRtc(context)
 
     /** Modrinth's icons, kept in the phone's cache folder (Android may clear it). */
     val icons = IconCache(File(context.cacheDir, "modrinth-icons"), http)
@@ -45,10 +46,12 @@ class AppGraph(private val context: Context) {
     private var cached: AgentClient? = null
 
     /** The paired PC, or null before pairing. */
+    @Synchronized
     fun client(): AgentClient? {
         val pairing = prefs.pairing ?: return null
         cached?.takeIf { it.pairing == pairing }?.let { return it }
-        return AgentClient(pairing, token = vault::token, onSignedOut = ::signedOutByPc, log = log, baseClient = http)
+        cached?.close()
+        return AgentClient(pairing, token = vault::token, onSignedOut = ::signedOutByPc, log = log, baseClient = http, rtc = rtc)
             .also { cached = it }
     }
 
@@ -85,6 +88,7 @@ class AppGraph(private val context: Context) {
         prefs.pairing = null
         prefs.agentVersion = null
         widget.write(null)
+        cached?.close()
         cached = null
     }
 }

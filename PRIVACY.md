@@ -24,7 +24,8 @@ here.
 | **Your email server** | Only if you set up email alerts | The alert text to the addresses you entered |
 | **Google Firebase Cloud Messaging** (Android) and **Apple Push Notification service** (iPhone) | Only if the owner set up lock-screen alerts for the phone app, and only to phones that turned them on | A wake-up with an alert number and no words in it. The phone then reads the alert from your PC |
 | **Your other PCs** (Your PCs) | Only after you join two of your own PCs into one account: when an account changes, and when a PC starts | The owner and moderator accounts (names and password hashes, never passwords), which servers each moderator was given, and the signed-in devices; with the Discord bot, its token (encrypted), its Discord settings, and each PC's server names, Levels XP, linked Minecraft names and wake details. Straight from PC to PC over your own network. No server in between |
-| **Tailscale** (`pkgs.tailscale.com`, `api.tailscale.com`) | When you select Install Tailscale in the desktop app, and when you make a share link for a moderator with a Tailscale key you saved | Which Tailscale setup to download, or the key and this PC's Tailscale address, to make the link |
+| **Tailscale** (`pkgs.tailscale.com`, `api.tailscale.com`) | Only if you turn on Tailscale (Technical mode): when you select Install Tailscale in the desktop app, and when you make a share link for a moderator with a Tailscale key you saved | Which Tailscale setup to download, or the key and this PC's Tailscale address, to make the link |
+| **Command Block's meeting point** (a Cloudflare Worker; its code is in `meeting-point/`) and **Cloudflare TURN** | While Relay is on (the default, in How apps reach this PC), the agent keeps one connection open to the meeting point. When a phone or desktop app reaches this PC from outside your home Wi-Fi, the app and the PC use it to find each other, and TURN passes their traffic along only if they can't connect directly | This PC's id and secret, and the connection offers passed between the app and the PC (these include internet addresses). The meeting point keeps only a hash of the secret and today's number of connections. It never saves offers or internet addresses, its logs are off, and a PC not seen for 90 days is forgotten. Traffic between the app and the PC is encrypted end to end, so neither the meeting point nor TURN can read it |
 | **mcsrvstat.us** (`api.mcsrvstat.us`) | When you run Diagnose server and the server has an internet address (one you typed in Discord settings, or the one your router gave after "Let friends join from the internet"), and after "Let friends join from the internet" opens the router port, only once you said yes to it | That address and port, so mcsrvstat.us can ping it from the internet |
 | **DuckDNS** (`www.duckdns.org`) | Only after you save a DuckDNS name in Server address, then every 30 minutes and when your internet address changes | The name, your DuckDNS token and (from the request itself) your internet address |
 | **No-IP** (`dynupdate.no-ip.com`) | Only after you save a No-IP name in Server address, then when your internet address changes (or once a day if your router doesn't say it) | The name, your No-IP username and password, your internet address, and the app's name, version and the project's contact email (No-IP asks every update program for these) |
@@ -41,8 +42,10 @@ internet address like any website you visit.
 ## What stays on your PC
 
 Your worlds, backups, settings, passwords (stored only as salted hashes),
-logs and players' names stay on your PC. The agent is reached through
-your own Tailscale network; this app never sends it anywhere else.
+logs and players' names stay on your PC. The apps reach the agent on your
+home Wi-Fi, or from outside through the meeting point (Relay, on by default)
+or your own Tailscale network if you turned it on. The traffic is encrypted
+end to end, and this app never sends any of it anywhere else.
 
 Players' internet addresses aren't saved, with one exception: on a server
 with an IP whitelist add-on, the address it turned away a known player
@@ -70,8 +73,9 @@ after you say yes.
 
 ## The phone apps
 
-The Android and iPhone apps talk only to your PC, over your Tailscale
-network, apart from the mod pictures described below. They have no accounts, no ads, no analytics and no tracking, and
+The Android and iPhone apps talk only to your PC (on your home Wi-Fi,
+through the meeting point, or over your Tailscale network if you turned it
+on), apart from the mod pictures described below. They have no accounts, no ads, no analytics and no tracking, and
 send nothing to the person who made them.
 
 - Your sign-in is kept in the phone's secure storage (the Android keystore

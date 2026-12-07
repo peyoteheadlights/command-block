@@ -29,7 +29,13 @@ final class AppModel {
     let icons = IconCache(
         directory: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("modrinth-icons")
     )
-    @ObservationIgnored private(set) var client: AgentClient? = nil
+    @ObservationIgnored private(set) var client: AgentClient? = nil {
+        // A replaced client's meeting point connection is closed with it.
+        didSet {
+            // Off the main thread: closing WebRTC can take a while.
+            if let old = oldValue, old !== client { DispatchQueue.global().async { old.close() } }
+        }
+    }
     @ObservationIgnored private var liveTask: Task<Void, Never>? = nil
     @ObservationIgnored private var refreshTask: Task<Void, Never>? = nil
     @ObservationIgnored private var backgroundedAt: Date? = nil
@@ -230,7 +236,8 @@ final class AppModel {
                     self?.signedOutByPC()
                 }
             },
-            log: requestLog
+            log: requestLog,
+            rtc: WebRtc()
         )
     }
 

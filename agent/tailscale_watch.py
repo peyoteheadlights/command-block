@@ -98,6 +98,20 @@ class TailscaleWatch:
         self._save(moving=False, skipped=True)
         return self.state({})
 
+    async def leave(self) -> None:
+        """The owner turned Tailscale off: back to 127.0.0.1 (plus the home
+        address), so the minute check stops too. An address set by hand is
+        left alone."""
+        self._save(moving=False)
+        if not self.moved:
+            return
+        log.info("Tailscale was turned off. The agent goes back to 127.0.0.1.")
+        self.core.config.set("network.host", "127.0.0.1")
+        await asyncio.to_thread(self.core.config.save)
+        self.down = False
+        self.restarting = True
+        self.core.request_restart()
+
     async def tick(self) -> None:
         if not (self.moving or self.moved):
             return

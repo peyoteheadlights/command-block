@@ -66,7 +66,8 @@ def main() -> int:
             problem = ""
             if pc.setting("pc_link"):  # someone else's PC, connected to before
                 try:
-                    open_window(agent_for(read_link(pc.setting("pc_link"))))
+                    found = read_link(pc.setting("pc_link"))
+                    open_window(agent_for(found, pc.saved_sign_in(found["host"])))
                     return app.exec()
                 except AgentError as exc:
                     # Its certificate changed, say: ask for a new link here,

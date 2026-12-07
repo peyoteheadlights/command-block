@@ -25,6 +25,7 @@ import re
 import secrets
 import shutil
 import sys
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -37,6 +38,7 @@ from agent.config import set_yaml_value  # noqa: E402
 
 MIN_PYTHON = (3, 11)
 FIREWALL_RULE = "Command Block (HTTPS, Tailscale only)"
+HOME_FIREWALL_RULE = "Command Block (HTTPS, home network)"
 EXIT_OK, EXIT_FAILED, EXIT_NEEDS_ADMIN = 0, 1, 10
 IS_WINDOWS = os.name == "nt"
 
@@ -107,8 +109,18 @@ def read_env(path: Path) -> dict[str, str]:
     return values
 
 
+# The agent writes .env from more than one thread; one at a time, so no
+# write loses another's line.
+_ENV_LOCK = threading.Lock()
+
+
 def write_env_value(path: Path, key: str, value: str) -> None:
     """Set one KEY=value line, leaving every other line untouched."""
+    with _ENV_LOCK:
+        _write_env_value(path, key, value)
+
+
+def _write_env_value(path: Path, key: str, value: str) -> None:
     lines = (
         path.read_text(encoding="utf-8").splitlines()
         if path.is_file()
@@ -511,15 +523,23 @@ def step_certificate(ctx: Context) -> Step:
                 "Set tls.enabled: true for remote access.",
             )
         )
-    from agent.security.tls import inspect_certificate
+    from agent.meetingpoint import identity, known_pc_id, pc_name
+    from agent.security.tls import inspect_certificate, local_ca_fingerprint
 
     info = inspect_certificate(config.tls_certificate, config.tls_private_key)
     hostname = config.tls_hostname
+    pc_id = known_pc_id()
+    # The apps pin this PC's own CA and check the PC name on the certificate,
+    # so a certificate from anyone else (like Tailscale) is made again once.
+    ours = local_ca_fingerprint(config.tls_certificate, config.tls_ca_certificate) is not None
+    named = pc_id is not None and info.covers(pc_name(pc_id)) is True
     healthy = (
         info.parsed
         and info.key_matches_certificate
         and info.expiry_severity == "ok"
         and (not hostname or info.covers(hostname) is not False)
+        and ours
+        and named
     )
     if healthy:
         return ctx.add(
@@ -538,30 +558,42 @@ def step_certificate(ctx: Context) -> Step:
     )
     if hostname and info.parsed and info.covers(hostname) is False:
         reason = f"does not cover {hostname}"
+    elif info.parsed and info.key_matches_certificate and info.expiry_severity == "ok":
+        reason = (
+            "not made by this PC's own certificate authority"
+            if not ours
+            else "does not carry this PC's name for the apps"
+        )
     if not ctx.writing:
         return ctx.add(
             Step("Certificate", "FAIL", reason, "Run setup.ps1, or: python -m installer.make_certs")
         )
     from agent.security.certs import provision, secure_directory
 
+    if pc_id is None:
+        pc_id, _ = identity(ctx.env_path)
     report = provision(
-        secure_directory(config.cert_dir), extra_hostnames=[hostname] if hostname else []
+        secure_directory(config.cert_dir),
+        extra_hostnames=[hostname] if hostname else [],
+        prefer_tailscale=False,
+        pc_name=pc_name(pc_id),
     )
     result = report["result"]
     updates = {
         "tls.certificate": result["cert_path"],
         "tls.private_key": result["key_path"],
-        "tls.ca_certificate": result.get("ca_path") or "",
+        "tls.ca_certificate": result["ca_path"],
     }
-    if not hostname and result.get("hostnames"):
+    if not hostname:
         updates["tls.hostname"] = result["hostnames"][0]
     _edit_config(ctx, updates)
-    kind = (
-        "Tailscale-issued (publicly trusted)"
-        if result["strategy"] == "tailscale"
-        else f"local CA - trust {result['ca_path']} once on each device (see docs/https.md)"
+    return ctx.add(
+        Step(
+            "Certificate",
+            "OK",
+            f"created: local CA - trust {result['ca_path']} once on each device (see docs/https.md)",
+        )
     )
-    return ctx.add(Step("Certificate", "OK", f"created: {kind}"))
 
 
 def _run_powershell(args: list[str], timeout: float = 60) -> tuple[int, str]:
@@ -585,16 +617,36 @@ def firewall_rule_scope() -> str | None:
     return (out or None) if code == 0 else None
 
 
+def home_rule_scope() -> str | None:
+    """The home network rule's profile and remote addresses, as
+    "Private|LocalSubnet" when it is right, or None if it does not exist."""
+    code, out = _run_powershell(
+        [
+            "-Command",
+            f"$r = Get-NetFirewallRule -DisplayName '{HOME_FIREWALL_RULE}' -ErrorAction SilentlyContinue; "
+            "if ($r) { [string]$r.Profile + '|' + (($r | Get-NetFirewallAddressFilter).RemoteAddress -join ',') }",
+        ]
+    )
+    return (out or None) if code == 0 else None
+
+
 def step_firewall(ctx: Context) -> Step:
     if ctx.skip_firewall:
         return ctx.add(Step("Firewall", "SKIP", "skipped by request"))
     if not IS_WINDOWS:
         return ctx.add(Step("Firewall", "SKIP", "Windows only"))
     scope = firewall_rule_scope()
-    if scope and "100.64.0.0" in scope:
-        return ctx.add(Step("Firewall", "OK", "existing rule kept (Tailscale devices only)"))
-    if scope:
+    home = home_rule_scope()
+    if scope and "100.64.0.0" in scope and home == "Private|LocalSubnet":
+        return ctx.add(
+            Step("Firewall", "OK", "existing rules kept (Tailscale devices and home network)")
+        )
+    if scope and "100.64.0.0" not in scope:
         problem = f"a rule exists but allows {scope}, not only Tailscale"
+    elif home and home != "Private|LocalSubnet":
+        problem = f"the home network rule allows {home}, not only the home network"
+    elif scope:
+        problem = "no home network rule for the agent port"
     else:
         problem = "no rule for the agent port"
     if not ctx.writing:
@@ -625,7 +677,9 @@ def step_firewall(ctx: Context) -> Step:
                 "Run setup.ps1 as Administrator. The firewall itself is left enabled.",
             )
         )
-    return ctx.add(Step("Firewall", "OK", "rule created: agent port, Tailscale devices only"))
+    return ctx.add(
+        Step("Firewall", "OK", "rules created: agent port, Tailscale devices and home network")
+    )
 
 
 def step_startup(ctx: Context) -> Step:
@@ -698,7 +752,10 @@ def run(ctx: Context) -> int:
             ctx.add(Step("Owner password", "FAIL", str(exc), exc.fix))
         step_env_privacy(ctx)
         if config_ok:
-            step_certificate(ctx)
+            try:
+                step_certificate(ctx)
+            except LockDownError as exc:
+                ctx.add(Step("Certificate", "FAIL", str(exc), exc.fix))
         else:
             ctx.add(Step("Certificate", "SKIP", "waiting for a valid configuration"))
     step_firewall(ctx)

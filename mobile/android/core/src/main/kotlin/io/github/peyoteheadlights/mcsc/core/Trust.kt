@@ -40,12 +40,21 @@ class CertificateNotTrustedException(val presented: String, cause: Throwable?) :
  *
  * While pairing from a code, [strict] is on: only the certificate the code
  * names is accepted, so a different one is refused even if trusted.
+ *
+ * A code with the PC's id and [ca] (the SHA-256 of the PC's own CA) replaces
+ * both: the PC sends its certificate and its CA, and only a certificate that
+ * CA signed for `<id>.commandblock.invalid` is accepted, whatever address
+ * was dialled. So the PC can renew its certificate without a new code.
  */
 class PinnedTrust(
     private val pin: String?,
     private val strict: Boolean,
     private val system: X509TrustManager = systemTrustManager(),
+    private val ca: String? = null,
+    pcId: String? = null,
 ) : X509TrustManager {
+    private val pcName: String? = if (ca != null && pcId != null) pcName(pcId) else null
+
     /** The fingerprint of the certificate the PC last presented. */
     @Volatile
     var lastPresented: String? = null
@@ -55,6 +64,7 @@ class PinnedTrust(
         val leaf = chain?.firstOrNull() ?: throw CertificateException("No certificate was presented.")
         val presented = certificateFingerprint(leaf)
         lastPresented = presented
+        if (pcName != null) return checkFromCa(chain, authType, leaf, presented)
         if (pin != null && presented == pin) {
             try {
                 leaf.checkValidity()
@@ -75,6 +85,32 @@ class PinnedTrust(
         }
     }
 
+    private fun checkFromCa(chain: Array<out X509Certificate>, authType: String?, leaf: X509Certificate, presented: String) {
+        val root = chain.drop(1).firstOrNull { certificateFingerprint(it) == ca }
+            ?: throw CertificateMismatchException(presented)
+        val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
+            load(null)
+            setCertificateEntry("ca", root)
+        }
+        val onlyThisCa = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+            .apply { init(store) }.trustManagers.filterIsInstance<X509TrustManager>().first()
+        try {
+            onlyThisCa.checkServerTrusted(chain, authType)
+        } catch (e: Exception) {
+            val expired = try {
+                leaf.checkValidity()
+                false
+            } catch (_: CertificateException) {
+                true
+            }
+            if (expired) throw PinnedCertificateExpiredException(presented, e)
+            throw CertificateMismatchException(presented)
+        }
+        // Checked here, not by the hostname verifier, so a wrong name is a
+        // wrong certificate like any other.
+        if (!OkHostnameVerifier.verify(pcName!!, leaf)) throw CertificateMismatchException(presented)
+    }
+
     override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) =
         throw CertificateException("This app never accepts client connections.")
 
@@ -86,6 +122,8 @@ class PinnedTrust(
      * other certificate must name the host, as usual.
      */
     val hostnameVerifier: HostnameVerifier = HostnameVerifier { host: String, session: SSLSession ->
+        // With the PC's CA, checkServerTrusted already checked the PC's name.
+        if (pcName != null) return@HostnameVerifier true
         val leaf = session.peerCertificates.firstOrNull() as? X509Certificate
         if (pin != null && leaf != null && certificateFingerprint(leaf) == pin) {
             true
@@ -101,6 +139,9 @@ class PinnedTrust(
     }
 
     companion object {
+        /** The name the PC's certificate carries, from agent/meetingpoint.py. */
+        fun pcName(pcId: String): String = "$pcId.commandblock.invalid"
+
         fun systemTrustManager(): X509TrustManager {
             val factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
             factory.init(null as KeyStore?)

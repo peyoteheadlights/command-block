@@ -37,10 +37,10 @@ def free_port() -> int:
 class PC:
     """One agent on HTTPS, which can be turned off and on again."""
 
-    def __init__(self, folder, name: str):
+    def __init__(self, folder, name: str, names=("localhost",)):
         self.name = name
         self.config = build_config(folder)
-        made = issue_server_certificate(self.config.cert_dir, ["localhost"], ["127.0.0.1"])
+        made = issue_server_certificate(self.config.cert_dir, list(names), ["127.0.0.1"])
         for key, value in (
             ("tls.enabled", True),
             ("tls.certificate", made["cert_path"]),
@@ -136,8 +136,8 @@ def pcs(tmp_path, monkeypatch):
     monkeypatch.delenv("MCSC_API_TOKEN", raising=False)
     made: list[PC] = []
 
-    def make(name: str) -> PC:
-        pc = PC(tmp_path / name, name).on()
+    def make(name: str, names=("localhost",)) -> PC:
+        pc = PC(tmp_path / name, name, names).on()
         made.append(pc)
         return pc
 
@@ -583,3 +583,117 @@ def test_a_bad_answer_from_another_pc_is_logged_and_sync_goes_on(pcs, monkeypatc
     wait_for(lambda: b.core.pcs.pulled.is_set(), seconds=10)
     assert "account changes" in caplog.text
     assert b.core.pcs._task is not None and not b.core.pcs._task.done()
+
+
+# ------------------------------------------------------------------ reaching a PC far from home
+FAR_ID = "abcdefghijklmnopqrstuvwxyz"
+NOWHERE = "http://127.0.0.1:9"  # a meeting point nobody answers
+
+
+def ca_of(pc: PC) -> str:
+    import hashlib
+    import ssl
+
+    der = ssl.PEM_cert_to_DER_cert(pc.config.tls_ca_certificate.read_text())
+    return hashlib.sha256(der).hexdigest()
+
+
+@pytest.fixture
+def far_pcs(pcs, monkeypatch):
+    """PCs with an id at the meeting point and that name on their certificate."""
+    from agent import meetingpoint
+
+    monkeypatch.setenv(meetingpoint.PC_ID_ENV, FAR_ID)
+    monkeypatch.setenv(meetingpoint.SECRET_ENV, "S" * 43)
+
+    def make(name: str) -> PC:
+        pc = pcs(name, ("localhost", meetingpoint.pc_name(FAR_ID)))
+        pc.config.set("network.meeting_point", NOWHERE)
+        return pc
+
+    return make
+
+
+def test_each_pc_record_says_how_to_reach_it_and_sync_checks_its_ca(far_pcs):
+    a, b = far_pcs("a"), far_pcs("b")
+    owner = a.sign_in()
+    join(b, a, owner)
+    extras = a.core.auth.records.get("pc", b.core.pcs.pc)["body"]["extras"]
+    assert {k: extras[k] for k in ("id", "ca", "mp")} == {
+        "id": FAR_ID,
+        "ca": ca_of(b),
+        "mp": NOWHERE,
+    }
+    wait_for(
+        lambda: (
+            (b.core.auth.records.get("pc", a.core.pcs.pc) or {"body": {}})["body"]
+            .get("extras", {})
+            .get("ca")
+            == ca_of(a)
+        )
+    )
+    add_sam(a, owner)  # still sent, now checked by B's own CA and name
+    wait_for(lambda: "sam" in names(b))
+
+
+def test_a_new_pc_without_an_address_joins_through_the_meeting_point_only(far_pcs, monkeypatch):
+    from agent.yourpcs import YourPCs
+
+    a, b = far_pcs("a"), far_pcs("b")
+    real_me = YourPCs._me
+
+    def bad_home(self):
+        return {**real_me(self), "extras": {"home": "8.8.8.8"}}
+
+    monkeypatch.setattr(b.core.pcs, "_me", bad_home.__get__(b.core.pcs))
+    owner = a.sign_in()
+    link = a.call("POST", "/api/pcs/link", owner).json()["url"]
+    asked = b.call(
+        "POST",
+        "/api/pcs/join",
+        b.sign_in(),
+        json={"link": link, "username": "admin", "password": PASSWORD},
+    )
+    assert asked.status_code == 400 and "didn't say where it is" in asked.json()["detail"]
+
+    def far_only(self):
+        return {**real_me(self), "address": None}
+
+    monkeypatch.setattr(b.core.pcs, "_me", far_only.__get__(b.core.pcs))
+    link = a.call("POST", "/api/pcs/link", owner).json()["url"]
+    asked = b.call(
+        "POST",
+        "/api/pcs/join",
+        b.sign_in(),
+        json={"link": link, "username": "admin", "password": PASSWORD},
+    )
+    assert asked.status_code == 200, asked.text
+    assert a.core.pcs._joins()[0]["extras"]["mp"] == NOWHERE
+
+
+def test_another_of_the_owners_pcs_proves_itself_for_the_direct_way(far_pcs):
+    from agent.security.auth import direct_proof
+
+    a, b = far_pcs("a"), far_pcs("b")
+    join(b, a, a.sign_in())
+    offer = "v=0 an offer"
+    auth = a.core.auth
+    assert auth.direct_role(offer, direct_proof(b.core.auth.records.sync_key_hash(), offer)) == "pc"
+    assert auth.direct_role(offer, direct_proof("0" * 64, offer)) is None
+    own = direct_proof(auth.records.sync_key_hash(), offer)
+    assert auth.direct_role(offer, own) is None, "only the other PCs"
+
+
+def test_a_moderator_never_sees_a_pcs_home_address(far_pcs):
+    a = far_pcs("a")
+    owner = a.sign_in()
+    add_sam(a, owner)
+    records = a.core.auth.records
+    body = dict(a.core.pcs._me())
+    body["extras"] = {**body["extras"], "home": "192.168.1.20"}
+    records.put("pc", a.core.pcs.pc, body)
+    shown = a.call("GET", "/api/pcs", owner).json()["pcs"][0]["extras"]
+    assert shown["home"] == "192.168.1.20" and shown["id"] == FAR_ID
+    sam = a.sign_in("sam", SAM_PASSWORD)
+    shown = a.call("GET", "/api/pcs", sam).json()["pcs"][0]["extras"]
+    assert "home" not in shown and shown["id"] == FAR_ID

@@ -443,14 +443,19 @@ class Moderators(Section):
                     "muted",
                 )
             )
-            layout.addWidget(label(text("mobile.mod.invite_tailscale", name=name)))
+            # A Tailscale share link only helps when this PC is in Tailscale
+            # mode: otherwise the moderator's app comes in through the relay.
+            tailscale = invite.get("tailscale", True)  # an older agent always needed it
             share = QLineEdit()
             share.setObjectName("shareLink")
-            layout.addWidget(field(text("desktop.mod.share_link"), share))
+            if tailscale:
+                layout.addWidget(label(text("mobile.mod.invite_tailscale", name=name)))
+                layout.addWidget(field(text("desktop.mod.share_link"), share))
             open_share = push(text("desktop.ts.share"), "plain")
+            open_share.setVisible(tailscale)
             open_share.clicked.connect(lambda: self.window_.pc.open_link(TAILSCALE_MACHINES))
             make = push(text("desktop.share.make"))
-            make.setVisible(bool(mode["technical"] and self.key.get("saved")))
+            make.setVisible(bool(tailscale and mode["technical"] and self.key.get("saved")))
             make.clicked.connect(
                 lambda: self.call(
                     "POST", "/tailscale/share-link", lambda made: share.setText(made["url"])

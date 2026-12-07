@@ -44,11 +44,20 @@ final class StubAgent: URLProtocol {
     private static let lock = NSLock()
     private static var answers: [Answer] = []
     private static var seen: [Seen] = []
+    private static var away: Set<String> = []
 
     static func reset() {
         lock.lock()
         answers = []
         seen = []
+        away = []
+        lock.unlock()
+    }
+
+    /// Requests to `host` fail as if nothing answered there, and take no answer.
+    static func unreachable(_ host: String, _ gone: Bool = true) {
+        lock.lock()
+        if gone { away.insert(host) } else { away.remove(host) }
         lock.unlock()
     }
 
@@ -88,6 +97,11 @@ final class StubAgent: URLProtocol {
         let body = StubAgent.readBody(request)
         StubAgent.lock.lock()
         StubAgent.seen.append(Seen(request: request, body: body))
+        if StubAgent.away.contains(request.url?.host ?? "") {
+            StubAgent.lock.unlock()
+            client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+            return
+        }
         let answer: Answer? = StubAgent.answers.isEmpty ? nil : StubAgent.answers.removeFirst()
         StubAgent.lock.unlock()
 

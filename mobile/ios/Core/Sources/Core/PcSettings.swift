@@ -92,6 +92,45 @@ public struct Battery: Decodable, Equatable, Sendable {
     }
 }
 
+/// Today's outside connections at the meeting point.
+public struct ReachCount: Decodable, Equatable, Sendable {
+    public var used: Int = 0
+    public var limit: Int = 0
+}
+
+public struct ReachUsage: Decodable, Equatable, Sendable {
+    public var connections: ReachCount?
+}
+
+/// How apps reach this PC (GET/PUT /api/apps-reach). Both off means home network only.
+public struct AppsReach: Decodable, Equatable, Sendable {
+    public var relay: Bool
+    public var tailscale: Bool
+    public var tailscaleMoving: Bool
+    /// Optional because an older agent doesn't send it.
+    public var moderatorsDirect: Bool?
+    public var meetingPointSet: Bool
+    public var state: String
+    public var usage: ReachUsage?
+
+    enum CodingKeys: String, CodingKey {
+        case relay, tailscale, state, usage
+        case tailscaleMoving = "tailscale_moving"
+        case moderatorsDirect = "moderators_direct"
+        case meetingPointSet = "meeting_point_set"
+    }
+
+    public init(relay: Bool = true, tailscale: Bool = false, tailscaleMoving: Bool = false, moderatorsDirect: Bool? = nil, meetingPointSet: Bool = false, state: String = "off", usage: ReachUsage? = nil) {
+        self.relay = relay
+        self.tailscale = tailscale
+        self.tailscaleMoving = tailscaleMoving
+        self.moderatorsDirect = moderatorsDirect
+        self.meetingPointSet = meetingPointSet
+        self.state = state
+        self.usage = usage
+    }
+}
+
 public struct PowerStatus: Decodable, Equatable, Sendable {
     public var supported: Bool
     public var enabled: Bool
@@ -622,6 +661,22 @@ public enum PcSettings {
         ])
     }
 
+    // MARK: how apps reach this PC
+
+    /// The line under the switches, and whether it is good (true), a problem (false) or neutral (nil).
+    public static func reachStatus(_ strings: Strings, _ reach: AppsReach) -> (text: String, good: Bool?) {
+        if !reach.relay { return (strings.t(reach.tailscale || reach.tailscaleMoving ? "reach.relay_off" : "reach.home_only"), nil) }
+        if !reach.meetingPointSet { return (strings.t("reach.no_address"), false) }
+        if reach.state == "connected" || reach.state == "connecting" { return (strings.t("reach.\(reach.state)"), true) }
+        return (strings.t("reach.cant_reach"), false)
+    }
+
+    /// "Outside connections today: 3 of 50", only while Relay is on and the count is known.
+    public static func reachUsed(_ strings: Strings, _ reach: AppsReach) -> String? {
+        guard reach.relay, let count = reach.usage?.connections, count.limit > 0 else { return nil }
+        return strings.t("reach.used", ["used": String(count.used), "limit": String(count.limit)])
+    }
+
     /// The line under "Keep the PC awake": what Windows does now.
     public static func awake(_ strings: Strings, _ power: PowerStatus) -> String {
         if !power.supported { return strings.t("awake.unsupported") }
@@ -878,6 +933,19 @@ extension AgentClient {
     /// "discord" or "email".
     public func testAlert(_ channel: String) async throws -> TestAlert {
         try await call("POST", "/api/notifications/test?channel=" + AgentClient.pathSegment(channel), body: Data("{}".utf8), slow: true, as: TestAlert.self)
+    }
+
+    public func appsReach() async throws -> AppsReach {
+        try await call("GET", "/api/apps-reach", as: AppsReach.self)
+    }
+
+    /// Turning Tailscale on needs the PC (it installs and signs in there), so the phones only turn it off.
+    public func setAppsReach(relay: Bool? = nil, tailscaleOff: Bool = false, moderatorsDirect: Bool? = nil) async throws -> AppsReach {
+        var body: [String: Bool] = [:]
+        if let relay { body["relay"] = relay }
+        if let moderatorsDirect { body["moderators_direct"] = moderatorsDirect }
+        if tailscaleOff { body["tailscale"] = false }
+        return try await call("PUT", "/api/apps-reach", body: try AgentClient.encode(body), as: AppsReach.self)
     }
 
     public func power() async throws -> PowerStatus {

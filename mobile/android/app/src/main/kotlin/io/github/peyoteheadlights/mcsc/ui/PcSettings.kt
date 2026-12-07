@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import io.github.peyoteheadlights.mcsc.core.AgentClient
 import io.github.peyoteheadlights.mcsc.core.AgentException
 import io.github.peyoteheadlights.mcsc.core.AlertSettings
+import io.github.peyoteheadlights.mcsc.core.AppsReach
 import io.github.peyoteheadlights.mcsc.core.Device
 import io.github.peyoteheadlights.mcsc.core.Display
 import io.github.peyoteheadlights.mcsc.core.ExportSizes
@@ -67,6 +68,8 @@ class PcPages(
     var view: Read<PcSettingsView> by mutableStateOf(Read())
         private set
     var power: PowerStatus? by mutableStateOf(null)
+        private set
+    var reach: AppsReach? by mutableStateOf(null)
         private set
     var update: UpdateStatus? by mutableStateOf(null)
         private set
@@ -120,6 +123,7 @@ class PcPages(
             }
         }
         scope.launch { power = runCatching { c.power() }.getOrNull() }
+        scope.launch { reach = runCatching { c.appsReach() }.getOrNull() }
         scope.launch { runCatching { c.updates() }.getOrNull().let { if (updating == null) update = it } }
         scope.launch { oldCopy = runCatching { c.oldCopy().oldCopy }.getOrNull() }
         scope.launch { asks = runCatching { c.yourPcs() }.getOrNull() }
@@ -186,6 +190,22 @@ class PcPages(
 
     fun dailyCheck(on: Boolean, strings: Strings) =
         saveOne("daily", "updates.check", on, strings, strings.t("settings.saved"))
+
+    fun relay(on: Boolean, strings: Strings) = run("reach", strings) { c ->
+        reach = c.setAppsReach(relay = on)
+        Said(strings.t(if (on) "reach.relay_on" else "reach.relay_off"), good = true)
+    }
+
+    fun moderatorsDirect(on: Boolean, strings: Strings) = run("reach", strings) { c ->
+        reach = c.setAppsReach(moderatorsDirect = on)
+        Said(strings.t(if (on) "reach.moderators_direct_on" else "reach.moderators_direct_off"), good = true)
+    }
+
+    /** The agent restarts, so the phone drops for a moment. The agent refuses when the phone came in through Tailscale. */
+    fun tailscaleOff(strings: Strings) = run("reach", strings) { c ->
+        reach = c.setAppsReach(tailscaleOff = true)
+        Said(strings.t("reach.tailscale_off"), good = true)
+    }
 
     fun maintenance(on: Boolean, strings: Strings) = run("maintenance", strings) { c ->
         val set = c.maintenance(on)
@@ -452,6 +472,11 @@ fun PcSettingsScreen(vm: AppViewModel, onBack: () -> Unit, onDevices: () -> Unit
                 }
             }
 
+            pages.reach?.let { reach ->
+                item { SectionTitle(t("reach.title")) }
+                item { ReachCard(vm, pages, reach) }
+            }
+
             if (view != null) {
                 val awake = PcSettings.keepAwake(view)
                 item { SectionTitle(t("awake.title")) }
@@ -572,6 +597,35 @@ fun PcSettingsScreen(vm: AppViewModel, onBack: () -> Unit, onDevices: () -> Unit
             titleContentColor = colors.text,
             textContentColor = colors.text2,
         )
+    }
+}
+
+/** Relay, and in Technical mode Tailscale. Turning Tailscale on happens on the PC. */
+@Composable
+private fun ReachCard(vm: AppViewModel, pages: PcPages, reach: AppsReach) {
+    val strings = vm.strings
+    val colors = LocalColors.current
+    val tailscale = reach.tailscale || reach.tailscaleMoving
+    Card {
+        Item(
+            t("reach.relay"),
+            trailing = { Switch(checked = reach.relay, enabled = pages.busy == null, onCheckedChange = { pages.relay(it, strings) }) },
+        )
+        if (vm.technical || tailscale) {
+            Item(
+                t("reach.tailscale"),
+                trailing = { Switch(checked = tailscale, enabled = tailscale && pages.busy == null, onCheckedChange = { pages.tailscaleOff(strings) }) },
+            )
+        }
+        if (vm.technical) {
+            Item(
+                t("reach.moderators_direct"),
+                trailing = { Switch(checked = reach.moderatorsDirect, enabled = pages.busy == null, onCheckedChange = { pages.moderatorsDirect(it, strings) }) },
+            )
+        }
+        val (words, good) = PcSettings.reachStatus(strings, reach)
+        Note(words, color = when (good) { true -> colors.success; false -> colors.danger; null -> colors.text2 })
+        PcSettings.reachUsed(strings, reach)?.let { Note(it, color = colors.text3) }
     }
 }
 

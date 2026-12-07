@@ -112,6 +112,42 @@ class PcSettingsTest {
     }
 
     @Test
+    fun `how apps reach this PC reads and saves through the agent`() = runBlocking {
+        TestAgent().use { agent ->
+            val reach = """{"relay": true, "tailscale": false, "tailscale_moving": false, "meeting_point_set": true,
+                "state": "connected", "usage": {"connections": {"level": "ok", "used": 3, "limit": 50}, "turn": null, "resetAt": 0}}"""
+            agent.server.enqueue(agent.json(reach))
+            agent.server.enqueue(agent.json(reach.replace("\"relay\": true", "\"relay\": false")))
+            agent.server.enqueue(agent.json(reach))
+            agent.server.enqueue(agent.json(reach.replace("\"relay\": true", "\"relay\": true, \"moderators_direct\": true")))
+            val c = client(agent)
+            val read = c.appsReach()
+            assertEquals("/api/apps-reach", agent.server.takeRequest().path)
+            assertEquals(strings.t("reach.connected") to true, PcSettings.reachStatus(strings, read))
+            assertEquals(strings.t("reach.used", "used" to "3", "limit" to "50"), PcSettings.reachUsed(strings, read))
+            val off = c.setAppsReach(relay = false)
+            val put = agent.server.takeRequest()
+            assertEquals("PUT", put.method)
+            assertEquals("""{"relay":false}""", put.body.readUtf8())
+            assertEquals(strings.t("reach.home_only") to null, PcSettings.reachStatus(strings, off))
+            assertNull(PcSettings.reachUsed(strings, off))
+            c.setAppsReach(tailscaleOff = true)
+            assertEquals("""{"tailscale":false}""", agent.server.takeRequest().body.readUtf8())
+            assertFalse(read.moderatorsDirect)
+            assertTrue(c.setAppsReach(moderatorsDirect = true).moderatorsDirect)
+            assertEquals("""{"moderators_direct":true}""", agent.server.takeRequest().body.readUtf8())
+        }
+    }
+
+    @Test
+    fun `the reach line says when the meeting point can't be used`() {
+        val on = AppsReach(relay = true, meetingPointSet = true, state = "cant_reach")
+        assertEquals(strings.t("reach.cant_reach") to false, PcSettings.reachStatus(strings, on))
+        assertEquals(strings.t("reach.no_address") to false, PcSettings.reachStatus(strings, on.copy(meetingPointSet = false)))
+        assertEquals(strings.t("reach.relay_off") to null, PcSettings.reachStatus(strings, AppsReach(relay = false, tailscale = true)))
+    }
+
+    @Test
     fun `keep awake says what Windows does now`() {
         val running = PowerStatus(supported = true, enabled = true, active = true, running = listOf("Survival"), stillSleeps = listOf("lid_sleeps", "something_new"))
         assertEquals(strings.t("awake.active", "names" to "Survival"), PcSettings.awake(strings, running))
@@ -167,7 +203,8 @@ class PcSettingsTest {
         var reads = 0
         val read = suspend {
             reads++
-            if (reads < 3) throw AgentException.Unreachable()
+            if (reads == 1) throw AgentException.Unreachable()
+            if (reads == 2) throw AgentException.MeetingPoint("mobile.error.meeting_busy") // away from home
             ExportJob("j", state = "running", step = "Copying", progress = 0.4)
         }
         assertEquals(PcSettings.Exporting.Running("Copying", 0.4), PcSettings.readExport(read) {})

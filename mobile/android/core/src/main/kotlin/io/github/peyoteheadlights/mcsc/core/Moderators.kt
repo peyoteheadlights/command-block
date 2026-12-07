@@ -77,6 +77,8 @@ data class InviteCode(
     val url: String? = null,
     val qr: List<String>? = null,
     val reason: String? = null,
+    /** The PC is in Tailscale mode, so the moderator needs its share too. */
+    val tailscale: Boolean = true, // an older agent doesn't say, and always needed it
 )
 
 @Serializable

@@ -307,6 +307,22 @@ def fingerprint(cert_path: str | Path) -> str | None:
         return None
 
 
+def local_ca_fingerprint(cert_path: str | Path | None, ca_path: str | Path | None) -> str | None:
+    """The local CA's SHA-256 (64 lowercase hex digits), but only when that CA
+    signed the certificate the agent serves (the first one in its file).
+    New apps pin this instead of the certificate, so a renewed certificate
+    needs no new scan."""
+    if not HAVE_CRYPTOGRAPHY or cert_path is None or ca_path is None:  # pragma: no cover
+        return None
+    try:
+        leaf = x509.load_pem_x509_certificate(Path(cert_path).read_bytes())
+        ca = x509.load_pem_x509_certificate(Path(ca_path).read_bytes())
+        leaf.verify_directly_issued_by(ca)
+    except Exception:  # unreadable, not a certificate, or signed by someone else
+        return None
+    return ca.fingerprint(hashes.SHA256()).hex()
+
+
 class WrongCertificate(OSError):
     """The PC answered with a certificate other than the one pinned."""
 
@@ -333,4 +349,69 @@ def pinned_context(host: str, port: int, fingerprint: str, timeout: float = 5) -
     # The pinned certificate is the only trust anchor; it is checked exactly.
     context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
     context.verify_flags &= ~ssl.VERIFY_X509_STRICT
+    return context
+
+
+class _NamedContext(ssl.SSLContext):
+    """Checks the certificate for one fixed name, whatever address was
+    dialled: the PC name is the same on the home Wi-Fi, the link address
+    and through the meeting point."""
+
+    name = ""
+
+    def wrap_socket(
+        self,
+        sock,
+        server_side=False,
+        do_handshake_on_connect=True,
+        suppress_ragged_eofs=True,
+        server_hostname=None,
+        session=None,
+    ):
+        return super().wrap_socket(
+            sock, server_side, do_handshake_on_connect, suppress_ragged_eofs, self.name, session
+        )
+
+    def wrap_bio(self, incoming, outgoing, server_side=False, server_hostname=None, session=None):
+        return super().wrap_bio(incoming, outgoing, server_side, self.name, session)
+
+
+def _served_chain(sock: ssl.SSLSocket) -> list[bytes]:
+    """The certificates the other side sent, as DER, before any check."""
+    public = getattr(sock, "get_unverified_chain", None)  # Python 3.13 and newer
+    if public is not None:
+        return list(public() or [])
+    chain = sock._sslobj.get_unverified_chain() or []  # type: ignore[attr-defined]
+    return [cert.public_bytes(ssl._ssl.ENCODING_DER) for cert in chain]  # type: ignore[attr-defined]
+
+
+def ca_pinned_context(
+    host: str, port: int, ca_sha256: str, name: str, timeout: float = 5
+) -> ssl.SSLContext:
+    """A TLS context that trusts only the PC's own CA (the pairing link's
+    ``ca``, its SHA-256 in 64 hex digits) and wants ``name`` on the
+    certificate. A renewed certificate from the same CA still works. Both
+    are checked before anything is sent. OSError when the PC can't be
+    reached."""
+    import hashlib
+
+    probe = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    probe.minimum_version = ssl.TLSVersion.TLSv1_2
+    probe.check_hostname = False
+    probe.verify_mode = ssl.CERT_NONE
+    with socket.create_connection((host, port), timeout=timeout) as raw:
+        with probe.wrap_socket(raw, server_hostname=name) as sock:
+            chain = _served_chain(sock)
+    ca = next((der for der in chain if hashlib.sha256(der).hexdigest() == ca_sha256.lower()), None)
+    if ca is None:
+        raise WrongCertificate(f"{host}:{port} has another CA")
+    context = _NamedContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_verify_locations(cadata=ca)
+    context.name = name
+    try:
+        with socket.create_connection((host, port), timeout=timeout) as raw:
+            context.wrap_socket(raw).close()
+    except ssl.SSLCertVerificationError as exc:
+        raise WrongCertificate(f"{host}:{port} has a certificate for another PC") from exc
     return context

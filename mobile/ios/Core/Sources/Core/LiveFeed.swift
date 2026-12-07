@@ -162,60 +162,76 @@ public final class LiveFeed: @unchecked Sendable {
                 continuation.finish()
                 return
             }
-            var origin = client.pairing.origin
-            if origin.hasPrefix("https://") {
-                origin = "wss://" + String(origin.dropFirst("https://".count))
-            }
-            guard let url = URL(string: origin + "/ws") else {
-                continuation.yield(.lost(.notAnAgent))
-                continuation.finish()
-                return
-            }
-            let task = client.session.webSocketTask(with: url)
-            self.remember(task)
-            task.resume()
-            task.send(.string(LiveFeed.authMessage(token: current, serverId: serverId))) { _ in
-                // A failed send shows up as a failed receive below.
-            }
+            // The way to the PC can take a while to find (the meeting point).
+            let opening = Task { () -> URLSessionWebSocketTask? in
+                var origin: String
+                do {
+                    origin = try await client.origin()
+                } catch {
+                    if Task.isCancelled { return nil }
+                    continuation.yield(.lost(client.translateFailure(error)))
+                    continuation.finish()
+                    return nil
+                }
+                if Task.isCancelled { return nil }
+                let place = origin
+                if origin.hasPrefix("https://") {
+                    origin = "wss://" + String(origin.dropFirst("https://".count))
+                }
+                guard let url = URL(string: origin + "/ws") else {
+                    continuation.yield(.lost(.notAnAgent))
+                    continuation.finish()
+                    return nil
+                }
+                let task = client.session.webSocketTask(with: url)
+                self.remember(task)
+                task.resume()
+                task.send(.string(LiveFeed.authMessage(token: current, serverId: serverId))) { _ in
+                    // A failed send shows up as a failed receive below.
+                }
 
-            func receive() {
-                task.receive { result in
-                    switch result {
-                    case .success(let message):
-                        var text: String? = nil
-                        switch message {
-                        case .string(let value):
-                            text = value
-                        case .data(let value):
-                            text = String(data: value, encoding: .utf8)
-                        @unknown default:
-                            text = nil
-                        }
-                        for signal in text.map(LiveFeed.signals(from:)) ?? [] {
-                            continuation.yield(signal)
-                            if case .closed = signal {
-                                task.cancel(with: .normalClosure, reason: nil)
-                                continuation.finish()
-                                return
+                func receive() {
+                    task.receive { result in
+                        switch result {
+                        case .success(let message):
+                            var text: String? = nil
+                            switch message {
+                            case .string(let value):
+                                text = value
+                            case .data(let value):
+                                text = String(data: value, encoding: .utf8)
+                            @unknown default:
+                                text = nil
                             }
-                        }
-                        receive()
-                    case .failure(let error):
-                        if task.closeCode != .invalid {
-                            // The agent closed the feed in the usual way.
-                            continuation.finish()
-                        } else {
-                            continuation.yield(.lost(client.translateFailure(error)))
-                            continuation.finish()
+                            for signal in text.map(LiveFeed.signals(from:)) ?? [] {
+                                continuation.yield(signal)
+                                if case .closed = signal {
+                                    task.cancel(with: .normalClosure, reason: nil)
+                                    continuation.finish()
+                                    return
+                                }
+                            }
+                            receive()
+                        case .failure(let error):
+                            if task.closeCode != .invalid {
+                                // The agent closed the feed in the usual way.
+                                continuation.finish()
+                            } else {
+                                client.lost(place)
+                                continuation.yield(.lost(client.translateFailure(error)))
+                                continuation.finish()
+                            }
                         }
                     }
                 }
+                receive()
+                return task
             }
-            receive()
 
             continuation.onTermination = { [weak self] _ in
                 self?.remember(nil)
-                task.cancel(with: .normalClosure, reason: nil)
+                opening.cancel()
+                Task { await opening.value?.cancel(with: .normalClosure, reason: nil) }
             }
         }
     }

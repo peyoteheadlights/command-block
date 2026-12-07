@@ -22,6 +22,7 @@ data class Message(val key: String, val values: Map<String, String> = emptyMap()
                 if (reason.isNullOrBlank()) Message("mobile.error.failed_no_reason", mapOf("status" to e.status.toString()))
                 else Message(e.key, mapOf("reason" to reason))
             }
+            is AgentException.MeetingPoint -> Message(e.key, e.time?.let { mapOf("time" to it) }.orEmpty())
             else -> Message(e.key)
         }
     }

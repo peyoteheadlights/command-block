@@ -599,6 +599,10 @@ class AgentCore:
         from .waterdog import Waterdog
 
         self.waterdog = Waterdog(self)
+        # Apps reach this PC from anywhere through the meeting point (agent/meetingpoint.py).
+        from .meetingpoint import MeetingPoint
+
+        self.meeting_point = MeetingPoint(self)
         self.wake = Wake(self)
         # Join protection and "Start when someone joins" (agent/joinguard.py).
         self.guard = GuardHub(self)
@@ -765,6 +769,7 @@ class AgentCore:
         self.tailscale.start()
         self.ddns.start()
         self.playit.start()
+        self.meeting_point.start()
         self.wake.start()
         self.guard.start()
         try:
@@ -912,6 +917,7 @@ class AgentCore:
         self.tailscale.stop()
         self.ddns.stop()
         self.playit.stop_watch()
+        await self.meeting_point.stop()
         self.wake.stop()
         if self.discord is not None:
             await self.discord.stop()

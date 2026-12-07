@@ -27,6 +27,9 @@ public enum AgentError: Error, Equatable, Sendable {
     /// `problems` gives each refused value's reason, by its key, when the
     /// agent says (a game setting that can't be used).
     case failed(status: Int, reason: String?, requestId: String?, problems: [String: String] = [:])
+    /// The meeting point couldn't lead to the PC: it isn't connected there,
+    /// outside connections are paused (until `time`), too many apps...
+    case meetingPoint(key: String, time: String? = nil)
 
     public var key: String {
         switch self {
@@ -40,6 +43,7 @@ public enum AgentError: Error, Equatable, Sendable {
         case .signInRefused: return "mobile.error.sign_in"
         case .notAllowed: return "mobile.error.not_allowed"
         case .failed: return "mobile.error.failed"
+        case .meetingPoint(let key, _): return key
         }
     }
 
@@ -53,6 +57,8 @@ public enum AgentError: Error, Equatable, Sendable {
                 return strings.t("mobile.error.failed", ["reason": reason])
             }
             return strings.t("mobile.error.failed_no_reason", ["status": status])
+        case .meetingPoint(let key, let time):
+            return time.map { strings.t(key, ["time": $0]) } ?? strings.t(key)
         default:
             return strings.t(key)
         }
@@ -75,6 +81,11 @@ public final class NoLog: AgentLog {
 /// `PinnedTrust`. `token` is read for every request, from the phone's
 /// Keychain; `onSignedOut` is called on a 401, so the app forgets the token
 /// and locks itself out at once.
+///
+/// With a home Wi-Fi address or a meeting point in the pairing, it tries the
+/// PC at home first (1.5 s), then at its address (5 s), then through the
+/// meeting point (`rtc` gives WebRTC). Every call goes the way that worked;
+/// a dropped connection makes the next call pick again.
 public final class AgentClient: @unchecked Sendable {
     public static let QUICK_ACTIONS = ["start", "stop", "restart", "force_stop"]
 
@@ -101,6 +112,21 @@ public final class AgentClient: @unchecked Sendable {
     private let onSignedOut: () -> Void
     private let log: AgentLog
     private let slowWait: TimeInterval
+    private let rtc: Rtc?
+
+    /// Where to try the PC, in order: a host and how long to wait for it;
+    /// a nil host is the meeting point.
+    private struct Way {
+        let host: String?
+        let wait: TimeInterval
+    }
+
+    private let ways: [Way]
+    private let wayLock = NSLock()
+    private var chosen: String?
+    private var picking: Task<String, Error>?
+    private var tunnel: MeetingPointTunnel?
+    private var closed = false
 
     public init(
         pairing: Pairing,
@@ -109,14 +135,25 @@ public final class AgentClient: @unchecked Sendable {
         log: AgentLog = NoLog(),
         strict: Bool = false,
         configuration: URLSessionConfiguration = .ephemeral,
-        slowWait: TimeInterval = AgentClient.slowTimeout
+        slowWait: TimeInterval = AgentClient.slowTimeout,
+        rtc: Rtc? = nil
     ) {
         self.pairing = pairing
+        self.rtc = rtc
+        var ways: [Way] = []
+        if let home = pairing.home, home.lowercased() != pairing.host.lowercased() {
+            ways.append(Way(host: home, wait: 1.5))
+        }
+        ways.append(Way(host: pairing.host, wait: 5))
+        if rtc != nil, pairing.meetingPoint != nil, pairing.pcId != nil, pairing.ca != nil {
+            ways.append(Way(host: nil, wait: 15))
+        }
+        self.ways = ways
         self.slowWait = slowWait
         self.token = token
         self.onSignedOut = onSignedOut
         self.log = log
-        let trust = PinnedTrust(pin: pairing.fingerprint, strict: strict)
+        let trust = PinnedTrust(pin: pairing.fingerprint, strict: strict, ca: pairing.ca, pcId: pairing.pcId)
         self.trust = trust
         let config = configuration
         config.timeoutIntervalForRequest = AgentClient.requestTimeout
@@ -135,6 +172,120 @@ public final class AgentClient: @unchecked Sendable {
     deinit {
         session.finishTasksAndInvalidate()
         slowSession.finishTasksAndInvalidate()
+        tunnel?.close()
+    }
+
+    // MARK: - Which way reaches the PC
+
+    /// "https://address:port" for the way calls go now, picked again when
+    /// there is none. Calls made while a way is being picked wait for it.
+    public func origin() async throws -> String {
+        if ways.count == 1 { return pairing.origin }
+        let pick: Task<String, Error>
+        wayLock.lock()
+        // A meeting point tunnel whose WebRTC dropped (the PC slept) is picked again.
+        if let chosen = chosen, tunnel?.working != false {
+            wayLock.unlock()
+            return chosen
+        }
+        if let running = picking {
+            pick = running
+        } else {
+            pick = Task { try await self.pickWay() }
+            picking = pick
+        }
+        wayLock.unlock()
+        return try await pick.value
+    }
+
+    private func pickWay() async throws -> String {
+        defer {
+            wayLock.lock()
+            picking = nil
+            wayLock.unlock()
+        }
+        var problem: AgentError?
+        for way in ways {
+            do {
+                let place: String
+                if let host = way.host {
+                    place = Pairing(host: host, port: pairing.port, fingerprint: nil).origin
+                } else {
+                    place = "https://127.0.0.1:\(try await tunnelPort())"
+                }
+                guard let url = URL(string: place + "/api/health") else { throw AgentError.notAnAgent }
+                // Each way is judged by its own certificate only.
+                trust.clearRefusal()
+                var request = URLRequest(url: url)
+                request.timeoutInterval = way.wait
+                _ = try await session.data(for: request)
+                if way.host != nil { closeTunnel() }
+                wayLock.lock()
+                chosen = place
+                wayLock.unlock()
+                return place
+            } catch {
+                if way.host == nil { closeTunnel() }
+                var found = translateFailure(error)
+                // Another network can have something else on the home address.
+                if way.host != nil, way.host == pairing.home, AgentClient.isCertificate(found) { found = .unreachable }
+                // A wrong certificate stays the answer while the other ways
+                // can't reach the PC either.
+                if problem == nil || !AgentClient.isCertificate(problem!) { problem = found }
+            }
+        }
+        throw problem ?? AgentError.unreachable
+    }
+
+    private func tunnelPort() async throws -> Int {
+        wayLock.lock()
+        if let open = tunnel, open.working {
+            wayLock.unlock()
+            return open.port
+        }
+        let old = tunnel
+        tunnel = nil
+        var made: MeetingPointTunnel?
+        if !closed, let rtc = rtc, let mp = pairing.meetingPoint, let id = pairing.pcId, let ca = pairing.ca {
+            made = MeetingPointTunnel(meetingPoint: mp, pcId: id, ca: ca, rtc: rtc, configuration: session.configuration, token: token)
+            tunnel = made
+        }
+        wayLock.unlock()
+        old?.close() // outside the lock: closing WebRTC can take a while
+        guard let made = made else { throw AgentError.unreachable }
+        return try await made.open()
+    }
+
+    private func closeTunnel() {
+        wayLock.lock()
+        let old = tunnel
+        tunnel = nil
+        wayLock.unlock()
+        old?.close()
+    }
+
+    /// The call through `place` failed to connect: the next call picks again.
+    func lost(_ place: String) {
+        wayLock.lock()
+        if chosen == place { chosen = nil }
+        wayLock.unlock()
+    }
+
+    /// Closes the meeting point's way for good. Doesn't wait for a call
+    /// that is finding a way right now: that call fails instead.
+    public func close() {
+        wayLock.lock()
+        closed = true
+        let old = tunnel
+        wayLock.unlock()
+        old?.close()
+    }
+
+    private static func isCertificate(_ problem: AgentError) -> Bool {
+        switch problem {
+        case .certificateChanged, .certificateNotTrusted, .certificateExpired: return true
+        default: return false
+        }
     }
 
     // MARK: - The agent's API (mobile/api-routes.txt)
@@ -276,7 +427,8 @@ public final class AgentClient: @unchecked Sendable {
         as type: T.Type
     ) async throws -> T {
         let logPath = path.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first.map { String($0) } ?? path
-        guard let url = URL(string: pairing.origin + path) else {
+        let place = try await origin()
+        guard let url = URL(string: place + path) else {
             throw AgentError.notAnAgent
         }
         var request = URLRequest(url: url)
@@ -310,6 +462,7 @@ public final class AgentClient: @unchecked Sendable {
             if Task.isCancelled {
                 throw CancellationError()
             }
+            lost(place)
             log.line("\(method) \(logPath) -> no answer")
             // Only the wait for the answer runs this long; a PC that is off
             // fails to connect within seconds.
@@ -387,7 +540,8 @@ public final class AgentClient: @unchecked Sendable {
     /// it, about twice a second. A refusal comes back in the agent's words.
     func downloadZip(_ path: String, to destination: URL, type: String = "application/zip", progress: @escaping @Sendable (Int64, Int64?) -> Void) async throws -> Int64 {
         let logPath = path.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first.map { String($0) } ?? path
-        guard let url = URL(string: pairing.origin + path) else {
+        let place = try await origin()
+        guard let url = URL(string: place + path) else {
             throw AgentError.notAnAgent
         }
         guard let current = token() else {
@@ -415,6 +569,7 @@ public final class AgentClient: @unchecked Sendable {
             if Task.isCancelled {
                 throw CancellationError()
             }
+            lost(place)
             log.line("GET \(logPath) -> no answer")
             // Writing the file on this phone failed (it's full): not the PC's
             // fault, so it is passed on as it is.

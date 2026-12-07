@@ -1,0 +1,22 @@
+// Cloudflare settings for the meeting point. Deploy with `npx wrangler deploy`.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "command-block-meeting-point",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // No request logs, traces or log pushes: the meeting point keeps no IP addresses.
+  "observability": { "enabled": false, "logs": { "enabled": false, "invocation_logs": false } },
+  "logpush": false,
+  "durable_objects": {
+    "bindings": [{ "name": "PC", "class_name": "PcRoom" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PcRoom"] }],
+  // Counted in Cloudflare's memory for a minute, never stored.
+  "ratelimits": [
+    { "name": "PER_IP", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } },
+    { "name": "PER_PC", "namespace_id": "1002", "simple": { "limit": 20, "period": 60 } },
+    { "name": "AGENT_PER_IP", "namespace_id": "1003", "simple": { "limit": 10, "period": 60 } }
+  ]
+}

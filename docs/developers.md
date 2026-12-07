@@ -101,6 +101,9 @@ agent/              the server agent
   keepawake.py      keeping Windows awake while a server runs
   memory.py         the memory slider's limits against the PC's RAM
   filebrowse.py     the folder picker (folder names only)
+  meetingpoint.py   the agent's side of the meeting point: answers apps'
+                    WebRTC offers (aiortc), signed with the local CA key
+  databridge.py     one data channel = one connection to the agent's own port
   main.py           entry point
 installer/          the Windows installer and the on-PC tools:
   app/              the setup window (PySide6), styled from the
@@ -114,6 +117,8 @@ installer/          the Windows installer and the on-PC tools:
   reset_password.py, import_from_pc.py   reused by both setups
 packaging/          PyInstaller specs for the program and setup.exe
 config/             config.example.yaml
+meeting-point/      the Cloudflare Worker the apps and the agent use to
+                    find each other from outside home Wi-Fi (npm test)
 docs/               installation, HTTPS, Tailscale, mods, backups, API and more
 scripts/            end-to-end checks; build_installer.py,
                     installer_shots.py, release_check.py, sign_release.py,
@@ -163,6 +168,8 @@ dark) to `ui-shots/installer/`, driven by `installer/app/demo.py`;
 - **Unit tests** on both Linux and Windows, each on the Python in
   `.python-version` (the one the installer packs) and on 3.11, the lowest
   `pyproject.toml` allows.
+- **Meeting point tests**: `npm ci` and `npm test` in `meeting-point/`, on
+  Cloudflare's local Workers runtime, with no calls to Cloudflare.
 - **Installer**: builds the setup file on Windows, installs it with no
   window and a password from an environment variable, signs in to the agent
   it started, checks the password was written nowhere, then uninstalls and

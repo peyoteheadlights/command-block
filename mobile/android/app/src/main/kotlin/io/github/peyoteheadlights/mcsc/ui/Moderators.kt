@@ -563,7 +563,7 @@ fun ModeratorServerScreen(vm: AppViewModel, name: String, serverId: String, onBa
     }
 }
 
-/** The invite just made: its QR code, Share, and the Tailscale reminder. */
+/** The invite just made: its QR code, Share, and in Tailscale mode the Tailscale reminder. */
 @Composable
 fun InviteScreen(vm: AppViewModel, name: String, onDone: () -> Unit) {
     val pages = vm.moderators
@@ -598,7 +598,7 @@ fun InviteScreen(vm: AppViewModel, name: String, onDone: () -> Unit) {
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                 ) { Text(t("mobile.mod.invite_share")) }
             }
-            item {
+            if (invite.tailscale) item {
                 Card {
                     Item(t("mobile.mod.invite_tailscale", "name" to name))
                     Item(t("mobile.mod.invite_tailscale_how"), onClick = { openLink(context, Links.TAILSCALE_SHARE) }, external = true)

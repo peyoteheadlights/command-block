@@ -602,6 +602,12 @@ class ShareKeyRequest(BaseModel):
     client_id: str | None = Field(default=None, max_length=100)
 
 
+class AppsReachRequest(BaseModel):
+    relay: bool | None = None
+    tailscale: bool | None = None
+    moderators_direct: bool | None = None
+
+
 class WakeSetupRequest(BaseModel):
     on: bool | None = None
     router_url: str | None = Field(default=None, max_length=300)

@@ -19,6 +19,7 @@ glance = "1.1.1"
 browser = "1.8.0"
 firebaseBom = "33.14.0"
 googleServices = "4.4.2"
+webrtc = "150.7871.09"
 
 [libraries]
 coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
@@ -50,6 +51,8 @@ glance-appwidget = { module = "androidx.glance:glance-appwidget", version.ref = 
 browser = { module = "androidx.browser:browser", version.ref = "browser" }
 firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebaseBom" }
 firebase-messaging = { module = "com.google.firebase:firebase-messaging" }
+# Google's WebRTC, built by the webrtc-sdk project (BSD-3), for the meeting point's way.
+webrtc = { module = "io.github.webrtc-sdk:android", version.ref = "webrtc" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

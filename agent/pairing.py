@@ -6,29 +6,53 @@ phone's camera opens it in the browser, and the phone app
 reads the same link to pair:
 
     https://<address>:<port>/?pair=1&fp=<certificate SHA-256>&api=<API version>
+        &id=<PC id>&ca=<CA SHA-256>&home=<home address>
 
-* ``address``: the name the agent's certificate is for (the PC's
-  Tailscale name), else the PC's Tailscale address. Never guessed: when
-  neither is known, there is no code and the reason says why.
+* ``address``: the full name the agent's certificate is for, else the PC's
+  Tailscale name or address, else its home network address. Never guessed:
+  when none is known, there is no code and the reason says why.
 * ``fp``: the SHA-256 fingerprint of the agent's certificate, 64 hex
   digits, so an app can pin it instead of switching certificate checks off.
-  A new certificate means a new code, and phones scan again.
+  A new certificate means a new code for apps that pin it.
 * ``api``: ``agent.API_VERSION``.
+* ``id``: this PC's id at the meeting point (agent/meetingpoint.py), so an
+  app can reach it from anywhere. Only when the PC has one.
+* ``ca``: the SHA-256 of this PC's own certificate authority, only when it
+  signed the certificate. Apps that read it pin the CA and check the name
+  ``<id>.commandblock.invalid`` on the certificate, so a renewed
+  certificate needs no new scan.
+* ``home``: this PC's address on the home network, which apps try first
+  when they are on the same Wi-Fi. Only when it isn't the address already.
 
-It never holds the password, a token or any other secret.
+Apps that don't know ``id``, ``ca`` or ``home`` skip them, so ``pair``
+stays 1. It never holds the password, a token or any other secret.
 """
 
 from __future__ import annotations
 
+import ipaddress
 import json
+import re
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
 from . import API_VERSION, appinfo
-from .security.tls import fingerprint
+from .config import ConfigError, meeting_point_url
+from .meetingpoint import PC_ID, known_pc_id
+from .security.tls import fingerprint, local_ca_fingerprint
 
 PAIRING_FILE = "pairing.json"
+HOME_NETWORKS = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")  # home Wi-Fi addresses
+
+# The home address the running agent listens on; empty in other programs.
+_listening: list[str | None] = []
+
+
+def listening_on_home(address: str | None) -> None:
+    """Called by the agent once its sockets are open, so the link only ever
+    offers a home address that answers."""
+    _listening[:] = [address]
 
 
 def certificate_fingerprint(config) -> str | None:
@@ -40,9 +64,30 @@ def certificate_fingerprint(config) -> str | None:
     return value.replace(":", "").lower() if value else None
 
 
-def _address(config) -> tuple[str | None, str]:
+def home_address() -> str | None:
+    """This PC's private IPv4 address on the home network, or None."""
+    if _listening:
+        return _listening[0]
+    from .wake import home_address as route_address
+
+    address = route_address()
+    if address is None:
+        return None
+    ip = ipaddress.ip_address(address)
+    # Only the ranges apps take (link_extras), so the link is never refused.
+    return address if any(ip in ipaddress.ip_network(net) for net in HOME_NETWORKS) else None
+
+
+def _full_name(hostname: str) -> bool:
+    """A name a phone can look up: not a bare PC name like DESKTOP-1, not
+    localhost, and not the .invalid name only the apps check."""
+    lowered = hostname.lower().rstrip(".")
+    return "." in lowered and not lowered.endswith((".invalid", ".localhost"))
+
+
+def _address(config, home: str | None) -> tuple[str | None, str]:
     hostname = config.tls_hostname
-    if hostname:
+    if hostname and _full_name(hostname):
         return hostname, "the certificate's name"
     try:
         from .tailscale import tailscale_status
@@ -55,14 +100,44 @@ def _address(config) -> tuple[str | None, str]:
             return str(ipv4[0]), "this PC's Tailscale address"
     except Exception:
         pass
+    if home:
+        return home, "this PC's home network address"
     return None, ""
+
+
+def link_extras(query: dict[str, list[str]]) -> dict[str, str]:
+    """The pairing link's optional parts (a parsed query string): ``id``
+    (the PC at the meeting point), ``ca`` (the SHA-256 of the PC's own CA),
+    ``home`` (its home Wi-Fi address) and ``mp`` (the meeting point).
+    ValueError when one is there but isn't right."""
+    extras = {k: (query.get(k) or [""])[0] for k in ("id", "ca", "home", "mp")}
+    extras["ca"] = extras["ca"].lower()
+    extras = {k: v for k, v in extras.items() if v}
+    if "id" in extras and not PC_ID.fullmatch(extras["id"]):
+        raise ValueError("id")
+    if "ca" in extras and not re.fullmatch(r"[0-9a-f]{64}", extras["ca"]):
+        raise ValueError("ca")
+    if "home" in extras:
+        home = ipaddress.IPv4Address(extras["home"])  # ValueError when it isn't one
+        if not any(home in ipaddress.IPv4Network(net) for net in HOME_NETWORKS):
+            raise ValueError("home")
+    if "mp" in extras:
+        try:
+            meeting_point_url(extras["mp"])
+        except ConfigError as exc:
+            raise ValueError("mp") from exc
+    return extras
 
 
 def pairing_code(config) -> dict[str, Any]:
     """The code, its parts and its QR squares, or why there isn't one."""
     port = config.network.port
     fp = certificate_fingerprint(config)
-    address, source = _address(config)
+    home = home_address()
+    address, source = _address(config, home)
+    pc_id = known_pc_id()
+    ca = local_ca_fingerprint(config.tls_certificate, config.tls_ca_certificate) if fp else None
+    home = home if home != address else None
     base: dict[str, Any] = {
         "ok": False,
         "address": address,
@@ -70,6 +145,9 @@ def pairing_code(config) -> dict[str, Any]:
         "port": port,
         "fingerprint": fp,
         "api_version": API_VERSION,
+        "pc_id": pc_id,
+        "ca_fingerprint": ca,
+        "home_address": home,
         "url": None,
         "address_url": None,
         "qr": None,
@@ -83,12 +161,17 @@ def pairing_code(config) -> dict[str, Any]:
         return base
     if address is None:
         base["reason"] = (
-            "This PC's Tailscale name isn't known yet. Sign in to Tailscale on the PC, "
-            "then open this again."
+            "This PC's address isn't known yet. Connect it to your home network or sign in "
+            "to Tailscale on the PC, then open this again."
         )
         return base
     address_url = f"https://{address}:{port}/"
-    url = address_url + "?" + urlencode({"pair": 1, "fp": fp, "api": API_VERSION})
+    params: dict[str, Any] = {"pair": 1, "fp": fp, "api": API_VERSION}
+    params.update((k, v) for k, v in (("id", pc_id), ("ca", ca), ("home", home)) if v)
+    if pc_id and ca and config.network.relay and config.network.meeting_point.strip():
+        # Where an app finds this PC from anywhere; it needs the id and the CA to check it.
+        params["mp"] = config.network.meeting_point.strip()
+    url = address_url + "?" + urlencode(params)
     base.update(ok=True, url=url, address_url=address_url, qr=qr_rows(url))
     return base
 

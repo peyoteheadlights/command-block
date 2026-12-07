@@ -115,6 +115,9 @@ network:
   port: 8765
   allowed_origins: []        # leave empty: the apps are not web pages
   trust_proxy_headers: false
+  # The meeting point's address, e.g. https://name.workers.dev. Apps then reach
+  # this PC from anywhere without opening a port. Empty = off.
+  meeting_point: ""
 
 security:
   session_hours: 12

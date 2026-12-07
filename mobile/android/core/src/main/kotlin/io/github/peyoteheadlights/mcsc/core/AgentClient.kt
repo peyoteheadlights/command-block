@@ -17,6 +17,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
@@ -57,6 +59,10 @@ sealed class AgentException(val key: String, message: String? = null) : Exceptio
      * it again when the PC says it finished. */
     class StillWorking : AgentException("mobile.error.still_working")
 
+    /** The meeting point couldn't lead to the PC: it isn't connected there,
+     * outside connections are paused (until [time]), too many apps... */
+    class MeetingPoint(key: String, val time: String? = null) : AgentException(key)
+
     /** Any other refusal, in the agent's words, with its error number.
      * A form the agent refused also has each value's reason, by key. */
     class Failed(
@@ -82,6 +88,11 @@ fun interface AgentLog {
  * [PinnedTrust]. [token] is read for every request, from the phone's secure
  * storage; [onSignedOut] is called on a 401, so the app forgets the token
  * and locks itself out at once.
+ *
+ * With a home Wi-Fi address or a meeting point in the pairing, it tries the
+ * PC at home first (1.5 s), then at its address (5 s), then through the
+ * meeting point ([rtc] gives WebRTC). Every call goes the way that worked;
+ * a dropped connection makes the next call pick again.
  */
 class AgentClient(
     val pairing: Pairing,
@@ -89,19 +100,106 @@ class AgentClient(
     private val onSignedOut: () -> Unit = {},
     private val log: AgentLog = AgentLog { },
     strict: Boolean = false,
-    baseClient: OkHttpClient = OkHttpClient(),
+    private val baseClient: OkHttpClient = OkHttpClient(),
     systemTrust: X509TrustManager = PinnedTrust.systemTrustManager(),
     /** How long work the agent answers only when done may take. */
     private val slowSeconds: Long = SLOW_SECONDS,
+    private val rtc: Rtc? = null,
 ) {
-    val trust = PinnedTrust(pairing.fingerprint, strict, systemTrust)
+    val trust = PinnedTrust(pairing.fingerprint, strict, systemTrust, pairing.ca, pairing.pcId)
 
-    val http: OkHttpClient = trust.applyTo(baseClient.newBuilder())
+    /** Where to try the PC, in order: a host and how long to wait for it;
+     * a null host is the meeting point. */
+    private class Way(val host: String?, val millis: Long)
+
+    private val ways: List<Way> = buildList {
+        pairing.home?.takeIf { !it.equals(pairing.host, ignoreCase = true) }?.let { add(Way(it, 1_500)) }
+        add(Way(pairing.host, 5_000))
+        if (rtc != null && pairing.meetingPoint != null && pairing.pcId != null && pairing.ca != null) add(Way(null, 15_000))
+    }
+
+    private val direct: OkHttpClient = trust.applyTo(baseClient.newBuilder())
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         // Stopping a server waits until Minecraft has saved and exited.
         .callTimeout(150, TimeUnit.SECONDS)
         .build()
+
+    val http: OkHttpClient = if (ways.size == 1) direct else direct.newBuilder().addInterceptor(Interceptor { chain ->
+        val (host, port) = reach()
+        val request = chain.request()
+        try {
+            chain.proceed(request.newBuilder().url(request.url.newBuilder().host(host).port(port).build()).build())
+        } catch (e: IOException) {
+            if (!chain.call().isCanceled()) lost(host to port)
+            throw e
+        }
+    }).build()
+
+    private val lock = Any()
+    private var chosen: Pair<String, Int>? = null
+    @Volatile private var tunnel: MeetingPointTunnel? = null
+    @Volatile private var closed = false
+
+    /** The way calls go now, picked again when there is none. */
+    private fun reach(): Pair<String, Int> = synchronized(lock) {
+        // A meeting point tunnel whose WebRTC dropped (the PC slept) is picked again.
+        chosen?.takeIf { tunnel?.working != false }?.let { return it }
+        var problem: AgentException? = null
+        for (way in ways) {
+            try {
+                val place = if (way.host == null) "127.0.0.1" to tunnelPort() else way.host to pairing.port
+                val probe = direct.newBuilder()
+                    .connectTimeout(way.millis, TimeUnit.MILLISECONDS)
+                    .readTimeout(way.millis, TimeUnit.MILLISECONDS)
+                    .build()
+                val url = pairing.origin.toHttpUrl().newBuilder()
+                    .host(place.first).port(place.second).encodedPath("/api/health").build()
+                probe.newCall(Request.Builder().url(url).build()).execute().close()
+                if (way.host != null) closeTunnel()
+                chosen = place
+                return place
+            } catch (e: IOException) {
+                if (way.host == null) closeTunnel()
+                var found = translate(e)
+                // Another network can have something else on the home address.
+                if (way.host != null && way.host == pairing.home && isCertificate(found)) found = AgentException.Unreachable()
+                // A wrong certificate stays the answer while the other ways
+                // can't reach the PC either.
+                if (problem == null || !isCertificate(problem)) problem = found
+            }
+        }
+        throw NoWayException(problem ?: AgentException.Unreachable())
+    }
+
+    private fun tunnelPort(): Int {
+        tunnel?.takeIf { it.working }?.let { return it.port }
+        closeTunnel()
+        if (closed) throw NoWayException(AgentException.Unreachable())
+        val made = MeetingPointTunnel(pairing.meetingPoint!!, pairing.pcId!!, pairing.ca!!, rtc!!, baseClient, token = token)
+        tunnel = made
+        if (closed) made.close() // close() came while this was being made
+        return made.open()
+    }
+
+    private fun closeTunnel() {
+        tunnel?.close()
+        tunnel = null
+    }
+
+    private fun lost(place: Pair<String, Int>) = synchronized(lock) {
+        if (chosen == place) chosen = null
+    }
+
+    /** Closes the meeting point's way for good. Doesn't wait for a call
+     * that is finding a way right now: that call fails instead. */
+    fun close() {
+        closed = true
+        tunnel?.close()
+    }
+
+    private fun isCertificate(e: AgentException) = e is AgentException.CertificateChanged ||
+        e is AgentException.CertificateExpired || e is AgentException.CertificateNotTrusted
 
     /** For work the agent answers only when it is done (a backup, a
      * restore): it sends nothing until then, so after [slowSeconds] with no
@@ -555,6 +653,21 @@ class AgentClient(
     /** "discord" or "email". */
     suspend fun testAlert(channel: String): TestAlert =
         call(post("/api/notifications/test?channel=${path(channel)}", JsonObject(emptyMap())), TestAlert.serializer(), slow = true)
+
+    suspend fun appsReach(): AppsReach = get("/api/apps-reach", AppsReach.serializer())
+
+    /** Turning Tailscale on needs the PC (it installs and signs in there), so the phones only turn it off. */
+    suspend fun setAppsReach(relay: Boolean? = null, tailscaleOff: Boolean = false, moderatorsDirect: Boolean? = null): AppsReach =
+        call(
+            request("/api/apps-reach").put(
+                buildJsonObject {
+                    relay?.let { put("relay", it) }
+                    moderatorsDirect?.let { put("moderators_direct", it) }
+                    if (tailscaleOff) put("tailscale", false)
+                }.toBody(),
+            ).build(),
+            AppsReach.serializer(),
+        )
 
     suspend fun power(): PowerStatus = get("/api/power", PowerStatus.serializer())
 
@@ -1752,10 +1865,11 @@ class AgentClient(
 
     /** The PC never got the request: off, asleep, or no route to it. */
     private fun couldNotConnect(e: IOException): Boolean =
-        e is java.net.ConnectException || e is java.net.UnknownHostException ||
+        e is NoWayException || e is java.net.ConnectException || e is java.net.UnknownHostException ||
             e is java.net.NoRouteToHostException || e is java.net.SocketTimeoutException
 
     private fun translate(e: IOException): AgentException {
+        if (e is NoWayException) return e.problem
         var cause: Throwable? = e
         while (cause != null) {
             when (cause) {

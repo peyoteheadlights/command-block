@@ -248,6 +248,19 @@ def places(tmp_path):
     return {"program": tmp_path / "Program Files" / layout.PRODUCT, "data": tmp_path / "data"}
 
 
+def assert_env_kept(new: str, old: str) -> None:
+    """Every line of the old .env is kept as it was; the only lines added
+    are this PC's meeting point id and secret, which setup makes so the
+    certificate can carry the PC's name."""
+    from agent.meetingpoint import PC_ID, PC_ID_ENV, SECRET, SECRET_ENV
+
+    assert new.startswith(old)
+    added = dict(line.split("=", 1) for line in new[len(old) :].splitlines())
+    assert set(added) <= {PC_ID_ENV, SECRET_ENV}
+    if added:
+        assert PC_ID.fullmatch(added[PC_ID_ENV]) and SECRET.fullmatch(added[SECRET_ENV])
+
+
 def make_server(tmp_path, name="Survival") -> Path:
     server = tmp_path / name
     server.mkdir()
@@ -383,7 +396,7 @@ def test_a_setup_ps1_install_is_moved_verified_and_left_in_place(tmp_path, place
     copied = moved / "config.yaml.original"
     assert copied.read_bytes() == (project / "config" / "config.yaml").read_bytes()
     assert detect.count_servers(moved / "config.yaml") == 2
-    assert (moved / ".env").read_bytes() == (project / ".env").read_bytes()
+    assert_env_kept((moved / ".env").read_text(), (project / ".env").read_text())
     assert (places["data"] / "backups" / "backup-1.zip").read_bytes() == b"world"
     # the old folder is untouched
     assert {p: p.read_bytes() for p in project.rglob("*") if p.is_file()} == before
@@ -465,7 +478,7 @@ def test_the_old_app_is_upgraded_whatever_its_version(tmp_path, monkeypatch, pro
     assert result.ok, result.message + result.details
     # settings copied into the new data folder; the database is the agent's to move
     root = choices.data_root
-    assert (root / "config" / ".env").read_bytes() == (data / "config" / ".env").read_bytes()
+    assert_env_kept((root / "config" / ".env").read_text(), (data / "config" / ".env").read_text())
     assert (data / "mcsc.sqlite3").is_file()
     assert (new_program / "CommandBlock.exe").read_bytes() == b"new desktop app"
     installed = json.loads((new_program / "install.json").read_text())
@@ -584,7 +597,7 @@ def test_an_installer_copy_is_updated_keeping_everything(tmp_path, places, progr
     assert (places["program"] / "CommandBlock.exe").read_bytes() == b"new desktop app"
     assert not (places["program"].with_name(layout.PRODUCT + ".previous")).exists()
     # passwords and phone alert keys kept: phones keep getting alerts
-    assert found.env_path.read_text() == env_before
+    assert_env_kept(found.env_path.read_text(), env_before)
     # the running server was stopped cleanly first and started again after
     paths = [c[2] for c in system.called("api")]
     assert "/servers/s0/server/stop" in paths and "/servers/s0/server/start" in paths

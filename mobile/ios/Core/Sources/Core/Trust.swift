@@ -42,17 +42,26 @@ public enum TrustDecision: Equatable, Sendable {
 ///
 /// While pairing from a code, `strict` is on: only the certificate the code
 /// names is accepted, so a different one is refused even if trusted.
+///
+/// A code with the PC's id and `ca` (the SHA-256 of the PC's own CA) replaces
+/// both: the PC sends its certificate and its CA, and only a certificate that
+/// CA signed for `<id>.commandblock.invalid` is accepted, whatever address
+/// was dialled. So the PC can renew its certificate without a new code.
 public final class PinnedTrust: NSObject, URLSessionDelegate, @unchecked Sendable {
     public let pin: String?
     public let strict: Bool
+    public let ca: String?
+    private let pcName: String?
 
     private let lock = NSLock()
     private var presented: String?
     private var refusal: TrustDecision?
 
-    public init(pin: String?, strict: Bool) {
+    public init(pin: String?, strict: Bool, ca: String? = nil, pcId: String? = nil) {
         self.pin = pin?.lowercased()
         self.strict = strict
+        self.ca = ca?.lowercased()
+        self.pcName = ca != nil && pcId != nil ? PinnedTrust.pcName(pcId!) : nil
         super.init()
     }
 
@@ -69,6 +78,13 @@ public final class PinnedTrust: NSObject, URLSessionDelegate, @unchecked Sendabl
         lock.lock()
         defer { lock.unlock() }
         return refusal
+    }
+
+    /// Forgets the last refusal, so a later failure isn't blamed on it.
+    public func clearRefusal() {
+        lock.lock()
+        refusal = nil
+        lock.unlock()
     }
 
     /// The rule itself, apart from the TLS plumbing. `systemTrusted` is only
@@ -114,17 +130,46 @@ public final class PinnedTrust: NSObject, URLSessionDelegate, @unchecked Sendabl
         }
         let fingerprint = certificateFingerprint(leaf)
         let host = challenge.protectionSpace.host
-        let decision = decide(
-            leafFingerprint: fingerprint,
-            systemTrusted: PinnedTrust.systemTrusts(trust, host: host),
-            expired: PinnedTrust.outsideItsDates(leaf)
-        )
+        let decision: TrustDecision
+        if let ca = ca, let pcName = pcName {
+            decision = PinnedTrust.fromCa(chain: chain, ca: ca, pcName: pcName)
+        } else {
+            decision = decide(
+                leafFingerprint: fingerprint,
+                systemTrusted: PinnedTrust.systemTrusts(trust, host: host),
+                expired: PinnedTrust.outsideItsDates(leaf)
+            )
+        }
         record(presented: fingerprint, decision: decision)
         if decision == .accept {
             completionHandler(.useCredential, URLCredential(trust: trust))
         } else {
             completionHandler(.cancelAuthenticationChallenge, nil)
         }
+    }
+
+    /// The name the PC's certificate carries, from agent/meetingpoint.py.
+    public static func pcName(_ pcId: String) -> String { "\(pcId).commandblock.invalid" }
+
+    /// CA mode: the chain must hold the CA whose SHA-256 is `ca`, that CA is
+    /// the only anchor, and the leaf must be made for `pcName` (checked here,
+    /// so a wrong name is a wrong certificate like any other).
+    static func fromCa(chain: [SecCertificate], ca: String, pcName: String, at date: Date = Date()) -> TrustDecision {
+        guard let leaf = chain.first else { return .notTrusted(presented: "") }
+        let presented = certificateFingerprint(leaf)
+        guard let root = chain.dropFirst().first(where: { certificateFingerprint($0) == ca }) else {
+            return .mismatch(presented: presented)
+        }
+        var made: SecTrust?
+        guard SecTrustCreateWithCertificates(chain as CFArray, SecPolicyCreateSSL(true, pcName as CFString), &made) == errSecSuccess,
+              let trust = made
+        else { return .mismatch(presented: presented) }
+        SecTrustSetAnchorCertificates(trust, [root] as CFArray)
+        SecTrustSetAnchorCertificatesOnly(trust, true)
+        SecTrustSetVerifyDate(trust, date as CFDate)
+        var error: CFError?
+        if SecTrustEvaluateWithError(trust, &error) { return .accept }
+        return outsideItsDates(leaf, at: date) ? .expired(presented: presented) : .mismatch(presented: presented)
     }
 
     private func record(presented fingerprint: String, decision: TrustDecision) {

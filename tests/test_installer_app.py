@@ -220,7 +220,7 @@ def pick(window, qapp, name):
     qapp.processEvents()
 
 
-def agent_only_to_tailscale(qapp, monkeypatch):
+def agent_only_to_options(qapp, monkeypatch):
     window = make(qapp, monkeypatch)
     window.path = "none"
     window.answers["servers"] = []
@@ -231,9 +231,31 @@ def agent_only_to_tailscale(qapp, monkeypatch):
     assert window.screen_name == "welcome"  # no app here to ask the first-run questions
     press(window, "I know what I'm doing")
     assert window.screen_name == "options"
+    return window
+
+
+def agent_only_to_tailscale(qapp, monkeypatch):
+    """Tailscale is optional: asked for under Advanced."""
+    window = agent_only_to_options(qapp, monkeypatch)
+    switches = {s.box.accessibleName(): s.box for s in window.findChildren(Switch)}
+    assert not switches[TEXT["use_tailscale"]].isChecked()  # off unless asked for
+    switches[TEXT["use_tailscale"]].click()
     press(window, TEXT["next"])
     assert window.screen_name == "tailscale"
     return window
+
+
+def test_agent_only_without_tailscale_still_ends_on_pairing(qapp, monkeypatch):
+    window = agent_only_to_options(qapp, monkeypatch)
+    press(window, TEXT["next"])
+    assert window.screen_name == "progress"  # no Tailscale step by default
+    assert window.wizard.tailscale_clicks == 0
+    assert "use_tailscale" not in window.wizard.started[0]
+    window.wizard.advance(20)
+    window.poll()
+    shown = shown_text(window)
+    assert "scan this code" in shown  # the pairing QR code
+    assert TEXT["ts_skipped"] not in shown
 
 
 def test_agent_only_asks_the_two_first_run_questions(qapp, monkeypatch):
@@ -329,13 +351,14 @@ def test_running_setup_again_keeps_or_switches_agent_only(qapp, monkeypatch):
     ]
     window = make(qapp, monkeypatch, wizard=DemoWizard(found=found, players_online=0))
     assert window.screen_name == "found" and TEXT["kind_title"] in shown_text(window)
-    # Agent only, Tailscale not connected yet: setup connects it first.
-    press(window, TEXT["repair"])
-    assert window.screen_name == "tailscale"
-    press(window, TEXT["back"])
     pick(window, qapp, TEXT["full_app"])  # switching back to the full app
     press(window, TEXT["repair"])
     assert window.wizard.started[0]["agent_only"] is False
+    # Kept Agent only: no Tailscale step, even with Tailscale not connected.
+    window = make(qapp, monkeypatch, wizard=DemoWizard(found=found, players_online=0))
+    press(window, TEXT["repair"])
+    assert window.screen_name == "progress"
+    assert window.wizard.started[0]["agent_only"] is True
 
 
 def test_update_asks_only_when_players_are_online(qapp, monkeypatch):
