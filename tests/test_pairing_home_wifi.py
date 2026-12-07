@@ -59,7 +59,7 @@ def test_the_pc_name_goes_on_the_certificate_last(config, monkeypatch):
     assert result["hostnames"][-1] == f"{PC_ID}.commandblock.invalid"
     info = inspect_certificate(result["cert_path"], result["key_path"])
     assert info.covers(pc_name(PC_ID)) is True
-    assert "pc.example.com" in info.subject
+    assert info.subject.startswith("CN=pc.example.com,")  # the first name is the common name
 
 
 # ---------------------------------------------------------------- C3 the link

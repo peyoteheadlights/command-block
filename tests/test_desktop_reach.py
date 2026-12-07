@@ -42,6 +42,7 @@ class HTTPSServer:
     ) -> None:
         issued = certs.issue_server_certificate(cert_dir, names, ["127.0.0.1"])
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.load_cert_chain(issued["cert_path"], issued["key_path"])
 
         class Answer(http.server.BaseHTTPRequestHandler):
