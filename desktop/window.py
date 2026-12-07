@@ -1526,7 +1526,10 @@ class MainWindow(FramelessWindow):
                 self.show_screen(self.back_to)
             if self.agent.token:
                 self.feed.start()  # stopped while an update was needed
-                self.refresh()
+                # Chat and console lines said while it was away only show
+                # when the open page loads again.
+                self.parts_due = True
+                self.feed_changed()
 
     def agent_down(self) -> None:
         if self.screen_name in ("Agent not running", "Update needed"):
