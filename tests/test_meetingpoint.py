@@ -11,6 +11,7 @@ import hashlib
 import json
 import logging
 import secrets
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -689,18 +690,13 @@ async def test_the_backup_relay_running_out_has_its_own_words(make_agent):
     assert "Outside connections are paused" not in message  # direct ones still work
 
 
-def test_the_reset_time_is_this_pcs_own_clock(monkeypatch):
-    monkeypatch.setenv("TZ", "Africa/Cairo")
-    import time as _time
-
-    _time.tzset()
-    try:
-        assert meetingpoint.local_time("2026-12-05T00:00:00.000Z") == "02:00"
-        assert meetingpoint.local_time("not a time") is None
-        assert meetingpoint.local_time(None) is None
-    finally:
-        monkeypatch.delenv("TZ")
-        _time.tzset()
+def test_the_reset_time_is_this_pcs_own_clock():
+    # Windows has no time.tzset, so compare with what the C clock says for the
+    # same moment (2026-12-05 00:00 UTC) in whatever zone this PC is in.
+    expected = time.strftime("%H:%M", time.localtime(1_796_428_800))
+    assert meetingpoint.local_time("2026-12-05T00:00:00.000Z") == expected
+    assert meetingpoint.local_time("not a time") is None
+    assert meetingpoint.local_time(None) is None
 
 
 async def test_an_unreadable_reset_time_isnt_guessed(make_agent):

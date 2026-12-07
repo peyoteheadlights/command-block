@@ -12,7 +12,7 @@ final class CaPinTests: XCTestCase {
     static let otherCaB64 = "MIIFRTCCAy2gAwIBAgIUfqcRqT5NMwaSILiAnqo2AawfhPUwDQYJKoZIhvcNAQELBQAwOTEWMBQGA1UECgwNQ29tbWFuZCBCbG9jazEfMB0GA1UEAwwWQ29tbWFuZCBCbG9jayBsb2NhbCBDQTAeFw0yNjEyMDQxODA3MDNaFw0zNjEyMDExODEyMDNaMDkxFjAUBgNVBAoMDUNvbW1hbmQgQmxvY2sxHzAdBgNVBAMMFkNvbW1hbmQgQmxvY2sgbG9jYWwgQ0EwggIiMA0GCSqGSIb3DQEBAQUAA4ICDwAwggIKAoICAQDqb2i9LcMd4D2nl+CNAuGCPZ62jVvcuT0DSkiQ43+9u82JamjaMwyYXRjtiEHeVwoXos+S5M98RC1okc+QHlfhoxS35OG3bwIgHJ3U2xCbBw+V+wKvpGO7JCl97U6KWHgciHtvM7/7FR1YqHgKq37JemBpVp1iQt1xVGovI8ddcBcIR/wYLkBbInzgXQ4HRvNqYHvHBAHN/pCP1OLUVW5AwspevyhHjLbFuVOdMZK4+xgAvzSggAaN9cT05vHxHFQ62dxz3i3rKYNWKgv0eSfGwTgoCNUn0NlWwtwS9jjVLYq+bCS3UyYGnmZBIcIonz4DwLLgAY7gGXLLAGD6lYk3KuUopqAYUcO0lA1OGmHSo6SCPVwk7kUMgEypUON+vsrufTpmO8NzNUXheSDtoxO81Sz8A3uvj1PQJYcSt5xst0FhmTcIZ7H/e47MIVCLxFXubfI4ef3/zPq68BGc+vJkgDjJqH/iWV1xPJOXjmwZtwjErcDQtbhoVVDay2WNHLXFI88A/99UyB/S/8+Wct1o4T0GGwfN9wTiCcJOY6hhM4h431npBXqK7EkvEDrQbkikjcq9xApavqvb9D2dNK0PjFgKGUWSf68ErcU0BFLosHXAYrgozEEZLj7PFABLDMH0lUPJ5uFyoIhPveS8FPHuE0g1XkVqAcPg6/g7ITqN8QIDAQABo0UwQzASBgNVHRMBAf8ECDAGAQH/AgEAMA4GA1UdDwEB/wQEAwIBhjAdBgNVHQ4EFgQU9zvzgi8+eUoA1SbpV71MW4clPSIwDQYJKoZIhvcNAQELBQADggIBAMJJ/4ODW8reKmwuaokg26HLqdqRoUERBLtw4qC6Z2k4Lz59I4aj8bAxicY45tS9uclvdFWHuZ8hZTz7h33R9WHmnSGcBjGRafiIM3xACaowQ3Xk4UQEQsWc3lvudX2GVxvkg/C00brLSCPpqjkWwGp+MvEcgQx46hiB1FSajIJs0IBN9hbNRxPMm19eAsb6UlPqTUqU3qYqItkCqVSMMZQEdZA2VspU8VG1KRdngfX0zbSlT/njUMz+ozWlhgS6T2ve9AUj09B6bqcqlrc4eznb5uY9lBBGlVBFvATYsT5Hl/Du89cymfn3mLfcq5Z0o5DwPFwdTxAgMGkUIc4ttmVhh6qY1ZfdWNfNYBVgL1R/jR8b8Z0FuowA0i3Tk8aye2heCbGvrRQKofnemTzSTwPJrMsuDzr150ojZZ1o4mS351FwK30Ctz7X2k5HAz+mO6PRUZbBDXHyoMc1rA3MTGDeW7bdxvq4/Me6Dz3NI6OoiK6Fw1ZhQrGnNsyhLVGoD2MWWRQ3OubSzj53kFdXAsB9DcNWfCFGBFN24gtCMLH7fRuwHGx5HU6lCTw1Hg/LM6ogl6SkoqjdL2blymLYft5dfjI+Kr+3N5h3QlvnIg4JHiy3SmrDVafrqKCKghxblj5xdJ0STGIJPEv+FE8fEAlh/nzbF8tRie7aexa02fCi"
     private let otherLeafB64 = "MIIEqTCCApGgAwIBAgIUL0twNjESL6K5SZevTuNdj63RygMwDQYJKoZIhvcNAQELBQAwOTEWMBQGA1UECgwNQ29tbWFuZCBCbG9jazEfMB0GA1UEAwwWQ29tbWFuZCBCbG9jayBsb2NhbCBDQTAeFw0yNjEyMDQxODA3MDRaFw0yODAxMDYxODEyMDRaMCgxFjAUBgNVBAoMDUNvbW1hbmQgQmxvY2sxDjAMBgNVBAMMBW15LXBjMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAo/nTDQbBfUiHjd3O+gZ5XgTYHx787B8JFR14DuLzMa2a7b3fCx3ywRVZrnq/qh3KoXY4j58cjdKA/JvPnMxs0J1547+mW6kw7MAY4NFdrp0do/aCwvNMjX0PD0RhrFQykgRO2VE1B3pwOUThnlb2I6GApx1a6B3tkYkOCM3rm8ui8cPHrjnhBIW7rxVf0fd27jDkBUu4++H/Plh879rpGQ1ifPFoG+IS+N2NeIKDPKLZR4tVUvhgAXkCD1eYRCuigmDDSmqP23Og6vjwREl6wPdEPo/jAraf33u24ucQYINyTpjvBycEYVXOuqNOkAYSS45CUVwYMGCEw6y6D/mENQIDAQABo4G5MIG2MEEGA1UdEQQ6MDiCBW15LXBjgi9hYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ei5jb21tYW5kYmxvY2suaW52YWxpZDAMBgNVHRMBAf8EAjAAMA4GA1UdDwEB/wQEAwIFoDATBgNVHSUEDDAKBggrBgEFBQcDATAdBgNVHQ4EFgQUrKkbaJiWiQ9hgMuRERlG4ThzV94wHwYDVR0jBBgwFoAU9zvzgi8+eUoA1SbpV71MW4clPSIwDQYJKoZIhvcNAQELBQADggIBAGcGuWTVPpSe3Ee/3pglrPrnfPrv7uA0JOKKisvmrCn5k35FLdRwQSozQ1HyX0IpNG9SResrcpzE4AK3qzM+5/c5ZzC21GHmmWcfVU8Gl6r1ZQaK3PIZnoVw/WRlzxAtcXq6lwjR9tkFhT98WH6knteZkAMOCHfft20Q7wWYMbL9QP6myW0G8VAB40QO+VIsvs9NXYbP3sYI3BD8d8HATgtjmJcPQ/7SWrawO0irXOs9wpT+d35S2G24D/h7EXUmvRJ0fZgJRESdVVTbCHYIcxmWV2e9/tD63WxngtuXrP4/EA4XwIj8lXjMPVF/bWg+wZHv4vEAdEApVPkw8J+rGnoeVW7lWxwW2YxXtTx2OnOoBzV62gP2ZgbvRRdRs6ox4pCaVfBnsDjWQ17nUokRHvwy7/Oi13Dm2QhJ2xGn5udl9JCj7Wy5pi2bhzSXSQck/tHQ6OFwJ6B3sodSjo6QDhDNVtv3XKHkWVZIJVLUHaMinXf/r/liGi7fFfdtT9Q5MGYDdTnANt5jwKKC/Aq9t44F0tfyJ+LBCgiej2Oe/sAyQWtd1Oo3cga+K5NuNR+K6o/sZDFLhU90ZLgHgCaHZDa3FeyS453/hxWdhwLsIco5MU9dOPbcia/GPbtWV3OXj8KJh4fa/u9v8BvyxvBFHNrJ012lWRq7mle3aPE9bGhB"
 
-    private let name = PinnedTrust.pcName("abcdefghijklmnopqrstuvwxyz")
+    private let pcName = PinnedTrust.pcName("abcdefghijklmnopqrstuvwxyz")
     private let during = Date(timeIntervalSince1970: 1_797_000_000) // 2026-12-11
     private let after = Date(timeIntervalSince1970: 1_893_456_000) // 2030-01-01
 
@@ -24,7 +24,7 @@ final class CaPinTests: XCTestCase {
     private func check(_ leaf: String, _ root: String, ca: String? = nil, name: String? = nil, at date: Date? = nil) throws -> TrustDecision {
         let chain = [try cert(leaf), try cert(root)]
         let pin = ca ?? certificateFingerprint(chain[1])
-        return PinnedTrust.fromCa(chain: chain, ca: pin, pcName: name ?? self.name, at: date ?? during)
+        return PinnedTrust.fromCa(chain: chain, ca: pin, pcName: name ?? pcName, at: date ?? during)
     }
 
     func testTheLeafTheCaMadeForThePcIsAccepted() throws {
@@ -54,7 +54,7 @@ final class CaPinTests: XCTestCase {
     }
 
     func testAChainWithoutTheCaIsRefused() throws {
-        let decision = PinnedTrust.fromCa(chain: [try cert(leafB64)], ca: certificateFingerprint(try cert(Self.caB64)), pcName: name, at: during)
+        let decision = PinnedTrust.fromCa(chain: [try cert(leafB64)], ca: certificateFingerprint(try cert(Self.caB64)), pcName: pcName, at: during)
         guard case .mismatch = decision else { return XCTFail("accepted a chain without the CA") }
     }
 
