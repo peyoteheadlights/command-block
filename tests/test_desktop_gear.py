@@ -202,8 +202,10 @@ def test_a_level_and_a_switch_are_saved_for_one_server(qapp, agent_http):
     levels.activated.emit(levels.findData("start_and_stop"))
     wait_for(qapp, lambda: "Saved" in shown_text(page), 20)
 
+    headers = owner(agent_http)  # sign in once: the agent allows 10 sign-ins in 5 minutes
+
     def held() -> list[str]:
-        sam = agent_http.get("/api/accounts", headers=owner(agent_http)).json()["helpers"][0]
+        sam = agent_http.get("/api/accounts", headers=headers).json()["helpers"][0]
         return next(a for a in sam["access"] if a["id"] == "survival")["permissions"]
 
     assert set(held()) == {"server.view", "server.control"}
@@ -254,8 +256,10 @@ def test_a_whole_group_of_switches_ticks_together(qapp, agent_http):
     assert tick("deepscan.run").isChecked()
     button(page, "Save for this server").click()
 
+    headers = owner(agent_http)  # sign in once: the agent allows 10 sign-ins in 5 minutes
+
     def held() -> list[str]:
-        sam = agent_http.get("/api/accounts", headers=owner(agent_http)).json()["helpers"][0]
+        sam = agent_http.get("/api/accounts", headers=headers).json()["helpers"][0]
         return next(a for a in sam["access"] if a["id"] == "survival")["permissions"]
 
     wait_for(qapp, lambda: "deepscan.run" in held(), 20)
@@ -431,8 +435,10 @@ def test_start_the_agent_is_a_technical_switch_for_the_whole_pc(qapp, agent_http
     wait_for(qapp, lambda: words in ticks())
     next(b for b in page.findChildren(QtWidgets.QCheckBox) if b.text() == words).click()
 
+    headers = owner(agent_http)  # sign in once: the agent allows 10 sign-ins in 5 minutes
+
     def pc() -> list[str]:
-        return agent_http.get("/api/accounts", headers=owner(agent_http)).json()["helpers"][0]["pc"]
+        return agent_http.get("/api/accounts", headers=headers).json()["helpers"][0]["pc"]
 
     wait_for(qapp, lambda: pc() == ["agent.start"], 20)
 

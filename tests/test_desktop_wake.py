@@ -134,9 +134,10 @@ def test_wake_on_lan_is_only_in_technical(qapp, agent_http, cable):
     shows(qapp, page, "Start test")
     assert "Command Block never changes Windows settings." in shown_text(page)
     button(page, "Start test").click()
+    headers = owner(agent_http)  # sign in once: the agent allows 10 sign-ins in 5 minutes
     wait_for(
         qapp,
-        lambda: agent_http.get("/api/wake/setup", headers=owner(agent_http)).json()["trying_since"],
+        lambda: agent_http.get("/api/wake/setup", headers=headers).json()["trying_since"],
     )
 
 
