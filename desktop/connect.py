@@ -93,7 +93,12 @@ def needs_tailscale(found: dict[str, Any]) -> bool:
 
 def agent_for(found: dict[str, Any], token: str | None = None) -> AgentClient:
     return AgentClient.connect(
-        found["host"], found["port"], found["fingerprint"], extras=found["extras"], token=token
+        found["host"],
+        found["port"],
+        found["fingerprint"],
+        extras=found["extras"],
+        token=token,
+        invite=found.get("invite"),
     )
 
 

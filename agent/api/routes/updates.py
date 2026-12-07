@@ -47,7 +47,7 @@ async def version(principal: Principal = Depends(require(ACCOUNT))):
 async def pairing_code(principal: Principal = Depends(require(ACCOUNT)), core=Depends(get_core)):
     """What the "Open on your phone" code holds: the address, port,
     certificate fingerprint and API version. No password or token."""
-    return await asyncio.to_thread(pairing.pairing_code, core.config)
+    return await asyncio.to_thread(pairing.pairing_code, core.config, True)
 
 
 @router.get("/safety-notes", response_model=SafetyNotesStatus)

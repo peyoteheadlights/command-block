@@ -189,7 +189,11 @@ class Ways:
                 return tunnel.port
             if tunnel is not None:
                 await asyncio.to_thread(tunnel.close)
-            tunnel = Tunnel(extras["mp"], extras["id"], extras["ca"], key=self.proof_key())
+            # A link's key only while joining: that PC doesn't know this one yet.
+            key = None if extras.get("key") else self.proof_key()
+            tunnel = Tunnel(
+                extras["mp"], extras["id"], extras["ca"], key=key, link_key=extras.get("key")
+            )
             self._tunnels[extras["id"]] = tunnel
             try:
                 return await asyncio.to_thread(tunnel.open)
@@ -597,7 +601,7 @@ class YourPCs:
         return [c for c in self.db.get_setting("pcs_join_codes", []) or [] if c["expires_at"] > now]
 
     def join_link(self) -> dict[str, Any]:
-        code = pairing.pairing_code(self.core.config)
+        code = pairing.pairing_code(self.core.config, open_key=True)
         if not code["ok"]:
             raise PcError(code["reason"] or "This PC has no pairing link yet.")
         secret = secrets.token_urlsafe(24)
@@ -754,6 +758,8 @@ class YourPCs:
             except ValueError:
                 said = None
             raise PcError(str(said or f"The other PC said no ({answer.status_code})."))
+        # Asked again with this PC's own key, which the other PC lists once it is allowed.
+        target["extras"] = {k: v for k, v in target["extras"].items() if k != "key"}
         self.db.set_setting(
             "pcs_joining",
             {**target, "pc": answer.json().get("pc"), "until": time.time() + GIVE_UP_SECONDS},

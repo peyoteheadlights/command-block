@@ -52,7 +52,10 @@ class MeetingPointTest {
             assertTrue(tunnel.working)
         }
         assertEquals(FakeMeetingPoint.ANSWER, rtc.answered)
-        assertEquals("/v1/pc/${TestAgent.PC_ID}/app", meeting.server.takeRequest().path)
+        val request = meeting.server.takeRequest()
+        assertEquals("/v1/pc/${TestAgent.PC_ID}/app", request.path)
+        // Not signed in and no key: an app key the PC never lists, so it is turned away.
+        assertEquals("Bearer ${MeetingPointTunnel.meetingKey("")}", request.getHeader("Authorization"))
         assertEquals(listOf(listOf(IceServer(listOf("stun:stun.example.org:3478"), null, null))), rtc.iceServers)
     }
 
@@ -84,6 +87,7 @@ class MeetingPointTest {
             """{"type":"paused","until":"not a time"}""" to "mobile.error.meeting_paused_today",
             """{"type":"busy"}""" to "mobile.error.meeting_busy",
             """{"type":"bye"}""" to "mobile.error.meeting_refused",
+            """{"type":"unknown_app"}""" to "mobile.error.meeting_unknown_app",
             """{"type":"welcome","session":"short"}""" to "mobile.error.meeting_unexpected",
             "not json" to "mobile.error.meeting_closed",
         )
@@ -95,12 +99,31 @@ class MeetingPointTest {
         assertEquals("mobile.error.meeting_refused", problem().key)
         meeting.server.enqueue(MockResponse().setResponseCode(429))
         assertEquals("mobile.error.meeting_busy", problem().key)
+        meeting.server.enqueue(MockResponse().setResponseCode(401))
+        assertEquals("mobile.error.meeting_unknown_app", problem().key)
         meeting.server.enqueue(MockResponse().setResponseCode(404))
         assertEquals("mobile.error.meeting_unreachable", problem().key)
         meeting.serve(reply = { null })
         assertEquals("mobile.error.meeting_no_answer", problem(openMillis = 500).key)
         meeting.close()
         assertEquals("mobile.error.meeting_unreachable", problem().key)
+    }
+
+    @Test
+    fun `the app key matches the agent's and comes from the sign-in, never the token itself`() {
+        // The same digests as agent/security/auth.py meeting_key gives these for.
+        assertEquals(
+            "8377df2f3d5ba2d36c63ededed68bacad8d13df30530fa4d6f6c160bb0d12a42",
+            MeetingPointTunnel.meetingKey("53bb395ebbf1b64d40a9dbb7d4ab65bc23f546a44c43be86cff3390d054cb56e"),
+        )
+        meeting.serve()
+        MeetingPointTunnel(
+            meeting.url, TestAgent.PC_ID, certificateFingerprint(ca.certificate), rtc, OkHttpClient(), token = { "tok-1" },
+        ).use { it.open() }
+        assertEquals(
+            "Bearer 3e7d852661f6b3daa9035e7197259a2aca23444928e90fd120b2244255a8d7e4",
+            meeting.server.takeRequest().getHeader("Authorization"),
+        )
     }
 
     @Test

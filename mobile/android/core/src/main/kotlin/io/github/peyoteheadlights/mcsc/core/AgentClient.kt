@@ -176,11 +176,17 @@ class AgentClient(
         tunnel?.takeIf { it.working }?.let { return it.port }
         closeTunnel()
         if (closed) throw NoWayException(AgentException.Unreachable())
-        val made = MeetingPointTunnel(pairing.meetingPoint!!, pairing.pcId!!, pairing.ca!!, rtc!!, baseClient, token = token)
+        val made = MeetingPointTunnel(pairing.meetingPoint!!, pairing.pcId!!, pairing.ca!!, rtc!!, baseClient, token = token, key = ::meetingDigest)
         tunnel = made
         if (closed) made.close() // close() came while this was being made
         return made.open()
     }
+
+    /** An invite being opened, before its sign-in: the meeting point lets it in. */
+    @Volatile var invite: String? = null
+
+    private fun meetingDigest(): String? =
+        (token() ?: invite)?.let { MeetingPointTunnel.sha256(it.toByteArray()) } ?: pairing.key
 
     private fun closeTunnel() {
         tunnel?.close()

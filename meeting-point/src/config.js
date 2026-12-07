@@ -25,6 +25,12 @@ export const LIMITS = {
   appMessages: 64,
   appSeconds: 120,
   appSockets: 8,
+  // App keys one agent can list: its signed-in apps and moderators, its
+  // other PCs, open invites and a pairing code.
+  appKeys: 200,
+  // New PC ids one address can make in a day (UTC). Each new PC can use TURN,
+  // so made-up ones would eat into the project's share.
+  newPcsPerIpPerDay: 5,
   // A PC whose agent hasn't connected for this long is forgotten.
   forgetAfterDays: 90,
 };

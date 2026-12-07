@@ -88,6 +88,9 @@ class MeetingPointTunnel(
     private val openMillis: Long = OPEN_MILLIS,
     /** The signed-in session's token: it proves who made the offer, so the PC may answer directly. */
     private val token: () -> String? = { null },
+    /** What the app key is made from: the sign-in's token hash, else an
+     * invite's, else the pairing link's key (agent/meetingclient.py). */
+    private val key: () -> String? = { token()?.let { sha256(it.toByteArray()) } },
 ) : Closeable {
     private val url = "$meetingPoint/v1/pc/$pcId/app"
 
@@ -121,7 +124,9 @@ class MeetingPointTunnel(
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(openMillis)
         fun left() = maxOf(0, TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()))
         val events = LinkedBlockingQueue<Any>()
-        val ws = client.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
+        // The meeting point lets in only apps the PC listed; it never sees the token or key itself.
+        val request = Request.Builder().url(url).header("Authorization", "Bearer ${meetingKey(key().orEmpty())}").build()
+        val ws = client.newWebSocket(request, object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) {
                 events.put(text)
             }
@@ -140,6 +145,7 @@ class MeetingPointTunnel(
             if (event is Closed) {
                 throw when {
                     event.status == 429 -> problem("mobile.error.meeting_busy")
+                    event.status == 401 -> problem("mobile.error.meeting_unknown_app")
                     !heard -> problem("mobile.error.meeting_unreachable")
                     else -> problem("mobile.error.meeting_closed")
                 }
@@ -154,6 +160,7 @@ class MeetingPointTunnel(
                 "paused" -> throw NoWayException(paused(message.text("until")))
                 "busy" -> throw problem("mobile.error.meeting_busy")
                 "bye" -> throw problem("mobile.error.meeting_refused")
+                "unknown_app" -> throw problem("mobile.error.meeting_unknown_app")
             }
             return message
         }
@@ -271,6 +278,7 @@ class MeetingPointTunnel(
         const val WRITE_HIGH = 2 * 1024 * 1024L
         const val SIGNED_AS = "commandblock-webrtc-v1"
         const val DIRECT_AS = "commandblock-direct-v1"
+        const val MEETING_AS = "commandblock-meeting-v1"
         private val SESSION = Regex("^[0-9a-f]{32}$")
         private val TIME = DateTimeFormatter.ofPattern("HH:mm")
 
@@ -278,7 +286,7 @@ class MeetingPointTunnel(
 
         private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
 
-        private fun sha256(data: ByteArray): String =
+        internal fun sha256(data: ByteArray): String =
             MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
 
         /** HMAC-SHA256 of the offer, keyed with the session's token hash (agent/security/auth.py direct_proof). */
@@ -287,6 +295,13 @@ class MeetingPointTunnel(
             mac.init(SecretKeySpec(tokenHash.toByteArray(), "HmacSHA256"))
             val message = "$DIRECT_AS\n${sha256(offer.toByteArray())}"
             return mac.doFinal(message.toByteArray()).joinToString("") { "%02x".format(it) }
+        }
+
+        /** The app key: HMAC-SHA256 keyed with [digest] (agent/security/auth.py meeting_key). */
+        internal fun meetingKey(digest: String): String {
+            val mac = Mac.getInstance("HmacSHA256")
+            mac.init(SecretKeySpec(digest.toByteArray(), "HmacSHA256"))
+            return mac.doFinal(MEETING_AS.toByteArray()).joinToString("") { "%02x".format(it) }
         }
 
         /** "Paused until 23:00" in this phone's time, or "for today" when the time can't be read. */

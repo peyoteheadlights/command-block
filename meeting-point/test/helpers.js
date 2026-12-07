@@ -57,9 +57,22 @@ export async function connect(path, headers = {}) {
 export const agentPath = (pcId) => `/v1/pc/${pcId}/agent`;
 export const appPath = (pcId) => `/v1/pc/${pcId}/app`;
 
-export async function connectAgent({ pcId, secret }) {
+const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+export const sha256 = async (value) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
+
+// The app key every test app uses, and that every test agent lists.
+export const APP_KEY = hex(crypto.getRandomValues(new Uint8Array(32)));
+
+export const connectApp = (pcId, headers = {}) =>
+  connect(appPath(pcId), { Authorization: `Bearer ${APP_KEY}`, ...headers });
+
+export async function connectAgent({ pcId, secret }, keys = [APP_KEY]) {
   const agent = await connect(agentPath(pcId), { Authorization: `Bearer ${secret}` });
-  if (agent.ws) await agent.next(); // the usage message every agent gets first
+  if (agent.ws) {
+    await agent.next(); // the usage message every agent gets first
+    agent.send({ type: "keys", hashes: await Promise.all(keys.map(sha256)) });
+    await settle();
+  }
   return agent;
 }
 

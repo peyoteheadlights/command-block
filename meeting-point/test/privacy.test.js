@@ -7,7 +7,7 @@ import turnSource from "../src/turn.js?raw";
 import configSource from "../src/config.js?raw";
 import { LIMITS } from "../src/config.js";
 import { stubCloudflare } from "./fake-cloudflare.js";
-import { agentPath, appPath, connect, connectAgent, newPc, settle } from "./helpers.js";
+import { agentPath, APP_KEY, connect, connectApp, connectAgent, newPc, settle, sha256 } from "./helpers.js";
 
 beforeEach(() => stubCloudflare());
 afterEach(() => vi.useRealTimers() && vi.restoreAllMocks());
@@ -23,7 +23,9 @@ describe("keeps no IP addresses", () => {
       "X-Forwarded-For": "203.0.113.45",
     });
     await agent.next();
-    const app = await connect(appPath(pc.pcId), { "CF-Connecting-IP": "198.51.100.77" });
+    agent.send({ type: "keys", hashes: [await sha256(APP_KEY)] });
+    await settle();
+    const app = await connectApp(pc.pcId, { "CF-Connecting-IP": "198.51.100.77" });
     const { session } = await app.next();
     app.send({ type: "offer", sdp: "c=IN IP4 198.51.100.77" });
     app.send({ type: "candidate", candidate: "candidate:1 1 udp 1 198.51.100.77 5000 typ srflx" });
@@ -34,7 +36,7 @@ describe("keeps no IP addresses", () => {
     await settle();
 
     const saved = await runInDurableObject(room(pc.pcId), (_, s) => s.storage.list());
-    expect([...saved.keys()].sort()).toEqual(["hash", "usage"]);
+    expect([...saved.keys()].sort()).toEqual(["hash", "keys", "usage"]);
     const all = JSON.stringify([...saved]);
     for (const ip of ["203.0.113.45", "198.51.100.77"]) expect(all).not.toContain(ip);
   });
@@ -50,7 +52,15 @@ describe("keeps no IP addresses", () => {
     await exports.default.fetch(`https://meeting-point.test${agentPath(pc.pcId)}`, {
       headers: { Upgrade: "websocket", Authorization: `Bearer ${pc.secret}`, "CF-Connecting-IP": "203.0.113.9" },
     });
-    expect([...seen.keys()].sort()).toEqual(["authorization", "upgrade"]);
+    // New-PC is only "yes", once the per-address count for new PCs allowed it.
+    expect([...seen.keys()].sort()).toEqual(["authorization", "new-pc", "upgrade"]);
+    expect(seen.get("new-pc")).toBe("yes");
+  });
+
+  it("counts new PCs per address in memory only", async () => {
+    await connectAgent(newPc());
+    const stored = await runInDurableObject(env.NEW_PCS.get(env.NEW_PCS.idFromName("all")), (_, s) => s.storage.list());
+    expect(stored.size).toBe(0);
   });
 
   it("has logs turned off and logs nothing itself", () => {
@@ -64,7 +74,7 @@ describe("forgets a PC that stopped coming", () => {
   it("deletes everything for a PC not seen for the set number of days", async () => {
     const pc = newPc();
     const agent = await connectAgent(pc);
-    await connect(appPath(pc.pcId));
+    await connectApp(pc.pcId);
     agent.ws.close();
     await settle();
     const alarmAt = await runInDurableObject(room(pc.pcId), (_, s) => s.storage.getAlarm());

@@ -387,6 +387,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun openInvite(invite: Invite) {
         val client = graph.client() ?: return go(Stage.Welcome)
         stage = Stage.Checking
+        client.invite = invite.token
         try {
             client.checkInvite(invite.token)
             stage = Stage.Invite(invite)
@@ -405,6 +406,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val result = client.acceptInvite(current.invite.token, password, graph.deviceLabel())
+                client.invite = null // used up: the sign-in lets this phone in from now
                 // Signed in as someone else before: that sign-in ends here.
                 if (graph.vault.token() != null) leaveOldPc()
                 pendingInvite = null

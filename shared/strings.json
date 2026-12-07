@@ -2032,6 +2032,7 @@
 "mobile.error.meeting_no_answer": ["The PC didn't answer through the meeting point.", "No WebRTC answer or data channel in time."],
 "mobile.error.meeting_closed": ["The meeting point closed the connection.", "The meeting point closed the WebSocket."],
 "mobile.error.meeting_unexpected": ["The meeting point answered something unexpected.", "Unexpected first message from the meeting point."],
+"mobile.error.meeting_unknown_app": ["This PC doesn't know this phone. Scan its code again, or ask for a new invite.", "The meeting point refused the app key (unknown_app): the agent doesn't list it."],
 "mobile.widget.name": ["Servers", "Server status"],
 "mobile.widget.description": ["See whether your servers are running and who's playing.", "State and player count per server."],
 "mobile.widget.not_paired": ["Open the app to connect your PC.", "Not paired or not signed in."],

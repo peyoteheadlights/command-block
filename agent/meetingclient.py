@@ -28,7 +28,7 @@ from . import downloads
 from .config import meeting_point_url
 from .databridge import Bridge
 from .meetingpoint import _SOCKET_LOG, MAX_CHANNELS, MAX_MESSAGE, SESSION, SIGNED_AS, _ice_servers
-from .security.auth import direct_proof, token_hash
+from .security.auth import direct_proof, meeting_key, token_hash
 
 OPEN_SECONDS = 20.0  # the meeting point, the offer, the answer and WebRTC connecting
 CHANNEL_SECONDS = 15.0  # one new data channel opening
@@ -64,6 +64,8 @@ async def _next(ws: Any) -> dict[str, Any]:
         raise MeetingError("This PC isn't connected right now.")
     if kind == "paused":
         raise MeetingError(_paused(message.get("until")))
+    if kind == "unknown_app":
+        raise MeetingError("This PC doesn't know this app. Sign in again or scan its code again.")
     if kind == "busy":
         raise MeetingError("Too many apps are connecting right now. Try again in a minute.")
     if kind == "bye":
@@ -129,12 +131,16 @@ class Tunnel:
         ca_sha256: str,
         token: str | None = None,
         key: str | None = None,
+        link_key: str | None = None,
     ) -> None:
         self.url = f"{meeting_point_url(meeting_point)}/v1/pc/{pc_id}/app"
         self.ca = ca_sha256.lower()
         # Proves who made the offer, for a direct way: an app's sign-in, or
         # another of the owner's PCs (its sync key hash, see direct_role).
         self.key = token_hash(token) if token else key
+        # What the PC lists to let this app in: its sign-in's or the PC's own
+        # key, else (not signed in yet) the pairing link's key.
+        self.entry = meeting_key(self.key or link_key or "")
         self.port = 0
         self._pc: Any = None
         self._server: asyncio.Server | None = None
@@ -172,6 +178,7 @@ class Tunnel:
             async with asyncio.timeout(OPEN_SECONDS):
                 async with connect(
                     self.url,
+                    additional_headers={"Authorization": f"Bearer {self.entry}"},
                     user_agent_header=downloads.USER_AGENT,
                     max_size=MAX_MESSAGE,
                     logger=_SOCKET_LOG,
@@ -203,6 +210,8 @@ class Tunnel:
                     await opened.wait()
                 probe.close()
         except InvalidStatus as exc:
+            if exc.response.status_code == 401:
+                raise MeetingError("This app isn't signed in to that PC.") from exc
             if exc.response.status_code == 429:
                 raise MeetingError(
                     "Too many apps are connecting right now. Try again in a minute."
