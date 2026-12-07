@@ -76,7 +76,7 @@ MAX_ENTRIES = 1000
 # warnings, never push an app update. make-data-key.cmd writes it
 # (docs/releases.md); while it is the first test key, whose private half was
 # never kept, every notes file is refused.
-DATA_PUBLIC_KEY = "vZnoR6H+G814CoAo7RhKmRFQDw4XBXewsIXg7USbTME="
+DATA_PUBLIC_KEY = "NmvovLo3gebwMKw9U14XJnMgIlZNS7guACXKbhT1lfM="
 # Room for the next key, so the key can be changed without a release.
 DATA_NEXT_KEY = ""
 NOTES_URL = f"https://github.com/{downloads.REPO}/releases/download/data/catalog.json"
