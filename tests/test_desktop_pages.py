@@ -201,6 +201,26 @@ def test_chat_said_while_the_feed_was_away_shows_even_if_the_first_alerts_failed
     wait_for(qapp, lambda: "Alex: anyone here" in page.chat.toPlainText())
 
 
+def test_chat_said_while_the_agent_was_away_shows_when_it_is_back(qapp, agent_http):
+    headers = running(qapp, agent_http)
+    window = signed_in_on(qapp, agent_http)
+    page = open_page(qapp, window, "Players and chat")
+    wait_for(qapp, lambda: page.send.isEnabled())
+    window.feed.stop()
+    wait_for(qapp, lambda: not any(t.name == "live feed" for t in threading.enumerate()))
+    window.agent_down()
+    window.retry.stop()  # it comes back below, after the feed
+    wait_for(qapp, lambda: not window.soon.isActive() and not window._tasks)
+    command(agent_http, headers, "fakechat Alex anyone here")
+    wait_for(qapp, lambda: "anyone here" in agent_http.get(CHAT, headers=headers).text, 15, 0.2)
+    # The feed is back before the window notices the agent is.
+    window.feed.start()
+    wait_for(qapp, lambda: window.feed.connected)
+    wait_for(qapp, lambda: not window.soon.isActive() and not window._tasks)
+    window.check_agent()
+    wait_for(qapp, lambda: "Alex: anyone here" in page.chat.toPlainText())
+
+
 def test_chat_lines_from_before_the_page_opened_are_loaded(qapp, agent_http):
     headers = running(qapp, agent_http)
     command(agent_http, headers, "fakechat Alex said earlier")
