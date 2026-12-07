@@ -16,5 +16,6 @@
   {"name": "Glance", "group": "androidx.glance", "license": "Apache License 2.0", "url": "https://developer.android.com/license"},
   {"name": "AndroidX Browser", "group": "androidx.browser", "license": "Apache License 2.0", "url": "https://developer.android.com/license"},
   {"name": "ML Kit barcode scanning", "group": "com.google.mlkit", "license": "ML Kit Terms of Service", "url": "https://developers.google.com/ml-kit/terms"},
-  {"name": "Firebase Cloud Messaging", "group": "com.google.firebase", "license": "Apache License 2.0", "url": "https://github.com/firebase/firebase-android-sdk/blob/main/LICENSE"}
+  {"name": "Firebase Cloud Messaging", "group": "com.google.firebase", "license": "Apache License 2.0", "url": "https://github.com/firebase/firebase-android-sdk/blob/main/LICENSE"},
+  {"name": "WebRTC (webrtc-sdk build)", "group": "io.github.webrtc-sdk", "license": "BSD 3-Clause License", "url": "https://github.com/webrtc-sdk/webrtc/blob/master/LICENSE"}
 ]

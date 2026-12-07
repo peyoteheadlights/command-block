@@ -244,6 +244,10 @@ def test_adding_a_moderator_shows_the_invite_once_with_the_share_link(
 
 def test_without_tailscale_mode_an_invite_has_no_tailscale_share(qapp, agent_http, monkeypatch):
     tailscale_ready(agent_http, monkeypatch)
+    from agent import pairing
+
+    # A home Wi-Fi address, so the invite doesn't depend on this machine's network.
+    monkeypatch.setattr(pairing, "home_address", lambda: "192.168.1.20")
     _window, page = gear(qapp, agent_http, "moderators")
     wait_for(qapp, lambda: "Their name" in shown_text(page))
     page.findChild(QtWidgets.QLineEdit, "moderatorName").setText("alex")
