@@ -1033,6 +1033,9 @@ class GuardHub:
         self.listeners: dict[str, Listener] = {}
         self.direct_next: set[str] = set()
         self.waking: dict[str, float] = {}
+        # Servers whose port the guard opened while their process is still
+        # being launched (before_launch runs before the process exists).
+        self.launching: dict[str, float] = {}
         self.failed_at: dict[str, float] = {}
         self._known_at: dict[str, float] = {}
         self._task: asyncio.Task | None = None
@@ -1165,6 +1168,7 @@ class GuardHub:
         listener.private, listener.header, listener.mode = private, addon is not None, "proxy"
         listener.status_cache = None
         ctx.server.behind_guard = public
+        self.launching[server_id] = time.time()
         ctx.db.set_setting("join_addon", addon or "")
         return ["--port", str(private)]
 
@@ -1216,7 +1220,14 @@ class GuardHub:
                 and why_not(ctx) in (None, "start_command")
                 and server_id not in self.waking
             )
-            if listener is not None and not running and server_id not in self.waking:
+            if running or time.time() - self.launching.get(server_id, 0) > 30:
+                self.launching.pop(server_id, None)
+            if (
+                listener is not None
+                and not running
+                and server_id not in self.waking
+                and server_id not in self.launching
+            ):
                 if asleep:
                     listener.mode = "asleep"
                 else:

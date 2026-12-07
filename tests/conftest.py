@@ -315,6 +315,16 @@ def no_real_sites(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def simple_words(monkeypatch):
+    """Every test starts with the desktop app's words in Simple. The mode is
+    one shared value, so a window left in Technical would change the words
+    a later test without a window checks."""
+    from desktop import words
+
+    monkeypatch.setitem(words.mode, "technical", False)
+
+
+@pytest.fixture(autouse=True)
 def no_certificate_watch(monkeypatch):
     """Test configs have HTTPS on but no certificate file, so the agent's
     certificate watch adds a "certificate problem" alert 5 seconds after it

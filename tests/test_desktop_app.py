@@ -343,10 +343,11 @@ def test_simple_shows_seven_page_tabs_and_technical_nine(qapp, agent_http):
         "Performance",
         "Settings",
     ]
+    headers = owner(agent_http)  # sign in once: the agent allows 10 sign-ins in 5 minutes
     wait_for(  # saved by a background task
         qapp,
         lambda: (
-            agent_http.get("/api/account/preferences", headers=owner(agent_http)).json()["mode"]
+            agent_http.get("/api/account/preferences", headers=headers).json()["mode"]
             == "technical"
         ),
         pause=0.2,

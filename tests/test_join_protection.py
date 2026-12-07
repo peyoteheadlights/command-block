@@ -728,6 +728,22 @@ def test_a_stopped_guard_is_started_again_with_an_alert(agent):
     stop(agent)
 
 
+def test_the_guard_keeps_its_port_while_the_server_is_still_launching(agent):
+    settings(agent, **{"server.join_protection": True})
+    ctx = ctx_of(agent)
+    opened = ctx.server.before_launch
+
+    async def slow_launch():
+        args = await opened()
+        await asyncio.sleep(1)  # several supervisor passes before the process exists
+        return args
+
+    ctx.server.before_launch = slow_launch
+    start(agent)
+    assert ctx.core.guard.holds(ctx)
+    stop(agent)
+
+
 def test_start_when_someone_joins_wakes_a_slept_server_once(agent):
     settings(agent, **{"server.start_on_join": True})
     ctx = ctx_of(agent)

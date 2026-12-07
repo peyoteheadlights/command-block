@@ -102,8 +102,8 @@ def test_an_approval_list_is_ticked_and_approved(qapp, quests_page):  # noqa: F8
     tick = named(page, QtWidgets.QCheckBox, "Came: sam")
     assert tick.isChecked() and tick.isEnabled() and "sam (20 min)" in tick.text()
     button(page, "Approve list").click()
+    wait_for_window(qapp, lambda: core.game_events.get("survival", event_id)["approved_at"])
     wait_for_window(qapp, lambda: "Approve list" not in [b.text() for b in _buttons(page)])
-    assert core.game_events.get("survival", event_id)["approved_at"]
     from agent import levels
 
     assert levels.all_xp(core.db)[MEMBER_ID] == 50

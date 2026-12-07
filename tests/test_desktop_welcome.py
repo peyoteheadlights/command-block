@@ -129,8 +129,8 @@ def test_a_new_server_for_kids_takes_their_names(qapp, agent_http, monkeypatch, 
 
 
 # ------------------------------------------------------------------ tips and "Don't show again"
-def hidden(agent_http):
-    return agent_http.get("/api/auth/me", headers=owner(agent_http)).json()["hidden"]
+def hidden(agent_http, headers):
+    return agent_http.get("/api/auth/me", headers=headers).json()["hidden"]
 
 
 def test_a_kinds_tip_shows_on_new_server_and_dont_show_again_hides_it(
@@ -152,16 +152,16 @@ def test_a_kinds_tip_shows_on_new_server_and_dont_show_again_hides_it(
     )
     tip.findChild(QtWidgets.QPushButton, "dontShowAgain").click()
     assert not tip.isVisibleTo(screen)
-    wait_for(qapp, lambda: hidden(agent_http) == ["tip.kind.vanilla"])
+    headers = owner(agent_http)  # sign in once: the agent allows 10 sign-ins in 5 minutes
+    wait_for(qapp, lambda: hidden(agent_http, headers) == ["tip.kind.vanilla"])
     screen.choose_buttons["fabric"].click()  # made with mods before: no tip
     wait_for(qapp, lambda: screen.choice["minecraft"] is not None, 20)
     assert "Tip:" not in shown_text(screen)
 
 
 def test_show_all_warnings_again_brings_them_back(qapp, agent_http):
-    agent_http.post(
-        "/api/account/hidden", json={"key": "new.farms_warning"}, headers=owner(agent_http)
-    )
+    headers = owner(agent_http)
+    agent_http.post("/api/account/hidden", json={"key": "new.farms_warning"}, headers=headers)
     from desktop import ui
 
     from .test_desktop_gear import gear
@@ -170,7 +170,7 @@ def test_show_all_warnings_again_brings_them_back(qapp, agent_http):
     wait_for(qapp, lambda: "new.farms_warning" in ui.hidden)
     wait_for(qapp, lambda: page.findChild(QtWidgets.QPushButton, "showAllWarnings") is not None)
     page.findChild(QtWidgets.QPushButton, "showAllWarnings").click()
-    wait_for(qapp, lambda: not ui.hidden and hidden(agent_http) == [])
+    wait_for(qapp, lambda: not ui.hidden and hidden(agent_http, headers) == [])
     assert window.isVisible()
 
 
