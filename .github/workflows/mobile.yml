@@ -2,8 +2,10 @@ name: Phone apps
 
 # The Android and iPhone apps (mobile/). Built and tested here; nothing is
 # signed or published by this workflow.
+# Branch pushes don't start a run of their own: the PR run checks them.
 on:
   push:
+    branches: [main]
     paths:
       - "mobile/**"
       - "shared/**"
