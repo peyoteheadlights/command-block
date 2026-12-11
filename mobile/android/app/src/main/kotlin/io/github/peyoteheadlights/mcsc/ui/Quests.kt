@@ -77,6 +77,11 @@ fun QuestsScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit) {
             else -> {
                 questsPart(vm, quests, page, onEnd = { ending = Ending("quests.end", it.id, it.title) }, onUse = { idea ->
                     form = form.copy(title = idea.title, details = idea.details, suggestionId = idea.id)
+                }, onAdd = { s ->
+                    form = form.copy(
+                        title = s.title, details = s.details, kind = s.kind, goal = s.goal,
+                        count = s.count, repeat = s.repeat, suggestionId = null,
+                    )
                 })
                 item { NewQuest(quests, page, form, onChange = { form = it }) }
             }
@@ -94,6 +99,7 @@ private fun LazyListScope.questsPart(
     page: QuestsPage,
     onEnd: (io.github.peyoteheadlights.mcsc.core.Quest) -> Unit,
     onUse: (io.github.peyoteheadlights.mcsc.core.QuestIdea) -> Unit,
+    onAdd: (io.github.peyoteheadlights.mcsc.core.SuggestedQuest) -> Unit,
 ) {
     val roles = page.roleNames
     if (!page.bot) item { Note(t("quests.no_bot"), color = LocalColors.current.text3) }
@@ -137,6 +143,22 @@ private fun LazyListScope.questsPart(
                 listOf(
                     Press(t("quests.make_it"), { onUse(idea) }),
                     Press(t("quests.turn_down"), { quests.turnDown(idea.id) }),
+                ),
+                quests.busy != null,
+            )
+        }
+    }
+    if (page.suggested.isNotEmpty()) {
+        item { SectionTitle(t("quests.suggested")) }
+        item { Note(t("quests.suggested_intro"), color = LocalColors.current.text3) }
+    }
+    items(page.suggested, key = { "s${it.key}" }) { s ->
+        Card {
+            Item(s.title, subtitle = t("quests.suggested_from", "name" to s.from, "details" to s.details))
+            Buttons(
+                listOf(
+                    Press(t("quests.add"), { onAdd(s) }),
+                    Press(t("quests.dismiss"), { quests.dismissSuggested(s.key) }),
                 ),
                 quests.busy != null,
             )

@@ -362,6 +362,11 @@ class QuestsPage(Page):
         self.idea_rows = QVBoxLayout()
         layout.addLayout(self.idea_rows)
         self.column.addWidget(self.ideas)
+        self.suggested, layout = card(text("quests.suggested"), box=False)
+        layout.addWidget(label(text("quests.suggested_intro"), "sub"))
+        self.suggested_rows = QVBoxLayout()
+        layout.addLayout(self.suggested_rows)
+        self.column.addWidget(self.suggested)
         self.form = self.new_quest_form()
         self.column.addWidget(self.form)
         self.waiting, layout = card(text("quests.rewards_waiting"))
@@ -428,6 +433,9 @@ class QuestsPage(Page):
         ideas = data.get("suggestions") or []
         self.ideas.setVisible(bool(ideas))
         refill(self.idea_rows, [self.idea_row(s) for s in ideas])
+        offered = data.get("suggested") or []
+        self.suggested.setVisible(bool(offered))
+        refill(self.suggested_rows, [self.suggested_row(s) for s in offered])
         owed = data.get("rewards") or []
         self.waiting.setVisible(bool(owed) and mode["technical"])
         refill(self.reward_rows, [self.reward_row(r, roles) for r in owed])
@@ -619,6 +627,29 @@ class QuestsPage(Page):
         h.addWidget(no, 0, Qt.AlignmentFlag.AlignTop)
         return row
 
+    def suggested_row(self, s: dict) -> QFrame:
+        row = Row()
+        h = row.line
+        words = QVBoxLayout()
+        words.addWidget(label(s["title"], "step"))
+        words.addWidget(
+            label(text("quests.suggested_from", name=s["from"], details=s["details"]), "sub")
+        )
+        h.addLayout(words, 1)
+        add = push(text("quests.add"))
+        add.setAccessibleName(f"{text('quests.add')}: {s['title']}")
+        add.clicked.connect(lambda: self.use_suggested(s))
+        no = push(text("quests.dismiss"))
+        no.setAccessibleName(f"{text('quests.dismiss')}: {s['title']}")
+        no.clicked.connect(
+            lambda: self.ask(
+                "POST", "/quests/suggested/dismiss", self.show_quests, body={"key": s["key"]}
+            )
+        )
+        h.addWidget(add, 0, Qt.AlignmentFlag.AlignTop)
+        h.addWidget(no, 0, Qt.AlignmentFlag.AlignTop)
+        return row
+
     def reward_row(self, r: dict, roles: dict[str, str]) -> QWidget:
         words = f"{r['title']}: {reward_words(json.loads(r['value']), roles)}"
         state = r["state"]
@@ -715,6 +746,18 @@ class QuestsPage(Page):
         self.suggestion = s["id"]
         self.title.setText(s["title"])
         self.details.setText(s["details"])
+        self.title.setFocus()
+        self.ensureWidgetVisible(self.form)
+
+    def use_suggested(self, s: dict) -> None:
+        """Fills the form; nothing is made until Create."""
+        self.suggestion = None
+        self.title.setText(s["title"])
+        self.details.setText(s["details"])
+        self.kind.setCurrentIndex(max(self.kind.findData(s["kind"]), 0))
+        self.goal.setText(s["goal"])
+        self.count.setValue(s["count"])
+        self.repeat.setCurrentIndex(max(self.repeat.findData(s["repeat"]), 0))
         self.title.setFocus()
         self.ensureWidgetVisible(self.form)
 

@@ -171,6 +171,19 @@ class CommunityTest {
     }
 
     @Test
+    fun `suggested quests read with their key and filled form values`() {
+        assertTrue(quests.suggested.isEmpty())
+        val page = json.decodeFromString(
+            QuestsPage.serializer(),
+            """{"suggested": [{"key": "advancement|gems:king", "title": "Earn Gem King", "details": "Do it",
+               "kind": "advancement", "goal": "gems:king", "count": 1, "repeat": "once", "from": "Gems"}]}""",
+        )
+        val s = page.suggested.single()
+        assertEquals("advancement|gems:king", s.key)
+        assertEquals(listOf("advancement", "gems:king", "Gems"), listOf(s.kind, s.goal, s.from))
+    }
+
+    @Test
     fun `a server that can't check every kind says so`() {
         val hint = Community.goalHint(strings, "playtime", quests.kinds)
         assertTrue(hint.endsWith(strings.t("quests.limited_kinds")))

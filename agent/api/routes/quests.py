@@ -16,6 +16,7 @@ from ... import (
     coins,
     economy,
     joblevels,
+    modquests,
     modswap,
     roleplay,
     roleplay_extras,
@@ -40,12 +41,17 @@ from .models import (
     PlayerIdeas,
     QuestAnswer,
     RaceSettings,
+    SuggestedDismiss,
 )
 
 router = APIRouter(prefix="/quests")
 
 FEATURE_ERRORS: tuple[type[Exception], ...] = (roleplay.RoleplayError, *DOMAIN_ERRORS)
 SWAP_ERRORS: tuple[type[Exception], ...] = (modswap.SwapError, *FEATURE_ERRORS)
+
+
+def suggested_of(ctx) -> list[dict]:
+    return modquests.suggested(ctx, allowed_kinds(ctx), ctx.core.quests.taken_keys(ctx.server_id))
 
 
 def page_of(ctx, principal: Principal) -> dict:
@@ -78,6 +84,7 @@ def page_of(ctx, principal: Principal) -> dict:
             for s in quests.suggestions(ctx.server_id)
         ],
         "player_ideas": quests.ideas_on(ctx.server_id),
+        "suggested": suggested_of(ctx),
         "rewards": quests.rewards(ctx.server_id),
         "kinds": allowed_kinds(ctx),
         "features": [
@@ -239,6 +246,23 @@ async def turn_down(
         asked, f'thanks for the idea "{asked["title"]}". It isn\'t a quest this time.'
     )
     audit(ctx, request, "quest_idea_no", target=asked["title"])
+    return page_of(ctx, principal)
+
+
+@router.post("/suggested/dismiss", response_model=QuestsPage)
+async def dismiss_suggested(
+    payload: SuggestedDismiss,
+    request: Request,
+    principal: Principal = Depends(require(QUESTS_MANAGE)),
+    ctx=Depends(get_server),
+):
+    """Hides one suggested quest on this server for good. Only a quest
+    offered right now can be dismissed."""
+    offered = {s["key"]: s for s in suggested_of(ctx)}
+    if payload.key not in offered:
+        raise HTTPException(status_code=404, detail="That suggested quest isn't offered now.")
+    ctx.core.quests.dismiss(ctx.server_id, payload.key, principal.user)
+    audit(ctx, request, "quest_suggested_dismiss", target=offered[payload.key]["title"])
     return page_of(ctx, principal)
 
 

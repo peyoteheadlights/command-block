@@ -141,6 +141,28 @@ struct QuestsView: View {
                 ], palette: palette)
             }
         }
+        if !page.suggested.isEmpty {
+            SectionTitle(text: model.t("quests.suggested"), palette: palette)
+            Hint(text: model.t("quests.suggested_intro"), palette: palette)
+        }
+        ForEach(page.suggested) { s in
+            CardBox(palette: palette) {
+                Text(hiding: s.title).foregroundStyle(palette.textPrimary)
+                Hint(text: model.t("quests.suggested_from", ["name": s.from, "details": s.details]), palette: palette)
+                Presses(presses: [
+                    Press(title: model.t("quests.add"), enabled: !busy) {
+                        form.title = s.title
+                        form.details = s.details
+                        form.kind = s.kind
+                        form.goal = s.goal
+                        form.count = s.count
+                        form.repeatEvery = s.repeatEvery
+                        form.suggestionId = nil
+                    },
+                    Press(title: model.t("quests.dismiss"), enabled: !busy) { run { await $0.dismissSuggested(s.key, $1) } },
+                ], palette: palette)
+            }
+        }
     }
 
     private func claimPresses(_ quests: QuestPages, _ claim: QuestClaim) -> [Press] {

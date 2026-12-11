@@ -3454,6 +3454,12 @@ class QuestsPage(Open):
     player_ideas: bool = Field(
         False, description='"Let players suggest quests": players can send quest ideas'
     )
+    suggested: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description="Suggested quests from installed mods' advancements and items and from "
+        "Roleplay features that are on, only with goals this server can count: key (send it "
+        "to dismiss), title, details, kind, goal, count, repeat, from (the mod or feature)",
+    )
     rewards: list[dict[str, Any]] = Field(
         description="Rewards not given yet, or sent without the server confirming: id, title, "
         "kind, value, state (waiting, sending, sent, failed), answer"

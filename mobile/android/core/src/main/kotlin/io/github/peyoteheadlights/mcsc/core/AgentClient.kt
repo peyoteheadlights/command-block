@@ -1682,6 +1682,9 @@ class AgentClient(
     suspend fun turnDownIdea(serverId: String, ideaId: Long): QuestsPage =
         call(request("${server(serverId)}/quests/suggestions/$ideaId").delete().build(), QuestsPage.serializer())
 
+    suspend fun dismissSuggested(serverId: String, key: String): QuestsPage =
+        call(post("${server(serverId)}/quests/suggested/dismiss", buildJsonObject { put("key", key) }), QuestsPage.serializer())
+
     suspend fun letPlayersSuggest(serverId: String, on: Boolean): QuestsPage = call(
         request("${server(serverId)}/quests/ideas").put(buildJsonObject { put("on", on) }.toBody()).build(),
         QuestsPage.serializer(),

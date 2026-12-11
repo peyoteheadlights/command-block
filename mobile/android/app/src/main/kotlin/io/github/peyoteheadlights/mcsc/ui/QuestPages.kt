@@ -81,6 +81,8 @@ class QuestPages(
 
     fun turnDown(ideaId: Long) = quests("idea:$ideaId") { it.turnDownIdea(serverId, ideaId) }
 
+    fun dismissSuggested(key: String) = quests("suggested:$key") { it.dismissSuggested(serverId, key) }
+
     fun letPlayersSuggest(on: Boolean) = quests("ideas") { it.letPlayersSuggest(serverId, on) }
 
     fun showScreenshot(claimId: Long) = work("shot:$claimId") { c ->

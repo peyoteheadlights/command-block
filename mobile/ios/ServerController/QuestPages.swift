@@ -88,6 +88,12 @@ final class QuestPages {
         }
     }
 
+    func dismissSuggested(_ key: String, _ strings: Strings) async {
+        await work("suggested:\(key)", strings) { [weak self] client, id in
+            self?.page = PageRead(value: try await client.dismissSuggested(serverId: id, key: key))
+        }
+    }
+
     func letPlayersSuggest(_ on: Bool, _ strings: Strings) async {
         await work("ideas", strings) { [weak self] client, id in
             self?.page = PageRead(value: try await client.letPlayersSuggest(serverId: id, on: on))

@@ -200,6 +200,21 @@ data class QuestIdea(
     val details: String = "",
 )
 
+/** A ready-made quest from an installed mod or a Roleplay feature that is on. */
+@Serializable
+data class SuggestedQuest(
+    /** "kind|goal"; sent back to dismiss it. */
+    val key: String,
+    val title: String,
+    val details: String = "",
+    val kind: String,
+    val goal: String = "",
+    val count: Int = 1,
+    val repeat: String = "once",
+    /** The mod or feature it comes from. */
+    val from: String = "",
+)
+
 @Serializable
 data class RoleName(val id: String, val name: String)
 
@@ -218,6 +233,7 @@ data class QuestsPage(
     val guilds: List<QuestGuild> = emptyList(),
     /** "Let players suggest quests" is on. */
     @SerialName("player_ideas") val playerIdeas: Boolean = false,
+    val suggested: List<SuggestedQuest> = emptyList(),
 ) {
     /** Every Discord role's name, by id, from every Discord server set up for this server. */
     val roleNames: Map<String, String> get() = guilds.flatMap { it.roles }.associate { it.id to it.name }

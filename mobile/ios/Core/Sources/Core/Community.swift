@@ -378,6 +378,38 @@ public struct QuestIdea: Decodable, Equatable, Sendable, Identifiable {
     }
 }
 
+/// A ready-made quest from an installed mod or a Roleplay feature that is on.
+public struct SuggestedQuest: Decodable, Equatable, Sendable, Identifiable {
+    /// "kind|goal"; sent back to dismiss it.
+    public var key: String
+    public var title: String
+    public var details: String
+    public var kind: String
+    public var goal: String
+    public var count: Int
+    public var repeatEvery: String
+    /// The mod or feature it comes from.
+    public var from: String
+    public var id: String { key }
+
+    enum CodingKeys: String, CodingKey {
+        case key, title, details, kind, goal, count, from
+        case repeatEvery = "repeat"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = try c.decode(String.self, forKey: .key)
+        title = try c.decode(String.self, forKey: .title)
+        kind = try c.decode(String.self, forKey: .kind)
+        details = c.value(.details, "")
+        goal = c.value(.goal, "")
+        count = c.value(.count, 1)
+        repeatEvery = c.value(.repeatEvery, "once")
+        from = c.value(.from, "")
+    }
+}
+
 public struct RoleName: Decodable, Equatable, Sendable {
     public var id: String
     public var name: String
@@ -409,9 +441,10 @@ public struct QuestsPage: Decodable, Equatable, Sendable {
     public var guilds: [QuestGuild]
     /// "Let players suggest quests" is on.
     public var playerIdeas: Bool
+    public var suggested: [SuggestedQuest]
 
     enum CodingKeys: String, CodingKey {
-        case quests, claims, suggestions, kinds, bot, guilds
+        case quests, claims, suggestions, kinds, bot, guilds, suggested
         case playerIdeas = "player_ideas"
     }
 
@@ -424,6 +457,7 @@ public struct QuestsPage: Decodable, Equatable, Sendable {
         bot = c.value(.bot, false)
         guilds = c.each(.guilds)
         playerIdeas = c.value(.playerIdeas, false)
+        suggested = c.each(.suggested)
     }
 
     /// Every Discord role's name, by id, from every Discord server set up for this server.

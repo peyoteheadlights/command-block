@@ -1244,6 +1244,24 @@ class Quests:
             path.unlink(missing_ok=True)
         return bool(gone)
 
+    # -- suggested quests (agent/modquests.py) ----------------------------------------
+    def taken_keys(self, server_id: str) -> set[str]:
+        """ "kind|goal" of every quest this server has made, and of each
+        suggested quest dismissed, so neither is offered again."""
+        rows = self.db.query(
+            "SELECT kind || '|' || goal AS key FROM quests WHERE server_id = ? "
+            "UNION SELECT key FROM quest_dismissed WHERE server_id = ?",
+            (server_id, server_id),
+        )
+        return {r["key"] for r in rows}
+
+    def dismiss(self, server_id: str, key: str, by: str) -> None:
+        self.db.execute(
+            "INSERT OR IGNORE INTO quest_dismissed (server_id, key, dismissed_at, dismissed_by) "
+            "VALUES (?, ?, ?, ?)",
+            (server_id, key, time.time(), by),
+        )
+
     # -- suggestions -------------------------------------------------------------------
     def ideas_on(self, server_id: str) -> bool:
         """The "Let players suggest quests" setting (off when never set)."""

@@ -193,6 +193,17 @@ final class CommunityTests: XCTestCase {
         XCTAssertEqual(Community.setupServers(try self.guild(servers: "[]"), servers: ["solo"]), ["solo"])
     }
 
+    func testSuggestedQuestsReadWithTheirKeyAndFormValues() throws {
+        XCTAssertTrue(try quests().suggested.isEmpty)
+        let page = try decode(QuestsPage.self, #"""
+            {"suggested": [{"key": "advancement|gems:king", "title": "Earn Gem King", "details": "Do it",
+             "kind": "advancement", "goal": "gems:king", "count": 1, "repeat": "once", "from": "Gems"}]}
+            """#)
+        let s = try XCTUnwrap(page.suggested.first)
+        XCTAssertEqual(s.key, "advancement|gems:king")
+        XCTAssertEqual([s.kind, s.goal, s.from, s.repeatEvery], ["advancement", "gems:king", "Gems", "once"])
+    }
+
     func testPlayerQuestIdeasReadAsOffUnlessTheAgentSaysOn() throws {
         XCTAssertFalse(try quests().playerIdeas)
         XCTAssertTrue(try decode(QuestsPage.self, #"{"player_ideas": true}"#).playerIdeas)

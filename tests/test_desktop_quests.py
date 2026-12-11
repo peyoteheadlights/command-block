@@ -416,3 +416,28 @@ def test_a_starter_set_card_says_what_it_turns_on_and_installs_the_set(qapp, que
     window.confirm = lambda title, body, yes: True
     page.turned({"card": {"id": "abc", "feature": "set:kids", "set": "kids", "name": "Kids"}})
     assert asked == [("POST", "/quests/sets/kids/install", {"card": "abc"})]
+
+
+def test_suggested_quests_fill_the_form_or_are_dismissed(qapp, quests_page):
+    from pathlib import Path
+
+    from .test_quest_suggested import gems_jar
+
+    window, page, core = quests_page
+    ctx = core.servers["survival"]
+    gems_jar(Path(ctx.mods.mods_dir))
+    page.load()
+    wait_for_window(qapp, lambda: "Earn Gem King" in shown_text(page))
+    assert "From Gems. Do the king thing" in shown_text(page)
+    named(page, QtWidgets.QPushButton, "Add: Earn Gem King").click()
+    assert named(page, QtWidgets.QLineEdit, "Title").text() == "Earn Gem King"
+    assert named(page, QtWidgets.QComboBox, "What players do").currentData() == "advancement"
+    assert named(page, QtWidgets.QLineEdit, "Which one").text() == "gems:king"
+    assert core.quests.active("survival") == []  # nothing made until Make quest
+    named(page, QtWidgets.QPushButton, "Dismiss: Get a Ruby").click()
+    wait_for_window(qapp, lambda: "Get a Ruby" not in shown_text(page))
+    button(page, "Make quest").click()
+    wait_for_window(qapp, lambda: "1. Earn Gem King" in shown_text(page))
+    assert "Add: Earn Gem King" not in [
+        b.accessibleName() for b in page.findChildren(QtWidgets.QPushButton)
+    ]

@@ -1005,6 +1005,19 @@ MIGRATIONS: list[tuple[int, str]] = [
         );
         """,
     ),
+    (
+        35,
+        """
+        -- Suggested quests a moderator dismissed, by "kind|goal".
+        CREATE TABLE quest_dismissed (
+            server_id TEXT NOT NULL,
+            key TEXT NOT NULL,
+            dismissed_at REAL NOT NULL,
+            dismissed_by TEXT,
+            PRIMARY KEY (server_id, key)
+        );
+        """,
+    ),
 ]
 
 

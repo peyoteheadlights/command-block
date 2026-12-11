@@ -861,6 +861,11 @@ class PlayerIdeas(BaseModel):
     on: bool
 
 
+class SuggestedDismiss(BaseModel):
+    # A suggested quest's key ("kind|goal") from the quests page.
+    key: str = Field(max_length=300)
+
+
 class FeatureTurn(BaseModel):
     on: bool
     # Which option to use, for a feature that has more than one (like
