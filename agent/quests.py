@@ -45,6 +45,7 @@ from . import (
     joblevels,
     landclaims,
     levels,
+    modswap,
     roleplay,
     roleplay_extras,
     skillsmagic,
@@ -1488,10 +1489,19 @@ class Quests:
                 self.spawn(economy.joined(ctx, str(event.data["username"])))
             if event.data.get("uuid"):  # their race's stats, set again
                 self.spawn(self.characters.sync(ctx, str(event.data["uuid"])))
+            if event.data.get("uuid") and event.data.get("username"):  # a mod swap's data
+                self.spawn(
+                    modswap.joined(ctx, str(event.data["uuid"]), str(event.data["username"]))
+                )
         if event.type == "player_died" and event.server_id in self.core.servers:
             roleplay_extras.player_died(self.core.servers[event.server_id], event)
         if event.type == "backup_restored" and event.server_id in self.core.servers:
             economy.restored(self.core.servers[event.server_id], event.data.get("backup"))
+            modswap.restored(
+                self.core.servers[event.server_id],
+                event.data.get("backup"),
+                event.data.get("replaced"),
+            )
 
     async def give_waiting(self, ctx: ServerContext, member: str | None = None) -> None:
         """Items, Minecraft XP and coins owed on this server, to whichever

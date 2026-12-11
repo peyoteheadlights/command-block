@@ -92,6 +92,10 @@ LIST_SLOT: list[str] = []  # the objective shown in the player list
 # "eco give" answer without adding, like a plugin that lost the payment.
 ESSENTIALS: dict[str, Decimal] = {}
 ECO_ADDS = [True]
+# The Origins mod's picks: player -> origin id. ORIGIN_SETS off makes
+# "origin set" answer without setting, like a mod that lost the pick.
+ORIGINS: dict[str, str] = {}
+ORIGIN_SETS = [True]
 
 
 def money(amount: Decimal) -> str:
@@ -111,6 +115,26 @@ def essentials(parts: list[str]) -> str | None:
         if parts[1] not in ESSENTIALS:
             return "Player not found."
         return f"Balance of {parts[1]}: {money(ESSENTIALS[parts[1]])}"
+    return None
+
+
+def origins(parts: list[str], players: list[str]) -> str | None:
+    """Origins' English answers to origin set and origin get."""
+    if len(parts) < 3 or parts[2] != "origins:origin":
+        return None
+    name = parts[1]
+    if name not in players:
+        return "No player was found"
+    if parts[0] == "set" and len(parts) == 4:
+        if not parts[3].startswith("origins:"):
+            return f"Unknown origin: {parts[3]}"
+        if ORIGIN_SETS[0]:
+            ORIGINS[name] = parts[3]
+        shown = parts[3].split(":")[-1].title()
+        return f"Set origin of {name} in layer Origin to {shown}."
+    if parts[0] == "get" and len(parts) == 3:
+        origin = ORIGINS.get(name, "origins:empty")
+        return f"{name} has the following Origin: {origin.split(':')[-1].title()} ({origin})"
     return None
 
 
@@ -270,6 +294,8 @@ def player_command(cmd: str, players: list[str]) -> str | None:
         return scoreboard(parts[1:])
     if word in ("eco", "balance"):
         return essentials(parts)
+    if word == "origin":
+        return origins(parts[1:], players)
     # Quest rewards and the "bring items" count (clear with 0 takes nothing).
     if word == "give" and len(parts) == 4:
         if parts[1] not in players:
@@ -520,6 +546,10 @@ def main() -> int:
                 ECO_ADDS[0] = words[0] == "works"
             else:
                 ESSENTIALS[words[0]] = Decimal(words[1])
+            continue
+        if cmd.startswith("fakeorigins "):
+            # "fakeorigins loses" / "fakeorigins works": origin set loses the pick or not.
+            ORIGIN_SETS[0] = cmd.split(" ")[1] == "works"
             continue
         if cmd.startswith("fakeitem "):
             # "fakeitem Name minecraft:diamond 5": what the player carries.

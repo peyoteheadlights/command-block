@@ -3459,7 +3459,10 @@ class QuestsPage(Open):
         "rewards, on, state (off, on or greyed), reason (why it's greyed, or null), locked "
         "(why this account can't turn it on or off, or null) and options (other mods it can "
         "use on a mods server, checked on Modrinth: key, name, sentence, reason, and state: "
-        "offered, greyed, unknown or in_use)"
+        "offered, greyed, unknown or in_use) and swap (the Mod used picker: uses (what it uses "
+        "now, or null while off), to (what it can be swapped to here with each player's data "
+        "carried over: key, or null for its own, and name) and not_moved (players whose data "
+        "moves when they next join))"
     )
     sets: list[dict[str, Any]] = Field(
         description="The starter sets: key, name, sentence and features (names). Applying "
@@ -3488,6 +3491,19 @@ class QuestsPage(Open):
         None,
         description="After POST /quests/money/source only: moved (how many players), left, "
         "check and backup (the Before moving coins backup's name, or null)",
+    )
+    preview: dict[str, Any] | None = Field(
+        None,
+        description="After POST /quests/features/{key}/swap without confirm only: feature, "
+        "from, to, players (uuid, player, before, after, note: why it isn't carried "
+        "one-to-one, or null), notes and backup (the backup made first). card is set too "
+        "when the new mod needs downloading",
+    )
+    swapped: dict[str, Any] | None = Field(
+        None,
+        description="After POST /quests/features/{key}/swap with confirm only: moved (how "
+        "many players), again (how many pick again), left (players moved when they next "
+        "join) and backup (its name, or null)",
     )
     titles: list[dict[str, Any]] = Field(
         description="Titles players earned on this server: title, player, given_at"

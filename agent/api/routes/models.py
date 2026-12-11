@@ -867,6 +867,15 @@ class FeatureInstall(BaseModel):
     card: str = Field(max_length=40)
 
 
+class FeatureSwap(BaseModel):
+    # mod: the option key to swap to, or null for the feature's own. Without
+    # confirm only the preview comes back; card: the download card's id when
+    # the preview had one.
+    mod: str | None = Field(None, max_length=40)
+    card: str | None = Field(None, max_length=40)
+    confirm: bool = False
+
+
 class MoneySettings(BaseModel):
     # Left out: stays as it is. agent/coins.py checks each value.
     name: str | None = Field(None, max_length=40)

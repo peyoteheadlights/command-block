@@ -1,7 +1,7 @@
 """One server's quests (agent/quests.py): make and end them, approve
 "done" claims, answer quest ideas, and see the rewards not given yet. All of
 it takes "Manage quests" (quests.manage); turning a roleplay feature on or
-off takes "Manage mods" (mods.manage) too. The Money settings (the coins'
+off, or swapping the mod it uses, takes "Manage mods" (mods.manage) too. The Money settings (the coins'
 name, the daily cap, the coin shop) take "Manage quests"; moving the coins
 into an economy plugin takes "Manage mods" too."""
 
@@ -16,6 +16,7 @@ from ... import (
     coins,
     economy,
     joblevels,
+    modswap,
     roleplay,
     roleplay_extras,
     roleplay_mods,
@@ -31,6 +32,7 @@ from ..responses import QuestScreenshot, QuestsPage
 from .models import (
     BossSummon,
     FeatureInstall,
+    FeatureSwap,
     FeatureTurn,
     MoneySettings,
     MoneySource,
@@ -42,6 +44,7 @@ from .models import (
 router = APIRouter(prefix="/quests")
 
 FEATURE_ERRORS: tuple[type[Exception], ...] = (roleplay.RoleplayError, *DOMAIN_ERRORS)
+SWAP_ERRORS: tuple[type[Exception], ...] = (modswap.SwapError, *FEATURE_ERRORS)
 
 
 def page_of(ctx, principal: Principal) -> dict:
@@ -76,7 +79,11 @@ def page_of(ctx, principal: Principal) -> dict:
         "rewards": quests.rewards(ctx.server_id),
         "kinds": allowed_kinds(ctx),
         "features": [
-            {**row, "options": roleplay_mods.options(ctx, row["key"])}
+            {
+                **row,
+                "options": roleplay_mods.options(ctx, row["key"]),
+                "swap": modswap.row(ctx, row["key"]),
+            }
             for row in roleplay.listed(ctx, locked_reason(ctx, principal))
         ],
         "sets": [
@@ -327,6 +334,49 @@ async def install_feature(
     audit(ctx, request, "roleplay_feature_on", target=feature.name)
     ctx.core.quests.spawn(ctx.core.quests.give_waiting(ctx))
     return page_of(ctx, principal)
+
+
+@router.post("/features/{key}/swap", response_model=QuestsPage)
+async def swap_feature(
+    key: str,
+    payload: FeatureSwap,
+    request: Request,
+    principal: Principal = Depends(require(QUESTS_MANAGE)),
+    ctx=Depends(get_server),
+):
+    """Mod used: without confirm, the preview of every player's data before
+    and after (and the download card when the new mod isn't here). With
+    confirm, the swap behind a "Before swapping <feature> mod" backup."""
+    check(principal, MODS_MANAGE, ctx.server_id)
+    feature = roleplay.FEATURES.get(key)
+    if feature is None:
+        raise HTTPException(status_code=404, detail="There's no roleplay feature with that name.")
+    try:
+        if not payload.confirm:
+            shown = modswap.preview(ctx, key, payload.mod)
+            card = await roleplay_mods.card(ctx, key, payload.mod) if payload.mod else None
+            return {**page_of(ctx, principal), "preview": shown, "card": card}
+        swapped = await modswap.swap(ctx, key, payload.mod, payload.card, principal.user)
+    except JobConflict:
+        raise
+    except SWAP_ERRORS as exc:
+        if payload.confirm:
+            audit(
+                ctx,
+                request,
+                "roleplay_mod_swap",
+                target=feature.name,
+                result="failed",
+                detail=str(exc),
+            )
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    detail = (
+        f"to={payload.mod or 'built in'}; moved={swapped['moved']}; left={len(swapped['left'])}"
+    )
+    audit(ctx, request, "roleplay_mod_swap", target=feature.name, detail=detail)
+    if key == "races":  # stats on or back to normal
+        ctx.core.quests.characters.sync_everyone(ctx)
+    return {**page_of(ctx, principal), "swapped": swapped}
 
 
 @router.put("/money", response_model=QuestsPage)
