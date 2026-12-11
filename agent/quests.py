@@ -6,14 +6,15 @@ Discord member joins with /quest join for each of their linked accounts.
 Progress only comes from what Command Block can measure: a stat or an advancement in the
 world's stats files, hours played and joins from our own player sessions,
 items in the inventory (counted with ``clear <name> <item> 0``, which never
-takes anything), or a person pressing Approve. It's counted from when the
+takes anything), a job level from the jobs plugin or mod's own files
+(agent/joblevels.py), or a person pressing Approve. It's counted from when the
 player joined (from the start of the day, week, month or year for a quest
 that repeats).
 
 Rewards only come from fixed templates (ADR 0004): a Discord role, an item,
 Minecraft XP, Level XP, or what a roleplay feature that is on adds: coins
 (agent/coins.py), a title, a boss trophy, an event entry or a double-reward
-hour (agent/roleplay_extras.py). A quest never holds a command; the item, XP and coin
+hour (agent/roleplay_extras.py), job XP or a job pay boost. A quest never holds a command; the item, XP and coin
 commands are built here from validated values and pass the console's own
 validation. A player who is offline gets them on their next join.
 
@@ -34,7 +35,7 @@ from collections.abc import Collection
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import characters, coins, levels, roleplay, roleplay_extras
+from . import characters, coins, joblevels, levels, roleplay, roleplay_extras
 from .events import Event
 from .minecraft.commands import CommandError
 from .minecraft.playeractions import (
@@ -64,6 +65,7 @@ CHECKED = (
     "boss",
     "event",
     "card",
+    "job",
 )  # progress checked every minute
 REPEATS = ("once", "daily", "weekly", "monthly", "yearly")
 # Days in a row a login streak can ask for: no more than its period holds.
@@ -140,7 +142,7 @@ BEDROCK_REWARDS = {
     "title": Action('tag "{name}" add {team}', done=()),
 }
 # Rewards a player with no Discord member can be owed.
-PLAYER_REWARDS = (*JAVA_REWARDS, "double_hour")
+PLAYER_REWARDS = (*JAVA_REWARDS, "double_hour", *joblevels.PLUGIN_REWARDS)
 # Count only: with a count of 0, clear takes nothing.
 ITEM_CHECK = Action(
     "clear {name} {item} 0",
@@ -261,12 +263,43 @@ def check_rewards(rewards: Any, extra: Collection[str] = ()) -> list[dict[str, A
             out.append({"kind": "event_entry", "event_id": number("event_id", 2**62, "The event")})
         elif kind == "double_hour":
             out.append({"kind": "double_hour"})
+        elif kind == "job_xp":
+            out.append(
+                {
+                    "kind": "job_xp",
+                    "job": job_of(given.get("job")),
+                    "amount": number("amount", joblevels.MAX_JOB_XP, "Job XP"),
+                }
+            )
+        elif kind == "job_pay_boost":
+            percent = number("percent", 100, "The pay boost in percent")
+            if percent < 10:
+                raise QuestError("The pay boost goes from 10% to 100%.")
+            minutes = number("minutes", 120, "The pay boost's minutes")
+            if minutes < 5:
+                raise QuestError("The pay boost lasts from 5 to 120 minutes.")
+            out.append(
+                {
+                    "kind": "job_pay_boost",
+                    "job": job_of(given.get("job")),
+                    "percent": percent,
+                    "minutes": minutes,
+                    "rate": f"{percent / 100:g}",
+                }
+            )
         else:
             raise QuestError(
                 "A reward is a Discord role, an item, Minecraft XP, Level XP or one a "
                 "Roleplay feature adds."
             )
     return out
+
+
+def job_of(value: Any) -> str:
+    job = joblevels.plain(str(value or ""))
+    if not joblevels.JOB_RE.match(job):
+        raise QuestError("Pick a job.")
+    return job
 
 
 def period_of(repeat: str, now: datetime.datetime | None = None) -> str:
@@ -336,11 +369,17 @@ def check_quest(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:
             goal = roleplay_extras.find_boss(wanted.get("goal")).key
         except roleplay_extras.ExtrasError as exc:
             raise QuestError(str(exc)) from None
+    elif kind == "job":
+        goal = job_of(wanted.get("goal"))
     try:
         count = int(wanted["count"]) if wanted.get("count") is not None else 1
     except (TypeError, ValueError):
         count = 0
-    top = {"items": MAX_ITEMS_HELD, "streak": STREAK_MOST.get(repeat)}.get(kind) or MAX_COUNT
+    top = {
+        "items": MAX_ITEMS_HELD,
+        "streak": STREAK_MOST.get(repeat),
+        "job": joblevels.MAX_LEVEL,
+    }.get(kind) or MAX_COUNT
     if kind in ("advancement", "approval", "card"):
         count = 1
     elif not 1 <= count <= top:
@@ -348,7 +387,14 @@ def check_quest(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:
     rewards = check_rewards(wanted.get("rewards"), roleplay.reward_kinds(ctx))
     if kind == "bounty" and not any(r["kind"] == "money" for r in rewards):
         raise QuestError("A bounty is paid in coins: add a coin reward.")
+    jobs = joblevels.job_names(ctx)
+    named = [goal] if kind == "job" else []
+    for job in named + [r["job"] for r in rewards if "job" in r]:
+        if job not in jobs:
+            raise QuestError(f"There's no {job} job here. The jobs are: {', '.join(jobs)}.")
     for reward in rewards:
+        if reward["kind"] == "job_pay_boost" and reward["kind"] not in joblevels.rewards(ctx):
+            raise QuestError("JobsAddon has no pay boost, so give job XP instead.")
         if reward["kind"] == "event_entry":
             try:
                 roleplay_extras.entry_event(ctx, reward["event_id"])
@@ -377,6 +423,7 @@ class Quests:
         self._read_since: set[tuple[str, str]] = set()  # kept at the next check
         self._jobs: set[asyncio.Task] = set()
         self._heard: dict[tuple[str, str], float] = {}  # (server, uuid) -> last chat command
+        self._cant_check: set[int] = set()  # job quests whose levels couldn't be read
         self.coins = coins.Coins(self)
         self.extras = roleplay_extras.Extras(self)
         self.characters = characters.Characters(self)
@@ -448,7 +495,8 @@ class Quests:
         ctx = self.core.servers.get(quest["server_id"])
         return {
             **quest,
-            "paused": roleplay.paused(ctx, quest) if ctx else None,
+            "paused": (roleplay.paused(ctx, quest) if ctx else None)
+            or (joblevels.CANT_CHECK if quest["id"] in self._cant_check else None),
             "rewards": json.loads(quest["rewards"]),
             "period": period,
             "joined": int(joined["n"] if joined else 0),
@@ -656,6 +704,12 @@ class Quests:
                 out[uuid] = roleplay_extras.events_joined(self.db, ctx.server_id, uuid)
             elif kind == "card":
                 out[uuid] = int(characters.filled(self.db, ctx.server_id, uuid))
+            elif kind == "job":
+                found = await asyncio.to_thread(joblevels.levels, ctx, uuid)
+                if found is None:
+                    self._cant_check.add(quest["id"])
+                else:
+                    out[uuid] = found.get(quest["goal"], 0)
             elif kind in FROM_FILES:
                 sections, earned, saved_at = await self._read(ctx, uuid)
                 if saved_at:
@@ -720,6 +774,8 @@ class Quests:
     def progress(quest: dict[str, Any], numbers: dict[str, int], start: dict[str, int]) -> int:
         if quest["kind"] in ("advancement", "card"):
             return int(any(numbers.values()))
+        if quest["kind"] == "job":  # a level the player has, not a gain
+            return max(numbers.values(), default=0)
         gained = sum(max(v - start.get(uuid, v), 0) for uuid, v in numbers.items())
         return gained // 3600 if quest["kind"] == "playtime" else gained
 
@@ -740,6 +796,7 @@ class Quests:
                     "WHERE quest_id = ? GROUP BY uuid",
                     (quest["id"],),
                 )
+                self._cant_check.discard(quest["id"])
                 for player in players:
                     uuid = player["uuid"]
                     if uuid.startswith(NO_ACCOUNT):
@@ -748,6 +805,8 @@ class Quests:
                     if quest["kind"] not in CHECKED or row["finished_at"]:
                         continue
                     numbers, saved_at = await self._numbers(quest, ctx, uuid)
+                    if quest["id"] in self._cant_check:
+                        continue  # kept as it was until the levels can be read
                     start = json.loads(row["baseline"])
                     if set(numbers) - set(start):  # first played here since: counts from now
                         start = {**numbers, **start}
@@ -1306,11 +1365,13 @@ class Quests:
         if ctx.server.state.value != "ONLINE":
             return
         templates = BEDROCK_REWARDS if ctx.config.server_type.dialect == "bedrock" else JAVA_REWARDS
+        jobs = joblevels.rewards(ctx)
         working = {k for f in roleplay.working(ctx) for k in f.rewards}
         coins_ready: bool | None = None  # asked once, at the first coin reward
         for reward in waiting:
             feature = roleplay.reward_feature(reward["kind"])
-            if reward["kind"] not in templates or (feature and reward["kind"] not in working):
+            known = reward["kind"] in templates or reward["kind"] in jobs
+            if not known or (feature and reward["kind"] not in working):
                 continue
             if reward["discord_id"] is None:
                 online = [self.player(ctx, reward["uuid"] or "")]
@@ -1338,7 +1399,7 @@ class Quests:
             ):
                 self.set_reward(reward["id"], "waiting")
                 continue
-            action = templates[reward["kind"]]
+            action = jobs.get(reward["kind"]) or templates[reward["kind"]]
             command = action.command.format(name=name, **value)
             try:
                 pending = await ctx.player_actions.send_built(reward["kind"], name, command, action)

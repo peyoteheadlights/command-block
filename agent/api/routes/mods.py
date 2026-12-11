@@ -11,7 +11,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 
-from ... import linkedpack, protection, suggestions
+from ... import linkedpack, protection, roleplay_mods, suggestions
 from ...jobs import JobConflict
 from ...mods import copy as copy_module
 from ...mods import fit, sides, virustotal
@@ -114,6 +114,9 @@ async def list_mods(principal: Principal = Depends(require(SERVER_VIEW)), ctx=De
         pass
     mods = ctx.mods.list_installed()
     sides.add_marks(ctx, mods)
+    used_by = roleplay_mods.used_by(ctx)
+    for mod in mods:
+        mod["used_by"] = used_by.get(mod["mod_id"], [])
     checks = ctx.mods.check_all()
     return {
         "mods": mods,
@@ -434,7 +437,20 @@ async def mod_impact(
     filename: str, principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)
 ):
     with respond_as(404):
-        return ctx.mods.removal_impact(filename)
+        impact = ctx.mods.removal_impact(filename)
+    roleplay = roleplay_mods.removal_warning(ctx, impact["mod"]["mod_id"])
+    if roleplay:
+        impact["warning"] = " ".join(w for w in (impact["warning"], roleplay) if w)
+    return impact
+
+
+async def without_roleplay(ctx, filename: str, change, user: str) -> Any:
+    """Removes or turns off a mod, and turns off the Roleplay and Quests
+    features that used it (their quests pause, their data folders stay)."""
+    mod_id = ctx.mods.find(filename).mod_id
+    result = await change()
+    await roleplay_mods.mod_gone(ctx, mod_id, user)
+    return result
 
 
 @router.post("/mods/remove", response_model=ModRemoved)
@@ -447,7 +463,12 @@ async def remove_mod(
     with audit_failure(ctx, request, "mod_remove", target=payload.filename):
         result = await ctx.mod_change(
             f"Removing {payload.filename}",
-            lambda: ctx.mods.remove(payload.filename, user=principal.user),
+            lambda: without_roleplay(
+                ctx,
+                payload.filename,
+                lambda: ctx.mods.remove(payload.filename, user=principal.user),
+                principal.user,
+            ),
             principal.user,
         )
     audit(ctx, request, "mod_remove", target=payload.filename)
@@ -479,7 +500,12 @@ async def disable_mod(
 ):
     result = await ctx.mod_change(
         f"Turning off {payload.filename}",
-        lambda: ctx.mods.set_enabled(payload.filename, False, user=principal.user),
+        lambda: without_roleplay(
+            ctx,
+            payload.filename,
+            lambda: ctx.mods.set_enabled(payload.filename, False, user=principal.user),
+            principal.user,
+        ),
         principal.user,
     )
     audit(ctx, request, "mod_disable", target=payload.filename)

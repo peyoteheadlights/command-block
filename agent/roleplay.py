@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
 # What a server adds on, as the quests guide box names it.
 SERVER_TYPES = ("vanilla", "plugins", "mods", "bedrock")
-RULES = ("server_types", "dialects", "versions", "oldest_java", "pvp")
+RULES = ("server_types", "loaders", "dialects", "versions", "oldest_java", "pvp")
 CHAT_ONLY_JAVA = (
     "Bedrock servers don't show chat in the console, so players can't use ! commands there."
 )
@@ -41,9 +41,10 @@ class Feature:
     sentence: str  # what it does, in one plain sentence
     goals: tuple[str, ...] = ()  # goal kinds it adds to the quest editor
     rewards: tuple[str, ...] = ()  # reward kinds it adds
-    mods: tuple[str, ...] = ()  # empty: built in, vanilla commands only
+    mods: tuple[str, ...] = ()  # empty: built in, vanilla commands only (agent/roleplay_mods.py)
     # Where it can run; None is anywhere.
     server_types: tuple[str, ...] | None = None
+    loaders: tuple[str, ...] | None = None  # the server must accept one of these
     dialects: tuple[str, ...] | None = None
     versions: tuple[str, ...] | None = None
     oldest_java: str | None = None  # Java older than this can't run it (Bedrock can)
@@ -151,6 +152,22 @@ FEATURES: dict[str, Feature] = {
             dialects=("java",),
             reasons={"dialects": CHAT_ONLY_JAVA},
         ),
+        Feature(
+            key="jobs",
+            name="Jobs",
+            sentence=(
+                "Players take jobs like Miner or Farmer and level them up by playing, with a "
+                "goal to reach a job level and rewards of job XP or a pay boost."
+            ),
+            goals=("job",),
+            rewards=("job_xp", "job_pay_boost"),
+            mods=("Jobs Reborn", "JobsAddon"),
+            loaders=("paper", "bukkit", "fabric", "neoforge"),
+            reasons={
+                "loaders": "Jobs needs a Paper server (Jobs Reborn), or Fabric or NeoForge "
+                "(JobsAddon)."
+            },
+        ),
     )
 }
 
@@ -172,6 +189,8 @@ def why_not(ctx: ServerContext, feature: Feature) -> str | None:
     """Why the feature can't run on this server, or None when it can."""
     if feature.server_types is not None and server_type_of(ctx) not in feature.server_types:
         return feature.reasons["server_types"]
+    if feature.loaders is not None and not ctx.config.server_type.accepts_any(feature.loaders):
+        return feature.reasons["loaders"]
     if feature.dialects is not None and ctx.config.server_type.dialect not in feature.dialects:
         return feature.reasons["dialects"]
     if feature.versions is not None:

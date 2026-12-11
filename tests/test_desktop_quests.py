@@ -311,3 +311,53 @@ def test_races_are_renamed_and_a_pick_is_reset_from_the_page(
     named(page, QtWidgets.QPushButton, f"Reset: {ALEX}").click()
     wait_for_window(qapp, lambda: characters.picked(ctx.db.db, ctx.server_id, ALEX)["race"] is None)
     wait_for_window(qapp, lambda: "No one has picked a race yet." in shown_text(page))
+
+
+def test_the_download_card_lists_each_mod_and_who_must_install_it(qapp):
+    from desktop.quests import card_html
+
+    words = card_html(
+        {
+            "name": "Jobs",
+            "mods": [
+                {
+                    "name": "JobsAddon",
+                    "sentence": "Gives players jobs.",
+                    "state": "download",
+                    "version": "1.4.0",
+                    "size": "1.2 MB",
+                    "license": "GPL-3.0",
+                    "source": "Modrinth",
+                    "page": "https://modrinth.com/mod/jobsaddon",
+                    "players_need": True,
+                },
+                {"name": "Old <b>", "sentence": "", "state": "turn_on", "players_need": False},
+            ],
+            "already_here": ["Fabric API"],
+        }
+    )
+    assert "<b>JobsAddon</b>" in words and "GPL-3.0" in words and "Modrinth" in words
+    assert "1.2 MB" in words
+    assert words.count("<b>Players must install this too</b>") == 1
+    assert "Old &lt;b&gt;" in words  # names are shown as text, never as markup
+    assert "Fabric API" in words
+
+
+def test_job_rewards_follow_the_jobs_feature_and_the_server_type(qapp):
+    from desktop.quests import RewardFields
+
+    fields = RewardFields(money=True)
+    data = {"features": [{"key": "jobs", "state": "on"}], "jobs": ["miner", "farmer"]}
+    fields.fill_extras({**data, "guide": "mods"})
+    assert fields.job_xp.isEnabled() and not fields.boost.isEnabled()  # JobsAddon: no boost
+    fields.fill_extras({**data, "guide": "plugins"})
+    fields.job.setCurrentIndex(1)
+    fields.job_xp.setValue(250)
+    fields.boost.setValue(20)
+    fields.boost_minutes.setValue(15)
+    assert fields.values() == [
+        {"kind": "job_xp", "job": "farmer", "amount": 250},
+        {"kind": "job_pay_boost", "job": "farmer", "percent": 20, "minutes": 15},
+    ]
+    fields.fill_extras({"features": [], "jobs": ["miner"], "guide": "plugins"})
+    assert fields.values() == []

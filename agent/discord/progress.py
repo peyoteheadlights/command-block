@@ -125,6 +125,7 @@ def task(quest: dict[str, Any]) -> str:
         "boss": f"defeat the boss {short_id(goal)} {count:,} times",
         "event": f"come to {count:,} events",
         "card": "fill in their character card",
+        "job": f"reach level {count:,} as a {short_id(goal)}",
     }[quest["kind"]]
 
 
@@ -139,6 +140,10 @@ def rewards(given: list[dict[str, Any]]) -> str:
         "trophy": lambda r: f"a {short_id(r['item'])} trophy",
         "event_entry": lambda r: "entry to an event",
         "double_hour": lambda r: "an hour of double rewards",
+        "job_xp": lambda r: f"{r['amount']:,} {short_id(r['job'])} job XP",
+        "job_pay_boost": lambda r: (
+            f"{r['percent']}% more {short_id(r['job'])} pay for {r['minutes']} min"
+        ),
     }
     return ", ".join(words[r["kind"]](r) for r in given) or "bragging rights"
 

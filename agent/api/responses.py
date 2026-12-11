@@ -1360,6 +1360,9 @@ class Mod(Open):
         description="Where the mark came from: you, modpack, modrinth, curseforge, file, or "
         "unknown (nothing says; shown as Both, not sure)",
     )
+    used_by: list[str] = Field(
+        [], description="The Roleplay and Quests features that are on and use it, like Jobs"
+    )
 
 
 class ModProblem(ModIssue):
@@ -3483,6 +3486,17 @@ class QuestsPage(Open):
     )
     said: str | None = Field(
         None, description="After summoning a boss: what happened (POST /quests/bosses only)"
+    )
+    jobs: list[str] = Field(
+        [], description="The jobs a Jobs quest or reward can name here, lowercase"
+    )
+    card: dict[str, Any] | None = Field(
+        None,
+        description="After turning on a feature that needs a plugin or mod not here yet "
+        "(PUT /quests/features/{key} only): the download card, and the feature stays off "
+        "until POST /quests/features/{key}/install. id, feature, name, problem (why it can't "
+        "be installed, or null), already_here (names) and mods (name, sentence, feature, "
+        "license, source, page, players_need, size, version, state: download or turn_on)",
     )
     bot: bool = Field(description="The Discord bot is connected (needed for Discord roles)")
     guilds: list[dict[str, Any]] = Field(

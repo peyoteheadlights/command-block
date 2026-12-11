@@ -10,15 +10,27 @@ import base64
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from ... import characters, coins, roleplay, roleplay_extras
+from ... import characters, coins, joblevels, roleplay, roleplay_extras, roleplay_mods
+from ...jobs import JobConflict
 from ...quests import QuestError, allowed_kinds
 from ...security.auth import AuthError, Principal
 from ...security.permissions import MODS_MANAGE, QUESTS_MANAGE, check, require
 from ..deps import audit, get_server
+from ..errors import DOMAIN_ERRORS
 from ..responses import QuestScreenshot, QuestsPage
-from .models import BossSummon, FeatureTurn, MoneySettings, NewQuest, QuestAnswer, RaceSettings
+from .models import (
+    BossSummon,
+    FeatureInstall,
+    FeatureTurn,
+    MoneySettings,
+    NewQuest,
+    QuestAnswer,
+    RaceSettings,
+)
 
 router = APIRouter(prefix="/quests")
+
+FEATURE_ERRORS: tuple[type[Exception], ...] = (roleplay.RoleplayError, *DOMAIN_ERRORS)
 
 
 def page_of(ctx, principal: Principal) -> dict:
@@ -53,6 +65,7 @@ def page_of(ctx, principal: Principal) -> dict:
         "rewards": quests.rewards(ctx.server_id),
         "kinds": allowed_kinds(ctx),
         "features": roleplay.listed(ctx, locked_reason(ctx, principal)),
+        "jobs": joblevels.job_names(ctx),
         "money": coins.page(ctx),
         **roleplay_extras.page(ctx),
         **characters.page(ctx),
@@ -205,13 +218,34 @@ async def turn_feature(
     ctx=Depends(get_server),
 ):
     """Off pauses the feature's quests (progress and rewards are kept); on
-    again resumes them."""
+    again resumes them. A feature that needs a plugin or mod not here yet
+    answers with a download card instead, and stays off until Install."""
     check(principal, MODS_MANAGE, ctx.server_id)
     try:
-        feature = roleplay.turn(ctx, key, payload.on, principal.user)
-    except roleplay.RoleplayError as exc:
-        status = 404 if key not in roleplay.FEATURES else 400
-        raise HTTPException(status_code=status, detail=str(exc)) from None
+        feature = roleplay.FEATURES.get(key)
+        if feature is None:
+            raise HTTPException(
+                status_code=404, detail="There's no roleplay feature with that name."
+            )
+        if payload.on and roleplay_mods.needed(ctx, key):
+            if (reason := roleplay.why_not(ctx, feature)) is not None:
+                raise roleplay.RoleplayError(f"{feature.name} can't run on {ctx.name}: {reason}")
+            card = await roleplay_mods.card(ctx, key)
+            if card is not None:
+                return {**page_of(ctx, principal), "card": card}
+            roleplay_mods.note_here(ctx, key)
+        if not payload.on and roleplay_mods.needs_files(ctx, key):
+            await ctx.mod_change(
+                f"Turning off {feature.name}",
+                lambda: roleplay_mods.turn_off(ctx, key, principal.user),
+                principal.user,
+            )
+        else:
+            roleplay.turn(ctx, key, payload.on, principal.user)
+    except JobConflict:
+        raise
+    except FEATURE_ERRORS as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
     audit(
         ctx,
         request,
@@ -222,6 +256,40 @@ async def turn_feature(
         ctx.core.quests.spawn(ctx.core.quests.give_waiting(ctx))
     if key == "races":  # stats on or back to normal
         ctx.core.quests.characters.sync_everyone(ctx)
+    return page_of(ctx, principal)
+
+
+@router.post("/features/{key}/install", response_model=QuestsPage)
+async def install_feature(
+    key: str,
+    payload: FeatureInstall,
+    request: Request,
+    principal: Principal = Depends(require(QUESTS_MANAGE)),
+    ctx=Depends(get_server),
+):
+    """Install on a download card: adds the files it lists through the
+    Mods tab's download path, then turns the feature on. When anything
+    fails, nothing it added stays and the feature stays off."""
+    check(principal, MODS_MANAGE, ctx.server_id)
+    feature = roleplay.FEATURES.get(key)
+    if feature is None:
+        raise HTTPException(status_code=404, detail="There's no roleplay feature with that name.")
+    try:
+        await ctx.mod_change(
+            f"Adding what {feature.name} needs",
+            lambda: roleplay_mods.install(ctx, key, payload.card, principal.user),
+            principal.user,
+        )
+    except JobConflict:
+        raise
+    except FEATURE_ERRORS as exc:
+        detail = f"{feature.name} wasn't turned on: {exc}"
+        audit(
+            ctx, request, "roleplay_feature_on", target=feature.name, result="failed", detail=detail
+        )
+        raise HTTPException(status_code=400, detail=detail) from None
+    audit(ctx, request, "roleplay_feature_on", target=feature.name)
+    ctx.core.quests.spawn(ctx.core.quests.give_waiting(ctx))
     return page_of(ctx, principal)
 
 

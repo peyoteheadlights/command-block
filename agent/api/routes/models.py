@@ -786,17 +786,37 @@ class DiscordLinkAnswer(BaseModel):
 
 class QuestReward(BaseModel):
     kind: Literal[
-        "role", "item", "xp", "level_xp", "money", "title", "trophy", "event_entry", "double_hour"
+        "role",
+        "item",
+        "xp",
+        "level_xp",
+        "money",
+        "title",
+        "trophy",
+        "event_entry",
+        "double_hour",
+        "job_xp",
+        "job_pay_boost",
     ]
     role_id: str | None = Field(None, pattern=r"^\d{5,25}$")
     item: str | None = Field(None, max_length=100)
     count: int | None = Field(None, ge=1, le=64)
     levels: int | None = Field(None, ge=1, le=30)
-    # Level XP up to 500 and coins up to 10,000: agent/quests.py checks each.
-    amount: int | None = Field(None, ge=1, le=10_000)
+    # Level XP up to 500, coins up to 10,000, job XP up to 100,000:
+    # agent/quests.py checks each, and only job XP may go past 10,000.
+    amount: int | None = Field(None, ge=1, le=100_000)
     title: str | None = Field(None, max_length=40)
     boss: str | None = Field(None, max_length=40)
     event_id: int | None = Field(None, ge=1)
+    job: str | None = Field(None, max_length=60)
+    percent: int | None = Field(None, ge=10, le=100)
+    minutes: int | None = Field(None, ge=5, le=120)
+
+    @model_validator(mode="after")
+    def job_xp_only_goes_past_10000(self) -> QuestReward:
+        if self.kind != "job_xp" and (self.amount or 0) > 10_000:
+            raise ValueError("amount can't be over 10,000")
+        return self
 
 
 class NewQuest(BaseModel):
@@ -814,6 +834,7 @@ class NewQuest(BaseModel):
         "boss",
         "event",
         "card",
+        "job",
     ]
     goal: str = Field("", max_length=100)
     count: int = Field(1, ge=1, le=100_000)
@@ -826,6 +847,10 @@ class NewQuest(BaseModel):
 
 class FeatureTurn(BaseModel):
     on: bool
+
+
+class FeatureInstall(BaseModel):
+    card: str = Field(max_length=40)
 
 
 class MoneySettings(BaseModel):

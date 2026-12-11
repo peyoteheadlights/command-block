@@ -43,7 +43,12 @@ TITLE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ]{0,23}$")
 # Rewards that only change what Command Block keeps: no command, no player online.
 GRANTED = ("event_entry", "double_hour")
 DOUBLE_FOR = 3600.0
-DOUBLED = {"item": "count", "xp": "levels", "money": "amount"}  # reward kind -> its number
+DOUBLED = {
+    "item": "count",
+    "xp": "levels",
+    "money": "amount",
+    "job_xp": "amount",
+}  # reward kind -> its number
 # The end of a death message that names who did it: "was slain by Steve",
 # "was shot by Steve using [Bow]", "burned to death whilst fighting Steve".
 KILLED_BY_RE = re.compile(rf"\b(?:by|fighting) (?P<killer>{PLAYER})(?: using .+)?$")

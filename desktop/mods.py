@@ -716,6 +716,10 @@ class ModsPage(SharePage):
             words.addWidget(label(text("desktop.mods.checked_sha1"), "muted"))
         if mod.get("added_by_you"):
             words.addWidget(label(text("linked.added_by_you"), "muted"))
+        if mod.get("used_by"):
+            words.addWidget(
+                label(text("mods.used_by_roleplay", names=", ".join(mod["used_by"])), "muted")
+            )
         side = self.side_words(mod)
         if side:
             words.addWidget(label(side, "muted"))

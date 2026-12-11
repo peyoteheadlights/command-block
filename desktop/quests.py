@@ -11,6 +11,7 @@ people with Manage quests; the agent checks that too."""
 from __future__ import annotations
 
 import base64
+import html
 import json
 from typing import TYPE_CHECKING, Any
 
@@ -39,7 +40,7 @@ if TYPE_CHECKING:
     from .window import MainWindow
 
 REPEATS = ("once", "daily", "weekly", "monthly", "yearly")
-NEEDS_GOAL = ("stat", "advancement", "items", "bounty", "boss")
+NEEDS_GOAL = ("stat", "advancement", "items", "bounty", "boss", "job")
 SHOT_WIDTH = 320  # the screenshot as shown; the full picture stays on the PC
 
 
@@ -64,7 +65,37 @@ def reward_words(r: dict, roles: dict[str, str]) -> str:
         levels=r.get("levels", ""),
         amount=r.get("amount", ""),
         title=r.get("title", ""),
+        job=r.get("job", ""),
+        percent=r.get("percent", ""),
+        minutes=r.get("minutes", ""),
     )
+
+
+def card_html(made: dict) -> str:
+    """The download card's words: one block per mod, with a bold line for
+    the ones players must install too."""
+    e = html.escape
+    parts = [f"<p>{e(text('quests.card.body', name=made['name']))}</p>"]
+    for mod in made.get("mods") or []:
+        if mod.get("state") == "turn_on":
+            facts = text("quests.card.turn_on")
+        else:
+            facts = text(
+                "quests.card.facts",
+                size=mod.get("size") or "",
+                license=mod.get("license") or "",
+                source=mod.get("source") or "",
+            )
+        block = f"<p><b>{e(mod['name'])}</b><br>{e(mod.get('sentence') or '')}<br>{e(facts)}"
+        if mod.get("page"):
+            block += f"<br>{e(mod['page'])}"
+        if mod.get("players_need"):
+            block += f"<br><b>{e(text('quests.card.players_need'))}</b>"
+        parts.append(block + "</p>")
+    here = list(made.get("already_here") or [])
+    if here:
+        parts.append(f"<p>{e(text('quests.card.already_here', names=', '.join(here)))}</p>")
+    return "".join(parts)
 
 
 class RewardFields:
@@ -95,7 +126,19 @@ class RewardFields:
         self.trophy = QComboBox()
         self.entry = QComboBox()
         self.double = QCheckBox(text("quests.reward_double"))
-        for extra in (self.title, self.trophy, self.entry, self.double):
+        self.job = QComboBox()
+        self.job_xp = QSpinBox()
+        self.job_xp.setRange(0, 100_000)
+        self.job_xp.setSingleStep(100)
+        self.boost = QSpinBox()  # 0 means no pay boost
+        self.boost.setRange(0, 100)
+        self.boost.setSingleStep(10)
+        self.boost.setSuffix("%")
+        self.boost_minutes = QSpinBox()
+        self.boost_minutes.setRange(5, 120)
+        self.boost_minutes.setValue(30)
+        jobs = (self.job, self.job_xp, self.boost, self.boost_minutes)
+        for extra in (self.title, self.trophy, self.entry, self.double, *jobs):
             extra.setEnabled(False)  # until its feature is on
         fields: list[tuple[str, QWidget]] = [
             ("quests.reward_role", self.role),
@@ -120,6 +163,17 @@ class RewardFields:
         if money:
             self.double.setAccessibleName(text("quests.reward_double"))
             self.grid.addWidget(self.double, 2, 0, 1, len(fields))
+            for i, (key, widget) in enumerate(
+                (
+                    ("quests.reward_job", self.job),
+                    ("quests.reward_job_xp", self.job_xp),
+                    ("quests.reward_job_boost", self.boost),
+                    ("quests.reward_job_minutes", self.boost_minutes),
+                )
+            ):
+                widget.setAccessibleName(text(key))
+                self.grid.addWidget(label(text(key), "sub"), 3, i)
+                self.grid.addWidget(widget, 4, i)
 
     def fill_roles(self, roles: dict[str, str], bot: bool) -> None:
         role = self.role.currentData()
@@ -155,6 +209,18 @@ class RewardFields:
         self.trophy.setEnabled("boss_events" in on)
         self.entry.setEnabled("events" in on)
         self.double.setEnabled("events" in on)
+        picked = self.job.currentData()
+        self.job.clear()
+        for job in data.get("jobs") or []:
+            self.job.addItem(job, job)
+        self.job.setCurrentIndex(max(self.job.findData(picked), 0))
+        jobs = "jobs" in on and bool(data.get("jobs"))
+        self.job.setEnabled(jobs)
+        self.job_xp.setEnabled(jobs)
+        # JobsAddon (mods) has no pay boost; Jobs Reborn (plugins) has
+        boost = jobs and data.get("guide") == "plugins"
+        self.boost.setEnabled(boost)
+        self.boost_minutes.setEnabled(boost)
 
     def values(self) -> list[dict[str, Any]]:
         rewards: list[dict[str, Any]] = []
@@ -178,6 +244,18 @@ class RewardFields:
             rewards.append({"kind": "event_entry", "event_id": self.entry.currentData()})
         if self.double.isEnabled() and self.double.isChecked():
             rewards.append({"kind": "double_hour"})
+        job = self.job.currentData()
+        if self.job_xp.isEnabled() and job and self.job_xp.value():
+            rewards.append({"kind": "job_xp", "job": job, "amount": self.job_xp.value()})
+        if self.boost.isEnabled() and job and self.boost.value():
+            rewards.append(
+                {
+                    "kind": "job_pay_boost",
+                    "job": job,
+                    "percent": self.boost.value(),
+                    "minutes": self.boost_minutes.value(),
+                }
+            )
         return rewards
 
     def clear(self) -> None:
@@ -186,7 +264,7 @@ class RewardFields:
         self.double.setChecked(False)
         for box in (self.trophy, self.entry):
             box.setCurrentIndex(0)
-        for spin in (self.xp, self.level_xp, self.money):
+        for spin in (self.xp, self.level_xp, self.money, self.job_xp, self.boost):
             spin.setValue(0)
 
 
@@ -501,6 +579,8 @@ class QuestsPage(Page):
         self.goal.setEnabled(kind in NEEDS_GOAL)
         self.count.setEnabled(kind not in ("advancement", "approval"))
         hint = text(f"quests.goal_hint.{kind}")
+        if kind == "job":
+            hint += " " + ", ".join(self.data.get("jobs") or [])
         if "stat" not in (self.data.get("kinds") or ["stat"]):
             hint += " " + text("quests.limited_kinds")
         self.goal_hint.setText(hint)
@@ -556,7 +636,29 @@ class QuestsPage(Page):
             text("quests.feature.turn_off"),
         ):
             return
-        self.ask("PUT", f"/quests/features/{f['key']}", self.show_quests, body={"on": not f["on"]})
+        self.ask("PUT", f"/quests/features/{f['key']}", self.turned, body={"on": not f["on"]})
+
+    def turned(self, data: dict) -> None:
+        """A feature that needs mods answers with a card of what it would
+        download: nothing is downloaded until Install is pressed."""
+        self.show_quests(data)
+        made = data.get("card")
+        if not made:
+            return
+        if made.get("problem"):
+            self.say(made["problem"])
+            return
+        if self.window_.confirm(
+            text("quests.card.title", name=made["name"]),
+            card_html(made),
+            text("quests.card.install"),
+        ):
+            self.ask(
+                "POST",
+                f"/quests/features/{made['feature']}/install",
+                self.show_quests,
+                body={"card": made["id"]},
+            )
 
     # ------------------------------------------------------------ Money
     def money_form(self) -> QFrame:

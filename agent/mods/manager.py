@@ -58,6 +58,7 @@ from .jarinfo import (
 )
 from .modrinth import ModrinthClient
 from .sources import LABELS, AddonSource, SourceError, split
+from .spiget import SpigetClient
 
 log = logging.getLogger("msc.mods")
 
@@ -199,6 +200,7 @@ class ModManager:
         self.hangar = HangarClient(config)
         self.github = GitHubReleases(config)
         self.curseforge = CurseForgeClient(config)
+        self.spiget = SpigetClient(server)
         self.deps = DependencyResolver(self)
         # One copy of each jar, shared by every server (agent/mods/store.py).
         self.store = store.for_config(db, config)
@@ -240,11 +242,14 @@ class ModManager:
             raise ModError(
                 f"CurseForge here has mods for mod loaders, not {self.server_type.name}."
             )
+        if name == "spiget" and self.server_type.content != "plugins":
+            raise ModError(f"SpigotMC has plugins, not mods for {self.server_type.name}.")
         sites: dict[str, AddonSource] = {
             "modrinth": self.modrinth,
             "hangar": self.hangar,
             "github": self.github,
             "curseforge": self.curseforge,
+            "spiget": self.spiget,
         }
         if name not in sites:
             raise ModError("That add-on source isn't known.")
@@ -786,8 +791,8 @@ class ModManager:
         depth: int = 0,
     ) -> dict[str, Any]:
         """Download and install a mod or plugin from Modrinth, or from
-        Hangar or CurseForge when ``project`` is "hangar:<id>" or
-        "curseforge:<id>". Returns what changed. A CurseForge mod its author
+        Hangar, CurseForge or SpigotMC when ``project`` is "hangar:<id>",
+        "curseforge:<id>" or "spiget:<id>". Returns what changed. A CurseForge mod its author
         keeps from other apps is put under "Needs you" (Blocked)."""
         self._require_content()
         self.require_server_offline(f"install a {self.word}")
