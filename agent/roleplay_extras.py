@@ -43,6 +43,7 @@ TITLE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ]{0,23}$")
 # Rewards that only change what Command Block keeps: no command, no player online.
 GRANTED = ("event_entry", "double_hour")
 DOUBLE_FOR = 3600.0
+SAME_KILL = 5.0  # seconds: a death line and a kill event this close are one kill
 DOUBLED = {
     "item": "count",
     "xp": "levels",
@@ -190,15 +191,31 @@ def player_died(ctx: ServerContext, event: Event) -> None:
 
 def boss_died(ctx: ServerContext, said: str) -> None:
     """A named mob died ("Bone King was slain by Steve"): counts for the
-    killer's boss quests when the name is one of the bosses."""
-    # shortcut: any mob given a boss's name with a name tag counts; checking
-    # the mob type too needs the Companion mod's kill event.
+    killer's boss quests when the name is one of the bosses. With the
+    Companion mod's kill events on, those count instead."""
+    if ctx.companion_kills:
+        return
+    # shortcut: without the Companion mod, any mob given a boss's name counts.
     boss = next((b for b in BOSSES.values() if said.startswith(b.name + " ")), None)
     if boss is None or not is_working(ctx, "boss_events"):
         return
     killer = _killer(ctx, said, boss.name)
     if killer:
         bump(ctx.db.db, ctx.server_id, killer, "boss", boss.key)
+        ctx.boss_counted[(killer, boss.key)] = time.monotonic()
+
+
+def boss_killed(ctx: ServerContext, uuid: str, entity: str, name: str) -> None:
+    """The Companion mod's kill event: a player killed a named mob. Counts
+    for their boss quests when both the name and the mob type are a boss's."""
+    ctx.companion_kills = True  # also when its "on" line came before the agent started
+    boss = next((b for b in BOSSES.values() if (b.name, b.entity) == (name, entity)), None)
+    if boss is None or not is_working(ctx, "boss_events"):
+        return
+    counted_at = ctx.boss_counted.pop((uuid, boss.key), None)
+    if counted_at is not None and time.monotonic() - counted_at < SAME_KILL:
+        return  # its death line, read just before, counted this kill
+    bump(ctx.db.db, ctx.server_id, uuid, "boss", boss.key)
 
 
 # -- double-reward hour ----------------------------------------------------------------------

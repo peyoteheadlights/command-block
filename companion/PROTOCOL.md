@@ -64,6 +64,41 @@ Companion check: <player> passed|failed, modpack <version or ->
 
 Paper puts `[CommandBlockCompanion] ` in front.
 
+## Quest events (server log)
+
+The server side also writes quest moments the world files don't show.
+The agent reads them for Roleplay and Quests (`agent/minecraft/console.py`,
+`COMPANION_KILL_RE`, `COMPANION_QUESTS_RE`). Paper puts the same
+`[CommandBlockCompanion] ` in front. `QuestEvents` in `common` builds them.
+
+One line when the server starts, so the agent counts boss kills from the
+kill lines below and no longer from a mob's name alone:
+
+```
+Companion events: on
+```
+
+A player killed a mob that has a custom name (players don't count). The
+mob type is its registry id, so a zombie with a name tag can't pass as a
+boss:
+
+```
+Companion event: kill 069a79f4-44e9-4726-a5be-fca90e38aaf5 minecraft:wither_skeleton Bone King
+```
+
+A player ran `/quests` with any words after it. The agent answers that
+player only, with a private message (`/quests` lists, `/quests claim 2`
+claims quest 2):
+
+```
+Companion quests: 069a79f4-44e9-4726-a5be-fca90e38aaf5 claim 2
+Companion quests: 069a79f4-44e9-4726-a5be-fca90e38aaf5
+```
+
+The player is always named by the id the server gives them, never by
+anything they typed. Names and words have control characters (new lines
+too) replaced by spaces and are cut to 64 and 100 characters.
+
 ## Challenge (server to player)
 
 `Challenge.encode` / `decode`.

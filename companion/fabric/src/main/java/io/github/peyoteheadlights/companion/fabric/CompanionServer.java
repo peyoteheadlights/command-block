@@ -1,11 +1,14 @@
 package io.github.peyoteheadlights.companion.fabric;
 
 import com.mojang.authlib.GameProfile;
+import io.github.peyoteheadlights.companion.QuestEvents;
 import io.github.peyoteheadlights.companion.ServerSide;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.util.function.Consumer;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.FabricServerConfigurationPacketListenerImpl;
@@ -38,6 +41,9 @@ public final class CompanionServer implements ModInitializer {
         ServerLifecycleEvents.SERVER_STARTING.register(server -> side = ServerSide.load(
                 FabricLoader.getInstance().getConfigDir().resolve(SETTINGS_FILE), server.getServerDirectory(),
                 LOG::info, LOG::warn));
+        ServerLifecycleEvents.SERVER_STARTED.register(server -> LOG.info(QuestEvents.ON));
+        ServerLivingEntityEvents.AFTER_DEATH.register(QuestHooks::died);
+        CommandRegistrationCallback.EVENT.register((dispatcher, registries, environment) -> QuestHooks.register(dispatcher));
         ServerConfigurationConnectionEvents.CONFIGURE.register((handler, server) -> {
             if (side == null) {
                 return; // no settings: the app hasn't made a modpack here

@@ -47,6 +47,7 @@ public final class CompanionPlugin extends JavaPlugin implements Listener, Plugi
 
     @Override
     public void onEnable() {
+        QuestHooks.start(this);
         // The app writes on_server paths from the server folder: plugins/CommandBlockCompanion/.. /..
         Path serverDir = getDataFolder().toPath().toAbsolutePath().getParent().getParent();
         side = ServerSide.load(getDataFolder().toPath().resolve("config.json"), serverDir,

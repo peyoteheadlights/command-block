@@ -125,6 +125,11 @@ class ServerContext:
         # Far view's "Load the world ahead": Chunky at night (agent/farview.py).
         self.night_load = farview.NightLoad(self)
         self.spam = watchers.ChatSpam(self)
+        # The Companion mod reports kills since this server started, and when
+        # a boss's death line counted one ((player id, boss) -> monotonic
+        # time), so the same kill never counts twice (agent/roleplay_extras.py).
+        self.companion_kills = False
+        self.boss_counted: dict[tuple[str, str], float] = {}
         # Online and really answering, or online and stuck.
         self.answering = AnswerWatch(self)
         # Diagnose server's last (or running) result (agent/diagnose.py).
@@ -156,6 +161,8 @@ class ServerContext:
         the start arguments."""
         from . import testserver
 
+        # Forget kill events until this run's Companion says it sends them.
+        self.companion_kills = False
         try:
             copied = await asyncio.to_thread(testserver.copy_builds, self)
             if copied:
@@ -207,8 +214,14 @@ class ServerContext:
     async def _console_signals(self, sig, line) -> None:
         await self.players.handle_signals(sig, line)
         await self.player_actions.handle(sig, line)
+        if sig.companion_events:
+            self.companion_kills = True
         if sig.named_death:
             roleplay_extras.boss_died(self, sig.named_death)
+        if sig.companion_kill:
+            roleplay_extras.boss_killed(self, *sig.companion_kill)
+        if sig.companion_quests:
+            self.core.quests.spawn(self.core.quests.asked(self, *sig.companion_quests))
         await self.core.whitelist.heard(self, line)
         await watchers.heard(self, line)
         consolefriends.heard(self, line)

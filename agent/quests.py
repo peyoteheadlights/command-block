@@ -120,6 +120,9 @@ CHECK_EVERY = 60.0  # seconds between progress checks, with or without the bot
 ROLEPLAY_COMMANDS = ("!race", "!card", "!roll", "!me")
 CHAT_COMMANDS = ("!quests", "!claim", "!shop", "!buy", *ROLEPLAY_COMMANDS)
 CHAT_EVERY = 2.0  # seconds between one player's chat commands
+# How the answers name the commands: chat, or the Companion mod's /quests.
+CHAT_SAY = {"list": "!quests", "claim": "!claim"}
+SLASH_SAY = {"list": "/quests", "claim": "/quests claim"}
 # Characters a console command can't carry; a private message drops them.
 NOT_SENDABLE_RE = re.compile(r"[`;&|<>$\r\n\0]")
 
@@ -1297,6 +1300,25 @@ class Quests:
             "AND online = 1",
             (ctx.server_id, name),
         )
+        await self._answer(ctx, player, words, CHAT_SAY)
+
+    async def asked(self, ctx: ServerContext, uuid: str, text: str) -> None:
+        """/quests from the Companion mod: "/quests" lists, "/quests claim
+        <number>" claims. The server names the player by id, so nobody can
+        ask for someone else."""
+        player = self.db.query_one(
+            "SELECT username, uuid, online FROM players WHERE server_id = ? AND uuid = ? "
+            "AND online = 1",
+            (ctx.server_id, uuid),
+        )
+        words = text.split()
+        asked = words[0].lower() if words else "list"
+        command = {"list": "!quests", "claim": "!claim"}.get(asked, "")
+        await self._answer(ctx, player, [command, *words[1:]], SLASH_SAY)
+
+    async def _answer(
+        self, ctx: ServerContext, player: dict | None, words: list[str], say: dict[str, str]
+    ) -> None:
         if player is None:
             return
         key, now = (ctx.server_id, str(player["uuid"])), time.monotonic()
@@ -1311,19 +1333,26 @@ class Quests:
             elif words[0].lower() in ROLEPLAY_COMMANDS:
                 lines = await self.characters.heard(ctx, player, words)
             elif words[0].lower() == "!quests":
-                lines = self._chat_list(ctx, player["uuid"])
+                lines = self._chat_list(ctx, player["uuid"], say)
+            elif words[0].lower() == "!claim":
+                number = words[1] if len(words) > 1 else ""
+                lines = [await self._chat_claim(ctx, player, number, say)]
             else:
-                lines = [await self._chat_claim(ctx, player, words[1] if len(words) > 1 else "")]
+                lines = [f"{say['list']} lists the quests here. {say['claim']} 1 claims quest 1."]
         except (QuestError, PlayerActionError, CommandError) as exc:
             lines = [str(exc)]
         for line in lines:
             await self.whisper(ctx, player["username"], line)
 
-    def _chat_list(self, ctx: ServerContext, uuid: str) -> list[str]:
+    def _chat_list(
+        self, ctx: ServerContext, uuid: str, say: dict[str, str] = CHAT_SAY
+    ) -> list[str]:
         quests = self.active(ctx.server_id)
         if not quests:
             return [f"There are no quests on {ctx.name} right now."]
-        lines = [f"Quests on {ctx.name}. Say !claim and a number to join one or say it's done:"]
+        lines = [
+            f"Quests on {ctx.name}. Say {say['claim']} and a number to join one or say it's done:"
+        ]
         for quest in quests:
             row = self.db.query_one(
                 "SELECT * FROM quest_progress WHERE quest_id = ? AND uuid = ? "
@@ -1344,14 +1373,23 @@ class Quests:
             lines.append(f"{quest['id']}. {quest['title']} ({where})")
         return lines
 
-    async def _chat_claim(self, ctx: ServerContext, player: dict[str, Any], number: str) -> str:
+    async def _chat_claim(
+        self,
+        ctx: ServerContext,
+        player: dict[str, Any],
+        number: str,
+        say: dict[str, str] = CHAT_SAY,
+    ) -> str:
         """!claim: joins the quest the first time, then counts the items or
         sends the claim for approval."""
         if not number.isdigit() or len(number) > 9:
-            return "Say !claim and a quest's number, like !claim 1. !quests lists them."
+            return (
+                f"Say {say['claim']} and a quest's number, like {say['claim']} 1. "
+                f"{say['list']} lists them."
+            )
         quest = next((q for q in self.active(ctx.server_id) if str(q["id"]) == number), None)
         if quest is None:
-            return f"There's no quest {number} going on here. !quests lists them."
+            return f"There's no quest {number} going on here. {say['list']} lists them."
         note = roleplay.paused(ctx, quest)
         if note:
             return note
@@ -1370,9 +1408,10 @@ class Quests:
         if not joined:
             item = (quest["goal"] or "").removeprefix("minecraft:")
             how = {
-                "items": f"Say !claim {quest['id']} again with the {quest['count']} {item} on you.",
-                "approval": f"Say !claim {quest['id']} again when you've done it.",
-            }.get(quest["kind"], "It counts by itself: !quests shows how far you are.")
+                "items": f"Say {say['claim']} {quest['id']} again with the {quest['count']} {item} "
+                "on you.",
+                "approval": f"Say {say['claim']} {quest['id']} again when you've done it.",
+            }.get(quest["kind"], f"It counts by itself: {say['list']} shows how far you are.")
             return f"You joined quest {quest['id']}: {quest['title']}. {how}"
         if row["finished_at"]:
             return f"You've finished quest {quest['id']} already{self._again(quest)}."

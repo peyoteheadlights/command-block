@@ -6,6 +6,7 @@ import io.github.peyoteheadlights.companion.BadInput;
 import io.github.peyoteheadlights.companion.Challenge;
 import io.github.peyoteheadlights.companion.Hashes;
 import io.github.peyoteheadlights.companion.Prover;
+import io.github.peyoteheadlights.companion.QuestEvents;
 import io.github.peyoteheadlights.companion.ServerSide;
 import io.github.peyoteheadlights.companion.Settings;
 import io.github.peyoteheadlights.companion.screen.Updates;
@@ -32,7 +33,10 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStartingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.network.event.RegisterConfigurationTasksEvent;
@@ -74,6 +78,9 @@ public final class Companion {
         modBus.addListener(RegisterConfigurationTasksEvent.class, Companion::joining);
         NeoForge.EVENT_BUS.addListener(ServerStartingEvent.class, event -> side = ServerSide.load(
                 FMLPaths.CONFIGDIR.get().resolve(SETTINGS_FILE), event.getServer().getServerDirectory(), LOG::info, LOG::warn));
+        NeoForge.EVENT_BUS.addListener(ServerStartedEvent.class, event -> LOG.info(QuestEvents.ON));
+        NeoForge.EVENT_BUS.addListener(LivingDeathEvent.class, event -> QuestHooks.died(event.getEntity(), event.getSource()));
+        NeoForge.EVENT_BUS.addListener(RegisterCommandsEvent.class, event -> QuestHooks.register(event.getDispatcher()));
         NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedInEvent.class, event -> {
             String line = side == null ? null : side.joined(event.getEntity().getUUID());
             if (line != null) {

@@ -7,6 +7,7 @@ import io.github.peyoteheadlights.companion.Challenge;
 import io.github.peyoteheadlights.companion.Hashes;
 import io.github.peyoteheadlights.companion.Offer;
 import io.github.peyoteheadlights.companion.Prover;
+import io.github.peyoteheadlights.companion.QuestEvents;
 import io.github.peyoteheadlights.companion.ServerSide;
 import io.github.peyoteheadlights.companion.Settings;
 import io.github.peyoteheadlights.companion.screen.Updates;
@@ -30,10 +31,13 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerConfigurationPacketListenerImpl;
+import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.network.CustomPayloadEvent;
 import net.minecraftforge.event.network.GatherLoginConfigurationTasksEvent;
+import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.server.ServerStartingEvent;
 import net.minecraftforge.eventbus.api.listener.Priority;
 import net.minecraftforge.fml.ModList;
@@ -94,6 +98,11 @@ public final class Companion {
         GatherLoginConfigurationTasksEvent.BUS.addListener(Priority.LOWEST, Companion::joining);
         ServerStartingEvent.BUS.addListener(event -> side = ServerSide.load(
                 FMLPaths.CONFIGDIR.get().resolve(SETTINGS_FILE), event.getServer().getServerDirectory(), LOG::info, LOG::warn));
+        ServerStartedEvent.BUS.addListener(event -> LOG.info(QuestEvents.ON));
+        LivingDeathEvent.BUS.addListener(event -> {
+            QuestHooks.died(event.getEntity(), event.getSource()); // never cancels the death
+        });
+        RegisterCommandsEvent.BUS.addListener(event -> QuestHooks.register(event.getDispatcher()));
         PlayerEvent.PlayerLoggedInEvent.BUS.addListener(event -> {
             String line = side == null ? null : side.joined(event.getEntity().getUUID());
             if (line != null) {
