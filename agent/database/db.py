@@ -825,6 +825,62 @@ MIGRATIONS: list[tuple[int, str]] = [
         );
         """,
     ),
+    (
+        29,
+        # A player with no Discord can finish and claim quests from chat
+        # (!claim), so a reward or claim can belong to a Minecraft player
+        # (uuid) with no Discord member. One reward or claim per player
+        # then, as there is one per member.
+        """
+        CREATE TABLE quest_rewards_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            quest_id INTEGER NOT NULL,
+            discord_id TEXT,
+            period TEXT NOT NULL,
+            server_id TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            value TEXT NOT NULL,
+            state TEXT NOT NULL DEFAULT 'waiting',
+            answer TEXT,
+            created_at REAL NOT NULL,
+            given_at REAL,
+            event_id INTEGER,
+            uuid TEXT,
+            UNIQUE (quest_id, discord_id, period, kind)
+        );
+        INSERT INTO quest_rewards_new (id, quest_id, discord_id, period, server_id, kind, value,
+                state, answer, created_at, given_at, event_id)
+            SELECT id, quest_id, discord_id, period, server_id, kind, value, state, answer,
+                created_at, given_at, event_id
+            FROM quest_rewards;
+        DROP TABLE quest_rewards;
+        ALTER TABLE quest_rewards_new RENAME TO quest_rewards;
+        CREATE UNIQUE INDEX quest_rewards_player ON quest_rewards(quest_id, uuid, period, kind)
+            WHERE discord_id IS NULL;
+        CREATE TABLE quest_claims_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            quest_id INTEGER NOT NULL,
+            discord_id TEXT,
+            discord_name TEXT NOT NULL,
+            period TEXT NOT NULL,
+            note TEXT NOT NULL DEFAULT '',
+            screenshot TEXT,
+            channel_id TEXT,
+            created_at REAL NOT NULL,
+            uuid TEXT,
+            UNIQUE (quest_id, discord_id)
+        );
+        INSERT INTO quest_claims_new (id, quest_id, discord_id, discord_name, period, note,
+                screenshot, channel_id, created_at, uuid)
+            SELECT id, quest_id, discord_id, discord_name, period, note, screenshot, channel_id,
+                created_at, uuid
+            FROM quest_claims;
+        DROP TABLE quest_claims;
+        ALTER TABLE quest_claims_new RENAME TO quest_claims;
+        CREATE UNIQUE INDEX quest_claims_player ON quest_claims(quest_id, uuid)
+            WHERE discord_id IS NULL;
+        """,
+    ),
 ]
 
 

@@ -3439,7 +3439,7 @@ class QuestsPage(Open):
         "finished_at)"
     )
     claims: list[dict[str, Any]] = Field(
-        description="/quest done claims waiting: id, quest_id, title, discord_name, note, "
+        description="/quest done and !claim claims waiting: id, quest_id, title, discord_name, note, "
         "screenshot (null for none), created_at"
     )
     suggestions: list[dict[str, Any]] = Field(

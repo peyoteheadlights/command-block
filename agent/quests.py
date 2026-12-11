@@ -34,7 +34,15 @@ from typing import TYPE_CHECKING, Any
 from . import levels
 from .events import Event
 from .minecraft.commands import CommandError
-from .minecraft.playeractions import DONE, FAILED, SENT, UNCHANGED, Action, PlayerActionError
+from .minecraft.playeractions import (
+    DONE,
+    FAILED,
+    SENT,
+    UNCHANGED,
+    Action,
+    PlayerActionError,
+    check_name,
+)
 from .stats import advancement_done, raw_files
 
 if TYPE_CHECKING:
@@ -70,6 +78,14 @@ ROLE_ID_RE = re.compile(r"^\d{5,25}$")
 WAIT = 20.0  # seconds a command waits for the console's answer
 CHECK_EVERY = 60.0  # seconds between progress checks, with or without the bot
 
+# Said in the game's chat by a player with no Discord: "!quests" lists the
+# quests, "!claim <number>" joins one or says it's done. Anything else
+# starting with "!" is left alone (other add-ons use "!" too).
+CHAT_COMMANDS = ("!quests", "!claim")
+CHAT_EVERY = 2.0  # seconds between one player's chat commands
+# Characters a console command can't carry; a private message drops them.
+NOT_SENDABLE_RE = re.compile(r"[`;&|<>$\r\n\0]")
+
 # Java's answers, as vanilla (and Paper, Fabric, Forge) print them.
 JAVA_REWARDS = {
     "item": Action(
@@ -96,6 +112,11 @@ ITEM_CHECK = Action(
     unchanged=(r"No items were found on player {name}\b",),
     failed=(r"No player was found",),
 )
+# A message only one player sees; {words} is the JSON text.
+TELL = {
+    "java": Action("tellraw {name} {words}", done=()),
+    "bedrock": Action('tellraw "{name}" {words}', done=()),
+}
 
 
 class QuestError(ValueError):
@@ -268,6 +289,7 @@ class Quests:
         self._files: dict[tuple[str, str], tuple[Any, dict, dict, float | None]] = {}
         self._read_since: set[tuple[str, str]] = set()  # kept at the next check
         self._jobs: set[asyncio.Task] = set()
+        self._heard: dict[tuple[str, str], float] = {}  # (server, uuid) -> last chat command
         # A reward still "sending" was cut off by a stop: maybe given, maybe
         # not, so it is never sent again (same as no answer below).
         self.db.execute(
@@ -440,6 +462,13 @@ class Quests:
             "FROM discord_links l JOIN players p ON p.uuid = l.uuid AND p.server_id = ? "
             "WHERE l.discord_id = ? ORDER BY p.username",
             (server_id, member),
+        )
+
+    def player(self, ctx: ServerContext, uuid: str) -> dict[str, Any] | None:
+        """The player's row on this server (name, online), if they've played here."""
+        return self.db.query_one(
+            "SELECT username, uuid, online FROM players WHERE server_id = ? AND uuid = ?",
+            (ctx.server_id, uuid),
         )
 
     def uuids(self, member: str) -> list[str]:
@@ -622,8 +651,9 @@ class Quests:
         self, quest: dict[str, Any], ctx: ServerContext, uuid: str, period: str
     ) -> bool:
         """The player finished: the rewards are owed, once a period to the
-        Discord member who joined for them. False when they had finished
-        this period already."""
+        Discord member who joined for them, or to the player when no member
+        did (items and Minecraft XP only: Discord roles and Level XP need
+        Discord). False when they had finished this period already."""
         done = self.db.execute(
             "UPDATE quest_progress SET finished_at = ?, progress = MAX(progress, ?) "
             "WHERE quest_id = ? AND uuid = ? AND period = ? AND finished_at IS NULL",
@@ -636,20 +666,24 @@ class Quests:
             (quest["id"], uuid, period),
         )
         member = row["discord_id"] if row else None
-        if member is None:
+        if member is None and uuid.startswith(NO_ACCOUNT):
             return True
         now = time.time()
         for reward in json.loads(quest["rewards"]):
             state = "waiting"
+            if member is None and reward["kind"] not in JAVA_REWARDS:
+                continue
             if reward["kind"] == "level_xp":
                 levels.award(self.db, member, reward["amount"], "quest", f"{quest['id']}:{period}")
                 state = "done"
             self.db.execute(
-                "INSERT OR IGNORE INTO quest_rewards (quest_id, discord_id, period, server_id, "
-                "kind, value, state, created_at, given_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT OR IGNORE INTO quest_rewards (quest_id, discord_id, uuid, period, "
+                "server_id, kind, value, state, created_at, given_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     quest["id"],
                     member,
+                    uuid,
                     period,
                     ctx.server_id,
                     reward["kind"],
@@ -659,7 +693,17 @@ class Quests:
                     now if state == "done" else None,
                 ),
             )
-        name = next((r["name"] for r in self.core.links.of_member(member)), "Someone")
+        player = self.player(ctx, uuid)
+        name = next(
+            (r["name"] for r in self.core.links.of_member(member or "")),
+            player["username"] if player else "Someone",
+        )
+        if player and player["online"]:
+            self.spawn(
+                self.whisper(
+                    ctx, player["username"], f"You finished quest {quest['id']}: {quest['title']}!"
+                )
+            )
         await ctx.bus.publish(
             Event(
                 type="quest_finished",
@@ -702,16 +746,50 @@ class Quests:
         if any(row["finished_at"] for row in rows):
             raise QuestError(f"You've finished quest {quest['id']} already{self._again(quest)}.")
         if quest["kind"] == "items":
-            return await self._count_items(quest, ctx, member, period)
+            online = [a for a in self.accounts(member, ctx.server_id) if a["online"]]
+            if not online or ctx.server.state.value != "ONLINE":
+                raise QuestError(
+                    f"Join {ctx.name} as one of your linked accounts, with the items on you, "
+                    "then try again."
+                )
+            return await self._count_items(quest, ctx, online, period)
         note = one_line(note, DETAILS_MAX, "note")
+        claim_id = await self._send_claim(
+            ctx, quest, member, member_name, uuids[0], period, note, channel_id
+        )
+        if screenshot:
+            data, ext = screenshot
+            folder = Path(self.core.config.data_dir) / SCREENSHOTS
+            name = f"{claim_id}.{ext}"  # our own number: never a name from Discord
+            await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
+            await asyncio.to_thread((folder / name).write_bytes, data)
+            self.db.execute("UPDATE quest_claims SET screenshot = ? WHERE id = ?", (name, claim_id))
+        return (
+            f"Sent. The owner or a moderator of {ctx.name} will look at it; "
+            "you'll hear here when they do."
+        )
+
+    async def _send_claim(
+        self,
+        ctx: ServerContext,
+        quest: dict[str, Any],
+        member: str | None,
+        name: str,
+        uuid: str,
+        period: str,
+        note: str = "",
+        channel_id: str | None = None,
+    ) -> int:
+        """A claim waiting for Approve or Refuse, from a Discord member or
+        (with no member) a player in the game's chat."""
         made = self.db.execute(
             "INSERT OR IGNORE INTO quest_claims (quest_id, discord_id, discord_name, uuid, "
             "period, note, channel_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 quest["id"],
                 member,
-                member_name[:100],
-                uuids[0],
+                name[:100],
+                uuid,
                 period,
                 note,
                 channel_id,
@@ -721,30 +799,20 @@ class Quests:
         if not made.rowcount:
             raise QuestError("Your claim is already waiting for the owner or a moderator.")
         claim_id = int(made.lastrowid or 0)
-        if screenshot:
-            data, ext = screenshot
-            folder = Path(self.core.config.data_dir) / SCREENSHOTS
-            name = f"{claim_id}.{ext}"  # our own number: never a name from Discord
-            await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
-            await asyncio.to_thread((folder / name).write_bytes, data)
-            self.db.execute("UPDATE quest_claims SET screenshot = ? WHERE id = ?", (name, claim_id))
         await ctx.bus.publish(
             Event(
                 type="quest_claim",
                 level="info",
-                message=f"{member_name} says they finished {quest['title']}",
+                message=f"{name} says they finished {quest['title']}",
                 data={
                     "claim_id": claim_id,
                     "quest_id": quest["id"],
                     "title": quest["title"],
-                    "discord_name": member_name,
+                    "discord_name": name,
                 },
             )
         )
-        return (
-            f"Sent. The owner or a moderator of {ctx.name} will look at it; "
-            "you'll hear here when they do."
-        )
+        return claim_id
 
     @staticmethod
     def _again(quest: dict[str, Any]) -> str:
@@ -757,16 +825,10 @@ class Quests:
         }[quest["repeat"]]
 
     async def _count_items(
-        self, quest: dict[str, Any], ctx: ServerContext, member: str, period: str
+        self, quest: dict[str, Any], ctx: ServerContext, online: list[dict], period: str
     ) -> str:
-        """Ask the server how many of the item each online linked account
-        holds (clear with a count of 0 takes nothing)."""
-        online = [a for a in self.accounts(member, ctx.server_id) if a["online"]]
-        if not online or ctx.server.state.value != "ONLINE":
-            raise QuestError(
-                f"Join {ctx.name} as one of your linked accounts, with the items on you, "
-                "then try again."
-            )
+        """Ask the server how many of the item each of these online
+        accounts holds (clear with a count of 0 takes nothing)."""
         best, holder = None, ""
         for account in online:
             name = account["username"]
@@ -844,11 +906,22 @@ class Quests:
             if approve
             else f'your claim for "{claim["title"]}" wasn\'t approved this time.',
         )
+        player = self.player(ctx, claim["uuid"] or "")
+        if not approve and player and player["online"]:
+            self.spawn(
+                self.whisper(
+                    ctx,
+                    player["username"],
+                    f"Your claim for quest {claim['quest_id']} wasn't approved this time.",
+                )
+            )
         ctx.db.audit(
             "quest_claim_" + ("approve" if approve else "refuse"),
             user=by,
             target=claim["title"],
-            detail=f"Discord member {claim['discord_id']}",
+            detail=f"Discord member {claim['discord_id']}"
+            if claim["discord_id"]
+            else f"Player {claim['discord_name']}",
         )
         return claim
 
@@ -918,6 +991,110 @@ class Quests:
         if bot is not None and asked.get("channel_id"):
             bot.spawn(bot.tell(asked["channel_id"], asked["discord_id"], words))
 
+    # -- chat commands: players with no Discord --------------------------------------
+    async def heard(self, ctx: ServerContext, name: str, text: str) -> None:
+        """Said in the game's chat: "!quests" or "!claim <number>". Only an
+        online player's own line counts (the name is the one the server
+        printed), and the answer goes only to them."""
+        words = text.split()
+        if not words or words[0].lower() not in CHAT_COMMANDS:
+            return
+        player = self.db.query_one(
+            "SELECT username, uuid, online FROM players WHERE server_id = ? AND username = ? "
+            "AND online = 1",
+            (ctx.server_id, name),
+        )
+        if player is None:
+            return
+        key, now = (ctx.server_id, str(player["uuid"])), time.monotonic()
+        if now - self._heard.get(key, -CHAT_EVERY) < CHAT_EVERY:
+            return
+        self._heard[key] = now
+        try:
+            if words[0].lower() == "!quests":
+                lines = self._chat_list(ctx, player["uuid"])
+            else:
+                lines = [await self._chat_claim(ctx, player, words[1] if len(words) > 1 else "")]
+        except (QuestError, PlayerActionError, CommandError) as exc:
+            lines = [str(exc)]
+        for line in lines:
+            await self.whisper(ctx, player["username"], line)
+
+    def _chat_list(self, ctx: ServerContext, uuid: str) -> list[str]:
+        quests = self.active(ctx.server_id)
+        if not quests:
+            return [f"There are no quests on {ctx.name} right now."]
+        lines = [f"Quests on {ctx.name}. Say !claim and a number to join one or say it's done:"]
+        for quest in quests:
+            row = self.db.query_one(
+                "SELECT * FROM quest_progress WHERE quest_id = ? AND uuid = ? "
+                "ORDER BY period = ? DESC LIMIT 1",
+                (quest["id"], uuid, period_of(quest["repeat"])),
+            )
+            current = row is not None and row["period"] == period_of(quest["repeat"])
+            if row is None:
+                where = "not joined"
+            elif current and row["finished_at"]:
+                where = "done"
+            elif quest["kind"] == "approval":
+                where = "joined"
+            else:
+                where = f"{row['progress'] if current else 0} of {quest['count']}"
+            lines.append(f"{quest['id']}. {quest['title']} ({where})")
+        return lines
+
+    async def _chat_claim(self, ctx: ServerContext, player: dict[str, Any], number: str) -> str:
+        """!claim: joins the quest the first time, then counts the items or
+        sends the claim for approval."""
+        if not number.isdigit() or len(number) > 9:
+            return "Say !claim and a quest's number, like !claim 1. !quests lists them."
+        quest = next((q for q in self.active(ctx.server_id) if str(q["id"]) == number), None)
+        if quest is None:
+            return f"There's no quest {number} going on here. !quests lists them."
+        uuid, name = str(player["uuid"]), player["username"]
+        period = period_of(quest["repeat"])
+        joined = self.db.query_one(
+            "SELECT 1 FROM quest_progress WHERE quest_id = ? AND uuid = ?", (quest["id"], uuid)
+        )
+        link = self.db.query_one(
+            "SELECT discord_id FROM discord_links WHERE uuid = ? ORDER BY linked_at LIMIT 1",
+            (uuid,),
+        )
+        member = link["discord_id"] if link else None
+        async with self._lock:
+            row = await self._row(quest, ctx, uuid, period, member)
+        if not joined:
+            item = (quest["goal"] or "").removeprefix("minecraft:")
+            how = {
+                "items": f"Say !claim {quest['id']} again with the {quest['count']} {item} on you.",
+                "approval": f"Say !claim {quest['id']} again when you've done it.",
+            }.get(quest["kind"], "It counts by itself: !quests shows how far you are.")
+            return f"You joined quest {quest['id']}: {quest['title']}. {how}"
+        if row["finished_at"]:
+            return f"You've finished quest {quest['id']} already{self._again(quest)}."
+        if quest["kind"] in CHECKED:
+            return (
+                f"Quest {quest['id']} counts by itself when Minecraft saves your progress. "
+                f"You're at {row['progress']} of {quest['count']}."
+            )
+        if quest["kind"] == "items":
+            return await self._count_items(quest, ctx, [player], period)
+        await self._send_claim(ctx, quest, member, name, uuid, period)
+        return f"Sent. The owner or a moderator of {ctx.name} will look at it."
+
+    async def whisper(self, ctx: ServerContext, name: str, words: str) -> None:
+        """A message in the game's chat that only this player sees (tellraw)."""
+        dialect = ctx.config.server_type.dialect
+        words = NOT_SENDABLE_RE.sub("", words)
+        text = {"rawtext": [{"text": words}]} if dialect == "bedrock" else {"text": words}
+        action = TELL["bedrock" if dialect == "bedrock" else "java"]
+        try:
+            name = check_name(name, dialect)
+            command = action.command.format(name=name, words=json.dumps(text))
+            await ctx.player_actions.send_built("quest_message", name, command, action)
+        except (PlayerActionError, CommandError) as exc:
+            log.warning("couldn't send a quest message to %s: %s", name, exc)
+
     # -- rewards -------------------------------------------------------------------------
     def rewards(self, server_id: str, states=("waiting", "sending", "sent", "failed")) -> list:
         marks = ",".join("?" * len(states))
@@ -949,15 +1126,20 @@ class Quests:
 
     async def give_waiting(self, ctx: ServerContext, member: str | None = None) -> None:
         """Items and Minecraft XP owed on this server, to whichever linked
-        account of each member is online. "waiting" -> "sending" happens in
-        one UPDATE, so a reward is never sent twice."""
+        account of each member is online (or the player, for a reward with
+        no member). "waiting" -> "sending" happens in one UPDATE, so a
+        reward is never sent twice."""
         if ctx.server.state.value != "ONLINE":
             return
         templates = BEDROCK_REWARDS if ctx.config.server_type.dialect == "bedrock" else JAVA_REWARDS
         for reward in self.rewards(ctx.server_id, ("waiting",)):
             if reward["kind"] not in templates or member not in (None, reward["discord_id"]):
                 continue
-            online = [a for a in self.accounts(reward["discord_id"], ctx.server_id) if a["online"]]
+            if reward["discord_id"] is None:
+                online = [self.player(ctx, reward["uuid"] or "")]
+            else:
+                online = self.accounts(reward["discord_id"], ctx.server_id)
+            online = [a for a in online if a and a["online"]]
             if not online:
                 continue
             if not self.db.execute(

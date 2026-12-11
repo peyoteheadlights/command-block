@@ -214,6 +214,8 @@ class ServerContext:
             return  # a link code: kept out of the chat log, so never bridged to Discord
         if said and said[0] == "player":
             await self.spam.heard(said[1] or "", said[2])
+            # Its own job: "!claim" waits for the console's answer to an item count.
+            self.core.quests.spawn(self.core.quests.heard(self, said[1] or "", said[2]))
         message = self.chat.add(line)
         if message is not None:
             # Not stored in the database: chat is as chatty as the console
