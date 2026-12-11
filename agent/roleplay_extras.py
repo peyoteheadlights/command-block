@@ -49,6 +49,7 @@ DOUBLED = {
     "money": "amount",
     "job_xp": "amount",
     "claim_blocks": "amount",
+    "skill_xp": "amount",
 }  # reward kind -> its number
 # The end of a death message that names who did it: "was slain by Steve",
 # "was shot by Steve using [Bow]", "burned to death whilst fighting Steve".

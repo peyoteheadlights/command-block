@@ -129,6 +129,8 @@ def task(quest: dict[str, Any]) -> str:
         "claims": f"claim land {count:,} times",
         "sales": f"sell {count:,} items in their shop",
         "town": "join or found a town",
+        "skill": f"reach {short_id(goal)} level {count:,}",
+        "spells": f"cast {count:,} spells",
     }[quest["kind"]]
 
 
@@ -148,6 +150,8 @@ def rewards(given: list[dict[str, Any]]) -> str:
             f"{r['percent']}% more {short_id(r['job'])} pay for {r['minutes']} min"
         ),
         "claim_blocks": lambda r: f"{r['amount']:,} claim blocks",
+        "skill_xp": lambda r: f"{r['amount']:,} {short_id(r['skill'])} skill XP",
+        "spell": lambda r: f"a {short_id(r['item'])}",
     }
     return ", ".join(words[r["kind"]](r) for r in given) or "bragging rights"
 

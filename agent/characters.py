@@ -204,10 +204,17 @@ def picked(db, server_id: str, uuid: str) -> dict[str, Any] | None:
     )
 
 
+def from_origins(ctx: ServerContext) -> bool:
+    """True when Races uses the Origins mod: the mod sets the stats then."""
+    from . import roleplay_mods
+
+    return is_working(ctx, "races") and roleplay_mods.chosen(ctx, "races") == "origins"
+
+
 def wanted_stats(ctx: ServerContext, uuid: str) -> dict[str, float]:
     """The stats the player should have now, by stat key; a stat not listed
     is at its normal value."""
-    if not is_working(ctx, "races"):
+    if not is_working(ctx, "races") or from_origins(ctx):
         return {}
     found = settings(ctx.db.db, ctx.server_id)
     row = picked(ctx.db.db, ctx.server_id, uuid)
@@ -321,6 +328,7 @@ def page(ctx: ServerContext) -> dict[str, Any]:
         "races": {
             **settings(db, ctx.server_id),
             "note": stats_note(ctx),
+            "origins": from_origins(ctx),
             "most": RACE_MOST,
             "stats": [{"key": k, "name": s.name} for k, s in STATS.items()],
             "picks": picks,
@@ -442,6 +450,10 @@ class Characters:
         found = settings(db, ctx.server_id)
         row = picked(db, ctx.server_id, uuid)
         mine = find_race(found["races"], row["race"]) if row and row["race"] else None
+        if from_origins(ctx):
+            return [
+                f"Races on {ctx.name} come from Origins: pick yours on its screen when you join."
+            ]
         if not wanted:
             if mine:
                 return [f"You are {race_words(mine, found['name_tag_only'])}."]

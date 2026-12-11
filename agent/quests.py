@@ -8,14 +8,16 @@ world's stats files, hours played and joins from our own player sessions,
 items in the inventory (counted with ``clear <name> <item> 0``, which never
 takes anything), a job level from the jobs plugin or mod's own files
 (agent/joblevels.py), land claims from the claims plugin or mod's own files
-(agent/landclaims.py), or a person pressing Approve. It's counted from when the
+(agent/landclaims.py), a skill level from the skills plugin or mod's own files
+(agent/skillsmagic.py), or a person pressing Approve. It's counted from when the
 player joined (from the start of the day, week, month or year for a quest
 that repeats).
 
 Rewards only come from fixed templates (ADR 0004): a Discord role, an item,
 Minecraft XP, Level XP, or what a roleplay feature that is on adds: coins
 (agent/coins.py), a title, a boss trophy, an event entry or a double-reward
-hour (agent/roleplay_extras.py), job XP, a job pay boost or bonus claim blocks. A quest never holds a command; the item, XP and coin
+hour (agent/roleplay_extras.py), job XP, a job pay boost, bonus claim blocks, skill XP
+or a wand or spell book. A quest never holds a command; the item, XP and coin
 commands are built here from validated values and pass the console's own
 validation. A player who is offline gets them on their next join.
 
@@ -45,6 +47,7 @@ from . import (
     levels,
     roleplay,
     roleplay_extras,
+    skillsmagic,
 )
 from .events import Event
 from .minecraft.commands import CommandError
@@ -79,6 +82,8 @@ CHECKED = (
     "claims",
     "sales",
     "town",
+    "skill",
+    "spells",
 )  # progress checked every minute
 REPEATS = ("once", "daily", "weekly", "monthly", "yearly")
 # Days in a row a login streak can ask for: no more than its period holds.
@@ -160,6 +165,8 @@ PLAYER_REWARDS = (
     "double_hour",
     *joblevels.PLUGIN_REWARDS,
     *landclaims.PLUGIN_REWARDS,
+    *skillsmagic.PLUGIN_REWARDS,
+    "spell",
 )
 # Why a quest's progress waits, for the kinds whose numbers come from a plugin
 # or mod. Shop sales and towns are kept in the plugin's own database, which
@@ -169,6 +176,8 @@ CANT_CHECK = {
     "claims": landclaims.CANT_CHECK,
     "sales": "Command Block can't count shop sales yet, so progress waits.",
     "town": "Command Block can't see towns yet, so progress waits.",
+    "skill": skillsmagic.CANT_CHECK,
+    "spells": skillsmagic.CANT_COUNT_SPELLS,
 }
 # Count only: with a count of 0, clear takes nothing.
 ITEM_CHECK = Action(
@@ -300,6 +309,18 @@ def check_rewards(rewards: Any, extra: Collection[str] = ()) -> list[dict[str, A
             )
         elif kind == "claim_blocks":
             out.append({"kind": "claim_blocks", "amount": number("amount", 10_000, "Claim blocks")})
+        elif kind == "skill_xp":
+            out.append(
+                {
+                    "kind": "skill_xp",
+                    "skill": skill_of(given.get("skill")),
+                    "amount": number("amount", skillsmagic.MAX_SKILL_XP, "Skill XP"),
+                }
+            )
+        elif kind == "spell":
+            out.append(
+                {"kind": "spell", "item": parse_id(given.get("item"), "a wand or spell book")}
+            )
         elif kind == "job_pay_boost":
             percent = number("percent", 100, "The pay boost in percent")
             if percent < 10:
@@ -322,6 +343,13 @@ def check_rewards(rewards: Any, extra: Collection[str] = ()) -> list[dict[str, A
                 "Roleplay feature adds."
             )
     return out
+
+
+def skill_of(value: Any) -> str:
+    skill = joblevels.plain(str(value or ""))
+    if not joblevels.JOB_RE.match(skill):
+        raise QuestError("Pick a skill.")
+    return skill
 
 
 def job_of(value: Any) -> str:
@@ -400,6 +428,8 @@ def check_quest(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:
             raise QuestError(str(exc)) from None
     elif kind == "job":
         goal = job_of(wanted.get("goal"))
+    elif kind == "skill":
+        goal = skill_of(wanted.get("goal"))
     try:
         count = int(wanted["count"]) if wanted.get("count") is not None else 1
     except (TypeError, ValueError):
@@ -408,6 +438,7 @@ def check_quest(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:
         "items": MAX_ITEMS_HELD,
         "streak": STREAK_MOST.get(repeat),
         "job": joblevels.MAX_LEVEL,
+        "skill": skillsmagic.MAX_LEVEL,
     }.get(kind) or MAX_COUNT
     if kind in ("advancement", "approval", "card", "town"):
         count = 1
@@ -421,7 +452,20 @@ def check_quest(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:
     for job in named + [r["job"] for r in rewards if "job" in r]:
         if job not in jobs:
             raise QuestError(f"There's no {job} job here. The jobs are: {', '.join(jobs)}.")
+    skills = skillsmagic.skill_names(ctx)
+    for skill in ([goal] if kind == "skill" else []) + [
+        r["skill"] for r in rewards if "skill" in r
+    ]:
+        if skill not in skills:
+            raise QuestError(f"There's no {skill} skill here. The skills are: {', '.join(skills)}.")
     for reward in rewards:
+        if reward["kind"] == "spell" and reward["item"] not in skillsmagic.spell_items(ctx):
+            items = skillsmagic.spell_items(ctx)
+            raise QuestError(
+                f"Pick one of these: {', '.join(items)}."
+                if items
+                else "MagicSpells uses normal items to cast, so give another reward."
+            )
         if reward["kind"] == "job_pay_boost" and reward["kind"] not in joblevels.rewards(ctx):
             raise QuestError("JobsAddon has no pay boost, so give job XP instead.")
         if reward["kind"] == "claim_blocks" and reward["kind"] not in landclaims.rewards(ctx):
@@ -748,7 +792,13 @@ class Quests:
                     self._cant_check[quest["id"]] = CANT_CHECK[kind]
                 else:
                     out[uuid] = claims
-            elif kind in ("sales", "town"):
+            elif kind == "skill":
+                levels = await asyncio.to_thread(skillsmagic.levels, ctx, uuid)
+                if levels is None:
+                    self._cant_check[quest["id"]] = CANT_CHECK[kind]
+                else:
+                    out[uuid] = levels.get(quest["goal"], 0)
+            elif kind in ("sales", "town", "spells"):
                 self._cant_check[quest["id"]] = CANT_CHECK[kind]
             elif kind in FROM_FILES:
                 sections, earned, saved_at = await self._read(ctx, uuid)
@@ -814,7 +864,7 @@ class Quests:
     def progress(quest: dict[str, Any], numbers: dict[str, int], start: dict[str, int]) -> int:
         if quest["kind"] in ("advancement", "card"):
             return int(any(numbers.values()))
-        if quest["kind"] == "job":  # a level the player has, not a gain
+        if quest["kind"] in ("job", "skill"):  # a level the player has, not a gain
             return max(numbers.values(), default=0)
         gained = sum(max(v - start.get(uuid, v), 0) for uuid, v in numbers.items())
         return gained // 3600 if quest["kind"] == "playtime" else gained
@@ -1411,7 +1461,7 @@ class Quests:
         if ctx.server.state.value != "ONLINE":
             return
         templates = BEDROCK_REWARDS if ctx.config.server_type.dialect == "bedrock" else JAVA_REWARDS
-        added = {**joblevels.rewards(ctx), **landclaims.rewards(ctx)}
+        added = {**joblevels.rewards(ctx), **landclaims.rewards(ctx), **skillsmagic.rewards(ctx)}
         working = {k for f in roleplay.working(ctx) for k in f.rewards}
         kept_in = economy.source(ctx)  # None: money is the built-in coins
         coins_ready: bool | None = None  # asked once, at the first coin reward

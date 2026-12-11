@@ -202,6 +202,38 @@ FEATURES: dict[str, Feature] = {
             loaders=("paper", "bukkit"),
             reasons={"loaders": "Towns needs a Paper server (KingdomsX)."},
         ),
+        Feature(
+            key="skills",
+            name="Skills",
+            sentence=(
+                "Players level up skills like Mining or Farming as they play, with a goal to "
+                "reach a skill level and a skill XP reward."
+            ),
+            goals=("skill",),
+            rewards=("skill_xp",),
+            mods=("AuraSkills", "LevelZ"),
+            loaders=("paper", "bukkit", "fabric", "neoforge"),
+            reasons={
+                "loaders": "Skills needs a Paper server (AuraSkills), or Fabric or NeoForge "
+                "(LevelZ)."
+            },
+        ),
+        Feature(
+            key="magic",
+            name="Magic",
+            sentence=(
+                "Players cast spells with wands and spell books, with a goal to cast spells "
+                "and a wand or spell book reward."
+            ),
+            goals=("spells",),
+            rewards=("spell",),
+            mods=("MagicSpells", "Spell Engine", "Iron's Spells 'n Spellbooks", "Ars Nouveau"),
+            loaders=("paper", "fabric", "forge", "neoforge"),
+            reasons={
+                "loaders": "Magic needs a Paper server (MagicSpells), or Fabric, Forge or "
+                "NeoForge (Spell Engine and others)."
+            },
+        ),
     )
 }
 

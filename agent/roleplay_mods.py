@@ -1,7 +1,14 @@
 """Roleplay features that need a plugin or mod (Jobs needs Jobs Reborn on
 Paper, JobsAddon on Fabric and NeoForge; Land claims, Player shops and
 Towns need GriefPrevention or Open Parties and Claims, QuickShop-Hikari and
-KingdomsX).
+KingdomsX; Skills needs AuraSkills or LevelZ; Magic needs MagicSpells, or
+Spell Engine with Wizards).
+
+On a mods server some features can use another mod instead (an option):
+Magic can use Iron's Spells 'n Spellbooks or Ars Nouveau, and Races can
+come from Origins. Which Minecraft versions an option has is looked up on
+Modrinth, so a new release shows as soon as Modrinth has it. An option with
+no version for this server is greyed out with the version it needs.
 
 Turning one on first answers with a download card: one row per file to add,
 with its size, license and source, and whether players must install it
@@ -26,13 +33,16 @@ from typing import TYPE_CHECKING, Any
 from . import roleplay
 from .mods.dependencies import modrinth_slug_for
 from .mods.manager import AlreadyHere
-from .mods.sources import LABELS, split
+from .mods.modrinth import newest
+from .mods.sources import LABELS, NotFound, SourceError, split
 
 if TYPE_CHECKING:
     from .core import ServerContext
     from .mods.jarinfo import ModInfo
 
 CARD_TTL = 30 * 60
+LOOK_UP_TTL = 60 * 60  # an hour between version lookups on Modrinth
+RETRY_TTL = 5 * 60  # five minutes before asking again after a failed lookup
 MOST_DEPENDENCIES = 8
 SETTING = "roleplay_mods"
 
@@ -115,15 +125,232 @@ NEEDED: dict[str, dict[str, tuple[Needed, ...]]] = {
             ),
         ),
     },
+    "skills": {
+        "plugins": (
+            Needed(
+                "auraskills",
+                "AuraSkills",
+                "Gives players skills like Mining and Farming that level up as they play.",
+                ("auraskills",),
+            ),
+        ),
+        "mods": (
+            Needed(
+                "levelz",
+                "LevelZ",
+                "Gives players a level that goes up as they play, with points to spend on skills.",
+                ("levelz",),
+            ),
+        ),
+    },
+    "magic": {
+        "plugins": (
+            Needed(
+                "magicspells",
+                "MagicSpells",
+                "Lets players cast spells like Fireball and Heal with wands and items.",
+                ("magicspells",),
+            ),
+        ),
+        "mods": (
+            Needed(
+                "spell-engine",
+                "Spell Engine",
+                "Lets players cast spells from the weapons and items that have them.",
+                ("spell_engine",),
+            ),
+            Needed(
+                "wizards",
+                "Wizards (RPG Series)",
+                "Adds wizard wands, staffs and robes with arcane, fire and frost spells.",
+                ("wizards",),
+            ),
+        ),
+    },
 }
+
+
+@dataclass(frozen=True)
+class Option:
+    """Another mod a feature can use instead, on mods servers."""
+
+    key: str
+    name: str
+    sentence: str
+    files: tuple[Needed, ...]
+
+
+OPTIONS: dict[str, tuple[Option, ...]] = {
+    "magic": (
+        Option(
+            "irons_spells",
+            "Iron's Spells 'n Spellbooks",
+            "Spell books and scrolls with over a hundred spells.",
+            (
+                Needed(
+                    "irons-spells-n-spellbooks",
+                    "Iron's Spells 'n Spellbooks",
+                    "Adds spell books, scrolls and over a hundred spells to cast.",
+                    ("irons_spellbooks",),
+                ),
+            ),
+        ),
+        Option(
+            "ars_nouveau",
+            "Ars Nouveau",
+            "Players make their own spells in a spell book.",
+            (
+                Needed(
+                    "ars-nouveau",
+                    "Ars Nouveau",
+                    "Lets players make their own spells in a spell book.",
+                    ("ars_nouveau",),
+                ),
+            ),
+        ),
+    ),
+    "races": (
+        Option(
+            "origins",
+            "Origins",
+            "Players pick an origin (like Avian or Merling) on a screen when they first join.",
+            (
+                Needed(
+                    "origins",
+                    "Origins",
+                    "Lets players pick an origin with its own powers when they first join.",
+                    ("origins",),
+                ),
+            ),
+        ),
+    ),
+}
+LOADER_NAMES = {"fabric": "Fabric", "forge": "Forge", "neoforge": "NeoForge", "quilt": "Quilt"}
 
 # Cards waiting for Install or Cancel, by id. Kept in memory only: a card
 # from before the agent restarted is simply shown again.
 _cards: dict[str, dict[str, Any]] = {}
+# Version lookups by (Modrinth slug, the server's loaders): when, and the
+# Minecraft versions found (None when Modrinth couldn't be reached), and the
+# project's own loaders when it has nothing for this server's.
+_looked_up: dict[tuple[str, tuple[str, ...]], tuple[float, set[str] | None, list[str] | None]] = {}
 
 
-def needed(ctx: ServerContext, key: str) -> tuple[Needed, ...]:
+def options_of(ctx: ServerContext, key: str) -> tuple[Option, ...]:
+    """The other mods ``key`` can use here (only on mods servers)."""
+    return OPTIONS.get(key, ()) if ctx.config.server_type.content == "mods" else ()
+
+
+def option_of(ctx: ServerContext, key: str, option: str | None) -> Option | None:
+    if option is None:
+        return None
+    found = next((o for o in options_of(ctx, key) if o.key == option), None)
+    if found is None:
+        raise roleplay.RoleplayError(
+            f"{roleplay.FEATURES[key].name} has no option called {option} on {ctx.name}."
+        )
+    return found
+
+
+def needed(ctx: ServerContext, key: str, option: str | None = None) -> tuple[Needed, ...]:
+    picked = option_of(ctx, key, option)
+    if picked is not None:
+        return picked.files
     return NEEDED.get(key, {}).get(ctx.config.server_type.content or "", ())
+
+
+def chosen(ctx: ServerContext, key: str) -> str | None:
+    """The option ``key`` uses now, or None for its usual mods (or built-in)."""
+    return (uses(ctx).get(key) or {}).get("option")
+
+
+def choose(ctx: ServerContext, key: str, option: str | None) -> None:
+    """Notes which option ``key`` uses."""
+    saved = uses(ctx)
+    saved[key] = {**(saved.get(key) or {"uses": [], "added": []}), "option": option}
+    ctx.db.set_setting(SETTING, saved)
+
+
+def crossplay(ctx: ServerContext) -> bool:
+    """True when Bedrock players join through Geyser."""
+    return bool(ctx.config.server_type.crossplay and ctx.config.server.crossplay)
+
+
+def license_text(license_id: str) -> str:
+    """Modrinth's license id as people read it."""
+    if license_id == "LicenseRef-All-Rights-Reserved":
+        return "All rights reserved"
+    if license_id.startswith("LicenseRef-"):  # Modrinth's id for a custom license
+        return license_id.removeprefix("LicenseRef-").replace("-", " ")
+    return license_id
+
+
+def loader_text(loaders: list[str]) -> str:
+    """["fabric", "forge", "quilt"] as "Fabric, Forge or Quilt"."""
+    names = [LOADER_NAMES.get(x, x.title()) for x in loaders]
+    return " or ".join([", ".join(names[:-1]), names[-1]] if len(names) > 2 else names)
+
+
+async def look_up(ctx: ServerContext) -> None:
+    """Asks Modrinth which Minecraft versions each option has, at most once
+    an hour per mod, so the page can say which ones fit this server."""
+    now = time.time()
+    loaders = ctx.config.server_type.modrinth_loaders
+    for key in OPTIONS:
+        for option in options_of(ctx, key):
+            slug = option.files[0].project
+            found = _looked_up.get((slug, loaders))
+            if found is not None and now - found[0] < (LOOK_UP_TTL if found[1] else RETRY_TTL):
+                continue
+            try:
+                versions = await ctx.mods.modrinth.versions(slug)
+                games = {g for v in versions for g in v.get("game_versions") or []}
+                own = [] if games else (await ctx.mods.modrinth.project(slug)).get("loaders")
+            except NotFound:
+                _looked_up[(slug, loaders)] = (now, None, None)
+                continue
+            except SourceError:
+                _looked_up[(slug, loaders)] = (now, None, [])
+                continue
+            _looked_up[(slug, loaders)] = (now, games, list(own or []))
+
+
+def options(ctx: ServerContext, key: str) -> list[dict[str, Any]]:
+    """The options for ``key`` as the page shows them, from the last lookup:
+    "offered" when it has a version for this server's Minecraft, else
+    "greyed" with what it needs, or "unknown" when that isn't known yet."""
+    mc = ctx.server.mc_version
+    picked = chosen(ctx, key) if key in roleplay.turned_on(ctx) else None
+    loaders = ctx.config.server_type.modrinth_loaders
+    out = []
+    for option in options_of(ctx, key):
+        found = _looked_up.get((option.files[0].project, loaders))
+        if not mc:
+            state = "unknown"
+            reason = f"Start {ctx.name} once so Command Block can read its Minecraft version."
+        elif found is None:
+            state, reason = "unknown", "Command Block hasn't checked Modrinth for its versions yet."
+        elif found[2] is None:
+            state, reason = "unknown", "Modrinth doesn't list this mod right now."
+        elif found[1] is None:
+            state = "unknown"
+            reason = "Command Block can't reach Modrinth right now to check its versions."
+        elif not found[1]:
+            state, reason = "greyed", f"Needs {loader_text(found[2]) or 'another loader'}"
+        elif mc in found[1]:
+            state, reason = "offered", None
+        else:
+            state, reason = "greyed", f"Needs Minecraft {newest(found[1]) or 'another version'}"
+        out.append(
+            {
+                "key": option.key,
+                "name": option.name,
+                "sentence": option.sentence,
+                "state": "in_use" if option.key == picked else state,
+                "reason": reason,
+            }
+        )
+    return out
 
 
 def size_text(size: Any) -> str:
@@ -151,11 +378,12 @@ def _row(feature: roleplay.Feature, name: str, sentence: str, **more: Any) -> di
     return {"name": name, "sentence": sentence, "feature": feature.name, **more}
 
 
-async def card(ctx: ServerContext, key: str) -> dict[str, Any] | None:
-    """The download card for turning ``key`` on, or None when everything it
-    needs is already here and on. Asks the sites, downloads nothing."""
+async def card(ctx: ServerContext, key: str, option: str | None = None) -> dict[str, Any] | None:
+    """The download card for turning ``key`` on (with ``option``'s mods
+    when given), or None when everything it needs is already here and on.
+    Asks the sites, downloads nothing."""
     feature = roleplay.FEATURES[key]
-    wants = needed(ctx, key)
+    wants = needed(ctx, key, option)
     if not wants:
         return None
     mc = ctx.server.mc_version
@@ -188,13 +416,17 @@ async def card(ctx: ServerContext, key: str) -> dict[str, Any] | None:
         if jar is not None and jar.enabled:
             rows.append(_row(feature, name, sentence, state="here", mod_id=jar.mod_id))
             continue
+        players_need = info.get("client_side") == "required"
         common = {
             "license": (want.license if isinstance(want, Needed) else None)
-            or info.get("license")
+            or license_text(str(info.get("license") or ""))
             or "Not stated",
+            "loaders": loader_text(list(info.get("loaders") or [])) or "Not stated",
             "source": LABELS[source],
             "page": (want.page if isinstance(want, Needed) else None) or info.get("page"),
-            "players_need": info.get("client_side") == "required",
+            "players_need": players_need,
+            # Bedrock players (through Geyser) can't add mods to their game.
+            "java_only": players_need and crossplay(ctx),
         }
         if jar is not None:  # here but turned off: Install turns it on again
             rows.append(
@@ -248,6 +480,7 @@ async def card(ctx: ServerContext, key: str) -> dict[str, Any] | None:
         "id": card_id,
         "server_id": ctx.server_id,
         "feature": key,
+        "option": option,
         "name": feature.name,
         "made_at": time.time(),
         "problem": problem,
@@ -264,6 +497,7 @@ def shown(made: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": made["id"],
         "feature": made["feature"],
+        "option": made["option"],
         "name": made["name"],
         "problem": made["problem"],
         "mods": [{k: v for k, v in r.items() if k not in hidden} for r in made["mods"]],
@@ -291,8 +525,9 @@ def take(ctx: ServerContext, key: str, card_id: str) -> dict[str, Any]:
     return made
 
 
-def uses(ctx: ServerContext) -> dict[str, dict[str, list[str]]]:
-    """{feature: {"uses": mod ids, "added": the ones it added or turned on}}."""
+def uses(ctx: ServerContext) -> dict[str, dict[str, Any]]:
+    """{feature: {"uses": mod ids, "added": the ones it added or turned on,
+    "option": the option in use or None}}."""
     return ctx.db.get_setting(SETTING) or {}
 
 
@@ -337,23 +572,26 @@ async def install(ctx: ServerContext, key: str, card_id: str, user: str) -> None
     saved[key] = {
         "uses": sorted(set(ids)),
         "added": sorted(set(mine) | (set(before.get("added") or []) & set(ids))),
+        "option": made["option"],
     }
     ctx.db.set_setting(SETTING, saved)
     roleplay.turn(ctx, key, True, user)
 
 
-def note_here(ctx: ServerContext, key: str) -> None:
+def note_here(ctx: ServerContext, key: str, option: str | None = None) -> None:
     """Everything the feature needs was already here: note what it uses."""
     ids = []
-    for want in needed(ctx, key):
+    for want in needed(ctx, key, option):
         jar = _jar(ctx, {want.project, *want.mod_ids, split(want.project)[1]})
         if jar is not None:
             ids.append(jar.mod_id)
     saved = uses(ctx)
     before = saved.get(key) or {}
+    same = before.get("option") == option
     saved[key] = {
-        "uses": sorted(set(ids) | set(before.get("uses") or [])),
-        "added": before.get("added") or [],
+        "uses": sorted(set(ids) | (set(before.get("uses") or []) if same else set())),
+        "added": before.get("added") or [] if same else [],
+        "option": option,
     }
     ctx.db.set_setting(SETTING, saved)
 

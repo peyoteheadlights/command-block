@@ -40,7 +40,7 @@ if TYPE_CHECKING:
     from .window import MainWindow
 
 REPEATS = ("once", "daily", "weekly", "monthly", "yearly")
-NEEDS_GOAL = ("stat", "advancement", "items", "bounty", "boss", "job")
+NEEDS_GOAL = ("stat", "advancement", "items", "bounty", "boss", "job", "skill")
 SHOT_WIDTH = 320  # the screenshot as shown; the full picture stays on the PC
 
 
@@ -66,6 +66,7 @@ def reward_words(r: dict, roles: dict[str, str]) -> str:
         amount=r.get("amount", ""),
         title=r.get("title", ""),
         job=r.get("job", ""),
+        skill=r.get("skill", ""),
         percent=r.get("percent", ""),
         minutes=r.get("minutes", ""),
     )
@@ -85,12 +86,15 @@ def card_html(made: dict) -> str:
                 size=mod.get("size") or "",
                 license=mod.get("license") or "",
                 source=mod.get("source") or "",
+                loaders=mod.get("loaders") or "",
             )
         block = f"<p><b>{e(mod['name'])}</b><br>{e(mod.get('sentence') or '')}<br>{e(facts)}"
         if mod.get("page"):
             block += f"<br>{e(mod['page'])}"
         if mod.get("players_need"):
             block += f"<br><b>{e(text('quests.card.players_need'))}</b>"
+        if mod.get("java_only"):
+            block += f"<br><b>{e(text('quests.card.java_only'))}</b>"
         parts.append(block + "</p>")
     here = list(made.get("already_here") or [])
     if here:
@@ -140,7 +144,21 @@ class RewardFields:
         self.claim_blocks = QSpinBox()
         self.claim_blocks.setRange(0, 10_000)
         self.claim_blocks.setSingleStep(100)
-        jobs = (self.job, self.job_xp, self.boost, self.boost_minutes, self.claim_blocks)
+        self.skill = QComboBox()
+        self.skill_xp = QSpinBox()
+        self.skill_xp.setRange(0, 10_000)
+        self.skill_xp.setSingleStep(100)
+        self.spell = QComboBox()
+        jobs = (
+            self.job,
+            self.job_xp,
+            self.boost,
+            self.boost_minutes,
+            self.claim_blocks,
+            self.skill,
+            self.skill_xp,
+            self.spell,
+        )
         for extra in (self.title, self.trophy, self.entry, self.double, *jobs):
             extra.setEnabled(False)  # until its feature is on
         fields: list[tuple[str, QWidget]] = [
@@ -178,6 +196,16 @@ class RewardFields:
                 widget.setAccessibleName(text(key))
                 self.grid.addWidget(label(text(key), "sub"), 3, i)
                 self.grid.addWidget(widget, 4, i)
+            for i, (key, widget) in enumerate(
+                (
+                    ("quests.reward_skill", self.skill),
+                    ("quests.reward_skill_xp", self.skill_xp),
+                    ("quests.reward_spell", self.spell),
+                )
+            ):
+                widget.setAccessibleName(text(key))
+                self.grid.addWidget(label(text(key), "sub"), 5, i)
+                self.grid.addWidget(widget, 6, i)
 
     def fill_roles(self, roles: dict[str, str], bot: bool) -> None:
         role = self.role.currentData()
@@ -227,6 +255,21 @@ class RewardFields:
         self.boost_minutes.setEnabled(boost)
         # Only GriefPrevention (plugins) takes bonus claim blocks from the console
         self.claim_blocks.setEnabled("land_claims" in on and data.get("guide") == "plugins")
+        for box, rows in (
+            (self.skill, data.get("skills") or []),
+            (self.spell, data.get("spells") or []),
+        ):
+            picked = box.currentData()
+            box.clear()
+            if box is self.spell:
+                box.addItem(text("quests.reward_none"), None)
+            for row in rows:
+                box.addItem(row, row)
+            box.setCurrentIndex(max(box.findData(picked), 0))
+        skills = "skills" in on and bool(data.get("skills"))
+        self.skill.setEnabled(skills)
+        self.skill_xp.setEnabled(skills)
+        self.spell.setEnabled("magic" in on and bool(data.get("spells")))
 
     def values(self) -> list[dict[str, Any]]:
         rewards: list[dict[str, Any]] = []
@@ -264,13 +307,18 @@ class RewardFields:
             )
         if self.claim_blocks.isEnabled() and self.claim_blocks.value():
             rewards.append({"kind": "claim_blocks", "amount": self.claim_blocks.value()})
+        skill = self.skill.currentData()
+        if self.skill_xp.isEnabled() and skill and self.skill_xp.value():
+            rewards.append({"kind": "skill_xp", "skill": skill, "amount": self.skill_xp.value()})
+        if self.spell.isEnabled() and self.spell.currentData():
+            rewards.append({"kind": "spell", "item": self.spell.currentData()})
         return rewards
 
     def clear(self) -> None:
         self.item.clear()
         self.title.clear()
         self.double.setChecked(False)
-        for box in (self.trophy, self.entry):
+        for box in (self.trophy, self.entry, self.spell):
             box.setCurrentIndex(0)
         for spin in (
             self.xp,
@@ -279,6 +327,7 @@ class RewardFields:
             self.job_xp,
             self.boost,
             self.claim_blocks,
+            self.skill_xp,
         ):
             spin.setValue(0)
 
@@ -458,7 +507,35 @@ class QuestsPage(Page):
         turn.setEnabled(not f.get("locked") and (f["on"] or f["state"] != "greyed"))
         turn.clicked.connect(lambda _=False: self.turn_feature(f))
         row.line.addWidget(turn, 0, Qt.AlignmentFlag.AlignTop)
+        for option in f.get("options") or []:
+            words.addWidget(self.option_line(f, option))
         return row
+
+    def option_line(self, f: dict, option: dict) -> QWidget:
+        """Another mod the feature can use: offered, greyed with what it
+        needs, or in use. Use turns the feature on with it."""
+        line = QWidget()
+        h = QHBoxLayout(line)
+        h.setContentsMargins(0, 0, 0, 0)
+        state = text(f"quests.option.{option['state']}")
+        said = f"{option['name']}  ·  {state}: {option['sentence']}"
+        if option.get("reason"):
+            said += f" {option['reason']}"
+        h.addWidget(label(said, "sub"), 1)
+        if option["state"] != "in_use":
+            use = push(text("quests.option.use"), "plain")
+            use.setAccessibleName(f"{text('quests.option.use')}: {option['name']}")
+            use.setEnabled(not f.get("locked") and not f["on"] and option["state"] == "offered")
+            use.clicked.connect(
+                lambda _=False: self.ask(
+                    "PUT",
+                    f"/quests/features/{f['key']}",
+                    self.turned,
+                    body={"on": True, "mod": option["key"]},
+                )
+            )
+            h.addWidget(use, 0, Qt.AlignmentFlag.AlignTop)
+        return line
 
     def claim_row(self, c: dict) -> QFrame:
         row = Row()
@@ -594,8 +671,8 @@ class QuestsPage(Page):
         self.goal.setEnabled(kind in NEEDS_GOAL)
         self.count.setEnabled(kind not in ("advancement", "approval", "town"))
         hint = text(f"quests.goal_hint.{kind}")
-        if kind == "job":
-            hint += " " + ", ".join(self.data.get("jobs") or [])
+        if kind in ("job", "skill"):
+            hint += " " + ", ".join(self.data.get(f"{kind}s") or [])
         if "stat" not in (self.data.get("kinds") or ["stat"]):
             hint += " " + text("quests.limited_kinds")
         self.goal_hint.setText(hint)

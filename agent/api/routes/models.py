@@ -798,6 +798,8 @@ class QuestReward(BaseModel):
         "job_xp",
         "job_pay_boost",
         "claim_blocks",
+        "skill_xp",
+        "spell",
     ]
     role_id: str | None = Field(None, pattern=r"^\d{5,25}$")
     item: str | None = Field(None, max_length=100)
@@ -810,6 +812,7 @@ class QuestReward(BaseModel):
     boss: str | None = Field(None, max_length=40)
     event_id: int | None = Field(None, ge=1)
     job: str | None = Field(None, max_length=60)
+    skill: str | None = Field(None, max_length=40)
     percent: int | None = Field(None, ge=10, le=100)
     minutes: int | None = Field(None, ge=5, le=120)
 
@@ -839,6 +842,8 @@ class NewQuest(BaseModel):
         "claims",
         "sales",
         "town",
+        "skill",
+        "spells",
     ]
     goal: str = Field("", max_length=100)
     count: int = Field(1, ge=1, le=100_000)
@@ -851,6 +856,9 @@ class NewQuest(BaseModel):
 
 class FeatureTurn(BaseModel):
     on: bool
+    # Which option to use, for a feature that has more than one (like
+    # Origins for Races); left out keeps the feature's own.
+    mod: str | None = Field(None, max_length=40)
 
 
 class FeatureInstall(BaseModel):

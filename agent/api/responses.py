@@ -3456,8 +3456,10 @@ class QuestsPage(Open):
     kinds: list[str] = Field(description="The quest kinds this server can check")
     features: list[dict[str, Any]] = Field(
         description="Every roleplay feature: key, name, sentence, built_in, mods, goals, "
-        "rewards, on, state (off, on or greyed), reason (why it's greyed, or null) and locked "
-        "(why this account can't turn it on or off, or null)"
+        "rewards, on, state (off, on or greyed), reason (why it's greyed, or null), locked "
+        "(why this account can't turn it on or off, or null) and options (other mods it can "
+        "use on a mods server, checked on Modrinth: key, name, sentence, reason, and state: "
+        "offered, greyed, unknown or in_use)"
     )
     money: dict[str, Any] = Field(
         description="The Money settings: name (the owner's word for the coins), daily_cap (the "
@@ -3490,7 +3492,8 @@ class QuestsPage(Open):
     )
     races: dict[str, Any] = Field(
         description="Races: races (key, name, stats as percents), name_tag_only, note (why "
-        "stats can't change here, or null), most (the biggest percent), stats (key, name) and "
+        "stats can't change here, or null), origins (true when the Origins mod gives the races, "
+        "so these races aren't used), most (the biggest percent), stats (key, name) and "
         "picks (uuid, player, race, picked_at)"
     )
     cards: list[dict[str, Any]] = Field(
@@ -3502,13 +3505,21 @@ class QuestsPage(Open):
     jobs: list[str] = Field(
         [], description="The jobs a Jobs quest or reward can name here, lowercase"
     )
+    skills: list[str] = Field(
+        [], description="The skills a Skills quest or skill XP reward can name here, lowercase"
+    )
+    spells: list[str] = Field(
+        [], description="The wands and spell books a spell reward can give here (item ids)"
+    )
     card: dict[str, Any] | None = Field(
         None,
         description="After turning on a feature that needs a plugin or mod not here yet "
         "(PUT /quests/features/{key} only): the download card, and the feature stays off "
-        "until POST /quests/features/{key}/install. id, feature, name, problem (why it can't "
-        "be installed, or null), already_here (names) and mods (name, sentence, feature, "
-        "license, source, page, players_need, size, version, state: download or turn_on)",
+        "until POST /quests/features/{key}/install. id, feature, option (the option picked, or "
+        "null), name, problem (why it can't be installed, or null), already_here (names) and "
+        "mods (name, sentence, feature, license, loaders, source, page, players_need, "
+        "java_only (Bedrock players through Geyser can't join with it), size, version, "
+        "state: download or turn_on)",
     )
     bot: bool = Field(description="The Discord bot is connected (needed for Discord roles)")
     guilds: list[dict[str, Any]] = Field(

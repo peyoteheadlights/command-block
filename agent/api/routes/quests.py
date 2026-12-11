@@ -11,7 +11,16 @@ import base64
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from ... import characters, coins, economy, joblevels, roleplay, roleplay_extras, roleplay_mods
+from ... import (
+    characters,
+    coins,
+    economy,
+    joblevels,
+    roleplay,
+    roleplay_extras,
+    roleplay_mods,
+    skillsmagic,
+)
 from ...jobs import JobConflict
 from ...quests import QuestError, allowed_kinds
 from ...security.auth import AuthError, Principal
@@ -66,8 +75,13 @@ def page_of(ctx, principal: Principal) -> dict:
         ],
         "rewards": quests.rewards(ctx.server_id),
         "kinds": allowed_kinds(ctx),
-        "features": roleplay.listed(ctx, locked_reason(ctx, principal)),
+        "features": [
+            {**row, "options": roleplay_mods.options(ctx, row["key"])}
+            for row in roleplay.listed(ctx, locked_reason(ctx, principal))
+        ],
         "jobs": joblevels.job_names(ctx),
+        "skills": skillsmagic.skill_names(ctx),
+        "spells": skillsmagic.spell_items(ctx),
         "money": coins.page(ctx),
         "economy": economy.page(ctx),
         **roleplay_extras.page(ctx),
@@ -95,10 +109,7 @@ def guide_of(ctx) -> dict:
         guide = "bedrock"
     else:
         guide = server_type.content or "vanilla"
-    return {
-        "guide": guide,
-        "crossplay": bool(server_type.crossplay and ctx.config.server.crossplay),
-    }
+    return {"guide": guide, "crossplay": roleplay_mods.crossplay(ctx)}
 
 
 async def checked_rewards(ctx, given) -> list[dict]:
@@ -131,6 +142,7 @@ async def run(work):
 async def list_quests(
     principal: Principal = Depends(require(QUESTS_MANAGE)), ctx=Depends(get_server)
 ):
+    await roleplay_mods.look_up(ctx)
     return page_of(ctx, principal)
 
 
@@ -222,7 +234,8 @@ async def turn_feature(
 ):
     """Off pauses the feature's quests (progress and rewards are kept); on
     again resumes them. A feature that needs a plugin or mod not here yet
-    answers with a download card instead, and stays off until Install."""
+    answers with a download card instead, and stays off until Install.
+    ``mod`` picks one of the feature's options (like Origins for Races)."""
     check(principal, MODS_MANAGE, ctx.server_id)
     try:
         feature = roleplay.FEATURES.get(key)
@@ -230,13 +243,24 @@ async def turn_feature(
             raise HTTPException(
                 status_code=404, detail="There's no roleplay feature with that name."
             )
-        if payload.on and roleplay_mods.needed(ctx, key):
+        option = roleplay_mods.option_of(ctx, key, payload.mod) if payload.on else None
+        if (
+            payload.on
+            and key in roleplay_mods.OPTIONS
+            and key in roleplay.turned_on(ctx)
+            and roleplay_mods.chosen(ctx, key) != (option.key if option else None)
+        ):
+            then = f", then turn it on with {option.name}" if option else " to change what it uses"
+            raise roleplay.RoleplayError(f"Turn {feature.name} off first{then}.")
+        if payload.on and roleplay_mods.needed(ctx, key, payload.mod):
             if (reason := roleplay.why_not(ctx, feature)) is not None:
                 raise roleplay.RoleplayError(f"{feature.name} can't run on {ctx.name}: {reason}")
-            card = await roleplay_mods.card(ctx, key)
+            card = await roleplay_mods.card(ctx, key, payload.mod)
             if card is not None:
                 return {**page_of(ctx, principal), "card": card}
-            roleplay_mods.note_here(ctx, key)
+            roleplay_mods.note_here(ctx, key, payload.mod)
+        elif payload.on and key in roleplay_mods.OPTIONS:  # its own, built in
+            roleplay_mods.choose(ctx, key, None)
         if not payload.on and roleplay_mods.needs_files(ctx, key):
             await ctx.mod_change(
                 f"Turning off {feature.name}",
