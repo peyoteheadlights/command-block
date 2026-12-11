@@ -15,6 +15,7 @@ import json
 import os
 import sys
 import time
+from decimal import Decimal
 
 
 def configured(key: str) -> str:
@@ -87,6 +88,30 @@ TEAMS: set[str] = set()  # teams made with "team add"
 OBJECTIVES: dict[str, str] = {}
 SCORES: dict[tuple[str, str], int] = {}
 LIST_SLOT: list[str] = []  # the objective shown in the player list
+# EssentialsX's balances: a player has one once they joined. ECO_ADDS off makes
+# "eco give" answer without adding, like a plugin that lost the payment.
+ESSENTIALS: dict[str, Decimal] = {}
+ECO_ADDS = [True]
+
+
+def money(amount: Decimal) -> str:
+    return f"${amount:,.2f}"
+
+
+def essentials(parts: list[str]) -> str | None:
+    """EssentialsX's English answers to eco give and balance."""
+    if parts[:2] == ["eco", "give"] and len(parts) == 4:
+        name = parts[2]
+        if name not in ESSENTIALS:
+            return "Player not found."
+        if ECO_ADDS[0]:
+            ESSENTIALS[name] += Decimal(parts[3])
+        return f"{money(Decimal(parts[3]))} added to {name} account. New balance: {money(ESSENTIALS[name])}"
+    if parts[0] == "balance" and len(parts) == 2:
+        if parts[1] not in ESSENTIALS:
+            return "Player not found."
+        return f"Balance of {parts[1]}: {money(ESSENTIALS[parts[1]])}"
+    return None
 
 
 def scoreboard(parts: list[str]) -> str | None:
@@ -243,6 +268,8 @@ def player_command(cmd: str, players: list[str]) -> str | None:
         return f"Banned {name}: {reason}"
     if word == "scoreboard" and len(parts) >= 3:
         return scoreboard(parts[1:])
+    if word in ("eco", "balance"):
+        return essentials(parts)
     # Quest rewards and the "bring items" count (clear with 0 takes nothing).
     if word == "give" and len(parts) == 4:
         if parts[1] not in players:
@@ -464,6 +491,7 @@ def main() -> int:
             # "fakejoin Name", or "fakejoin Name <uuid>" for a second account.
             name, _, uuid = cmd.split(" ", 1)[1].partition(" ")
             players.append(name)
+            ESSENTIALS.setdefault(name, Decimal(0))
             out(
                 stamp(
                     "User Authenticator #1",
@@ -483,6 +511,15 @@ def main() -> int:
         if cmd.startswith("fakeline "):
             # A line of the server's own, like a death or an advancement.
             out(stamp("Server thread", "INFO", cmd.split(" ", 1)[1]))
+            continue
+        if cmd.startswith("fakeeco "):
+            # "fakeeco Name 5" sets an EssentialsX balance; "fakeeco loses"
+            # / "fakeeco works" make eco give lose the payment or not.
+            words = cmd.split(" ")[1:]
+            if words[0] in ("loses", "works"):
+                ECO_ADDS[0] = words[0] == "works"
+            else:
+                ESSENTIALS[words[0]] = Decimal(words[1])
             continue
         if cmd.startswith("fakeitem "):
             # "fakeitem Name minecraft:diamond 5": what the player carries.

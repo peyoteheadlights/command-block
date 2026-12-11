@@ -662,9 +662,23 @@ class QuestsPage(Page):
 
     # ------------------------------------------------------------ Money
     def money_form(self) -> QFrame:
-        """Money's settings: the coins' name, the daily cap on coins from
-        quests, and the coin shop. Shown while Money is on."""
+        """Money's settings: where the money is kept, the coins' name, the
+        daily cap on coins from quests, and the coin shop. Shown while Money
+        is on. Once an economy plugin keeps the money, the built-in coins'
+        name and shop are gone."""
         frame, layout = card(text("quests.money.title"))
+        self.money_kept = label(kind="sub")
+        layout.addWidget(self.money_kept)
+        where = QHBoxLayout()
+        self.money_source = QComboBox()
+        self.money_source.setAccessibleName(text("quests.money.source"))
+        self.money_move = push(text("quests.money.move"))
+        self.money_move.clicked.connect(self.move_money)
+        where.addWidget(self.money_source, 1)
+        where.addWidget(self.money_move)
+        layout.addLayout(where)
+        self.money_where = QVBoxLayout()
+        layout.addLayout(self.money_where)
         grid = QGridLayout()
         self.money_name = QLineEdit()
         self.money_name.setMaxLength(16)
@@ -675,7 +689,10 @@ class QuestsPage(Page):
             (("quests.money.name", self.money_name), ("quests.money.daily_cap", self.money_cap))
         ):
             widget.setAccessibleName(text(key))
-            grid.addWidget(label(text(key), "sub"), 0, i)
+            heading = label(text(key), "sub")
+            if widget is self.money_name:
+                self.money_name_label = heading
+            grid.addWidget(heading, 0, i)
             grid.addWidget(widget, 1, i)
             grid.setColumnStretch(i, 1)
         layout.addLayout(grid)
@@ -724,6 +741,63 @@ class QuestsPage(Page):
             for i in money.get("shop_items") or []
         )
         self.money_items.setText(text("quests.money.items", items=items, name=money["name"]))
+        self.show_economy(data.get("economy") or {})
+
+    def show_economy(self, economy: dict) -> None:
+        """Built-in coins, or the economy plugin that keeps the money: the
+        coins' name and shop only exist for the built-in coins."""
+        sources = economy.get("sources") or []
+        kept = next((e for e in sources if e["key"] == economy.get("source")), None)
+        coin_only = (self.money_name_label, self.money_name, self.money_shop, self.money_items)
+        for widget in coin_only:
+            widget.setVisible(kept is None)
+        self.money_kept.setText(
+            text("quests.money.kept_in", name=kept["name"])
+            if kept
+            else text("quests.money.kept_coins")
+        )
+        self.money_kept.setVisible(bool(sources))
+        ready = [e for e in sources if not e.get("reason")] if kept is None else []
+        self.money_source.clear()
+        for e in ready:
+            self.money_source.addItem(e["name"], e)
+        self.money_source.setVisible(bool(ready))
+        self.money_move.setVisible(bool(ready))
+        notes = [] if kept else [e["reason"] for e in sources if e.get("reason")]
+        if kept:
+            notes.append(kept["sentence"])
+            if economy.get("left"):
+                notes.append(text("quests.money.left", players=", ".join(economy["left"])))
+            if economy.get("check"):
+                notes.append(
+                    text(
+                        "quests.money.check", players=", ".join(economy["check"]), name=kept["name"]
+                    )
+                )
+        refill(self.money_where, [label(n, "muted") for n in notes])
+
+    def move_money(self) -> None:
+        """Always asks first, in every mode: the coins leave the scoreboard."""
+        picked = self.money_source.currentData()
+        if not picked or not self.window_.confirm(
+            text("quests.money.move_title", name=picked["name"]),
+            text("quests.money.move_body", name=picked["name"]),
+            text("quests.money.move"),
+        ):
+            return
+
+        def done(data: dict) -> None:
+            self.money_problem.hide()
+            moved = data.get("moved") or {}
+            self.say(text("quests.money.moved", count=moved.get("moved", 0), name=picked["name"]))
+            self.show_quests(data)
+
+        def failed(exc: Exception) -> None:
+            self.money_problem.setText(str(exc))
+            self.money_problem.show()
+
+        body = {"source": picked["key"], "confirm": True}
+        self.ask("POST", "/quests/money/source", done, failed, body=body)
 
     def save_money(self) -> None:
         body = {

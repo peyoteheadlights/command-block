@@ -2,7 +2,8 @@
 "done" claims, answer quest ideas, and see the rewards not given yet. All of
 it takes "Manage quests" (quests.manage); turning a roleplay feature on or
 off takes "Manage mods" (mods.manage) too. The Money settings (the coins'
-name, the daily cap, the coin shop) take "Manage quests"."""
+name, the daily cap, the coin shop) take "Manage quests"; moving the coins
+into an economy plugin takes "Manage mods" too."""
 
 from __future__ import annotations
 
@@ -10,7 +11,7 @@ import base64
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from ... import characters, coins, joblevels, roleplay, roleplay_extras, roleplay_mods
+from ... import characters, coins, economy, joblevels, roleplay, roleplay_extras, roleplay_mods
 from ...jobs import JobConflict
 from ...quests import QuestError, allowed_kinds
 from ...security.auth import AuthError, Principal
@@ -23,6 +24,7 @@ from .models import (
     FeatureInstall,
     FeatureTurn,
     MoneySettings,
+    MoneySource,
     NewQuest,
     QuestAnswer,
     RaceSettings,
@@ -67,6 +69,7 @@ def page_of(ctx, principal: Principal) -> dict:
         "features": roleplay.listed(ctx, locked_reason(ctx, principal)),
         "jobs": joblevels.job_names(ctx),
         "money": coins.page(ctx),
+        "economy": economy.page(ctx),
         **roleplay_extras.page(ctx),
         **characters.page(ctx),
         "bot": connected,
@@ -308,6 +311,31 @@ async def change_money(
         raise HTTPException(status_code=400, detail=str(exc)) from None
     audit(ctx, request, "money_settings", target=now["name"])
     return page_of(ctx, principal)
+
+
+@router.post("/money/source", response_model=QuestsPage)
+async def pick_money_source(
+    payload: MoneySource,
+    request: Request,
+    principal: Principal = Depends(require(QUESTS_MANAGE)),
+    ctx=Depends(get_server),
+):
+    """Keeps the money in an economy plugin from now on: every player's
+    coins move into it behind a "Before moving coins" backup, and each
+    payment is checked by reading the balance back. Restoring that backup
+    brings the built-in coins back."""
+    check(principal, MODS_MANAGE, ctx.server_id)
+    if not payload.confirm:
+        raise HTTPException(status_code=400, detail="Moving the coins needs a yes first.")
+    try:
+        moved = await economy.pick(ctx, payload.source, principal.user)
+    except economy.EconomyError as exc:
+        audit(ctx, request, "money_source", target=payload.source, result="failed", detail=str(exc))
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    detail = f"moved={moved['moved']}; left={len(moved['left'])}; check={len(moved['check'])}"
+    audit(ctx, request, "money_source", target=payload.source, detail=detail)
+    ctx.core.quests.spawn(ctx.core.quests.give_waiting(ctx))
+    return {**page_of(ctx, principal), "moved": moved}
 
 
 @router.post("/bosses", response_model=QuestsPage)

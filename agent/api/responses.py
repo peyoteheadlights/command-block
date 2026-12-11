@@ -3466,6 +3466,18 @@ class QuestsPage(Open):
         "max_cap (the highest daily_cap allowed), rename_locked (why the name can't change, "
         "or null) and shop_reason (why there's no coin shop on this server, or null)"
     )
+    economy: dict[str, Any] = Field(
+        description="Where the money is kept: source (coins, or the economy plugin's key), "
+        "sources (the economy plugins Command Block can pay into and read back on this "
+        "server: key, name, sentence, reason why it can't be picked now or null), left "
+        "(players whose coins move when they next join) and check (players paid but not "
+        "checked, to look at by hand)"
+    )
+    moved: dict[str, Any] | None = Field(
+        None,
+        description="After POST /quests/money/source only: moved (how many players), left, "
+        "check and backup (the Before moving coins backup's name, or null)",
+    )
     titles: list[dict[str, Any]] = Field(
         description="Titles players earned on this server: title, player, given_at"
     )

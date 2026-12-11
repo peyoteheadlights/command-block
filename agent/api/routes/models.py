@@ -860,6 +860,12 @@ class MoneySettings(BaseModel):
     shop: bool | None = None
 
 
+class MoneySource(BaseModel):
+    # The apps ask first in every mode; without confirm nothing moves.
+    source: str = Field(max_length=40)
+    confirm: bool = False
+
+
 class RaceIn(BaseModel):
     # No key: a new race. agent/characters.py checks each value.
     key: str | None = Field(None, max_length=40)

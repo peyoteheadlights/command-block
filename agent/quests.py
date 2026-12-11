@@ -35,7 +35,7 @@ from collections.abc import Collection
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import characters, coins, joblevels, levels, roleplay, roleplay_extras
+from . import characters, coins, economy, joblevels, levels, roleplay, roleplay_extras
 from .events import Event
 from .minecraft.commands import CommandError
 from .minecraft.playeractions import (
@@ -1214,7 +1214,9 @@ class Quests:
             return
         self._heard[key] = now
         try:
-            if words[0].lower() in ("!shop", "!buy"):
+            if words[0].lower() in ("!shop", "!buy") and (kept_in := economy.source(ctx)):
+                lines = [f"Money is kept in {kept_in.name} here: /balance shows yours."]
+            elif words[0].lower() in ("!shop", "!buy"):
                 lines = await self.coins.heard(ctx, player, words)
             elif words[0].lower() in ROLEPLAY_COMMANDS:
                 lines = await self.characters.heard(ctx, player, words)
@@ -1341,10 +1343,14 @@ class Quests:
         if event.type == "player_joined" and event.server_id in self.core.servers:
             ctx = self.core.servers[event.server_id]
             self.spawn(self.give_waiting(ctx))
+            if event.data.get("username"):  # coins that didn't move into the economy yet
+                self.spawn(economy.joined(ctx, str(event.data["username"])))
             if event.data.get("uuid"):  # their race's stats, set again
                 self.spawn(self.characters.sync(ctx, str(event.data["uuid"])))
         if event.type == "player_died" and event.server_id in self.core.servers:
             roleplay_extras.player_died(self.core.servers[event.server_id], event)
+        if event.type == "backup_restored" and event.server_id in self.core.servers:
+            economy.restored(self.core.servers[event.server_id], event.data.get("backup"))
 
     async def give_waiting(self, ctx: ServerContext, member: str | None = None) -> None:
         """Items, Minecraft XP and coins owed on this server, to whichever
@@ -1367,6 +1373,7 @@ class Quests:
         templates = BEDROCK_REWARDS if ctx.config.server_type.dialect == "bedrock" else JAVA_REWARDS
         jobs = joblevels.rewards(ctx)
         working = {k for f in roleplay.working(ctx) for k in f.rewards}
+        kept_in = economy.source(ctx)  # None: money is the built-in coins
         coins_ready: bool | None = None  # asked once, at the first coin reward
         for reward in waiting:
             feature = roleplay.reward_feature(reward["kind"])
@@ -1380,7 +1387,7 @@ class Quests:
             online = [a for a in online if a and a["online"]]
             if not online:
                 continue
-            if reward["kind"] == "money":
+            if reward["kind"] == "money" and kept_in is None:
                 if coins_ready is None:
                     coins_ready = await self.coins.ready(ctx)
                 if not coins_ready:
@@ -1400,6 +1407,8 @@ class Quests:
                 self.set_reward(reward["id"], "waiting")
                 continue
             action = jobs.get(reward["kind"]) or templates[reward["kind"]]
+            if reward["kind"] == "money" and kept_in is not None:
+                action = kept_in.pay
             command = action.command.format(name=name, **value)
             try:
                 pending = await ctx.player_actions.send_built(reward["kind"], name, command, action)
@@ -1412,7 +1421,9 @@ class Quests:
             state = await self.answer(pending, WAIT)
             if state == DONE:
                 self.set_reward(reward["id"], "done", pending.message)
-            elif state == FAILED and "No player" in (pending.message or ""):
+            elif state == FAILED and any(
+                gone in (pending.message or "") for gone in ("No player", economy.NOT_FOUND)
+            ):
                 self.set_reward(reward["id"], "waiting")  # left just then
             elif state == FAILED and "Unknown team" in (pending.message or ""):
                 # The team was removed in game: made again next time.
