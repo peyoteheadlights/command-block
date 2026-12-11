@@ -79,6 +79,15 @@ def page_of(ctx, principal: Principal) -> dict:
             {**row, "options": roleplay_mods.options(ctx, row["key"])}
             for row in roleplay.listed(ctx, locked_reason(ctx, principal))
         ],
+        "sets": [
+            {
+                "key": s.key,
+                "name": s.name,
+                "sentence": s.sentence,
+                "features": [roleplay.FEATURES[k].name for k in s.features],
+            }
+            for s in roleplay.STARTER_SETS.values()
+        ],
         "jobs": joblevels.job_names(ctx),
         "skills": skillsmagic.skill_names(ctx),
         "spells": skillsmagic.spell_items(ctx),
@@ -411,4 +420,74 @@ async def reset_race(
         raise HTTPException(status_code=404, detail=str(exc)) from None
     audit(ctx, request, "race_reset", target=name)
     ctx.core.quests.spawn(ctx.core.quests.characters.sync(ctx, uuid))
+    return page_of(ctx, principal)
+
+
+def _starter(key: str) -> roleplay.StarterSet:
+    starter = roleplay.STARTER_SETS.get(key)
+    if starter is None:
+        raise HTTPException(status_code=404, detail="There's no starter set with that name.")
+    return starter
+
+
+def _after_set(ctx, before: set[str]) -> None:
+    """What turning features on does, for the ones a set just turned on."""
+    added = roleplay.turned_on(ctx) - before
+    if added:  # rewards that waited while they were off
+        ctx.core.quests.spawn(ctx.core.quests.give_waiting(ctx))
+    if "races" in added:
+        ctx.core.quests.characters.sync_everyone(ctx)
+
+
+@router.post("/sets/{key}", response_model=QuestsPage)
+async def apply_set(
+    key: str,
+    request: Request,
+    principal: Principal = Depends(require(QUESTS_MANAGE)),
+    ctx=Depends(get_server),
+):
+    """Ticks a starter set's features. When any needs a plugin or mod not
+    here yet, answers with one download card for the whole set and nothing
+    is turned on until Install; otherwise they're turned on now."""
+    check(principal, MODS_MANAGE, ctx.server_id)
+    starter = _starter(key)
+    before = roleplay.turned_on(ctx)
+    try:
+        card, skipped = await roleplay_mods.set_card(ctx, key, principal.user)
+    except FEATURE_ERRORS as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    if card is not None:
+        return {**page_of(ctx, principal), "card": card}
+    audit(ctx, request, "roleplay_set_on", target=starter.name)
+    _after_set(ctx, before)
+    return {**page_of(ctx, principal), "skipped": skipped}
+
+
+@router.post("/sets/{key}/install", response_model=QuestsPage)
+async def install_set(
+    key: str,
+    payload: FeatureInstall,
+    request: Request,
+    principal: Principal = Depends(require(QUESTS_MANAGE)),
+    ctx=Depends(get_server),
+):
+    """Install on a starter set's download card."""
+    check(principal, MODS_MANAGE, ctx.server_id)
+    starter = _starter(key)
+    before = roleplay.turned_on(ctx)
+    try:
+        await ctx.mod_change(
+            f"Adding what the {starter.name} starter set needs",
+            lambda: roleplay_mods.install_set(ctx, key, payload.card, principal.user),
+            principal.user,
+        )
+    except JobConflict:
+        raise
+    except FEATURE_ERRORS as exc:
+        detail = f"The {starter.name} starter set wasn't fully turned on: {exc}"
+        audit(ctx, request, "roleplay_set_on", target=starter.name, result="failed", detail=detail)
+        _after_set(ctx, before)
+        raise HTTPException(status_code=400, detail=detail) from None
+    audit(ctx, request, "roleplay_set_on", target=starter.name)
+    _after_set(ctx, before)
     return page_of(ctx, principal)

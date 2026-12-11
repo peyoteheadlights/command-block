@@ -580,7 +580,19 @@ async def install(ctx: ServerContext, key: str, card_id: str, user: str) -> None
     """Adds what the card lists and turns the feature on. Run as a mod
     change (the server must be stopped). On any failure the files added or
     turned on in this run come out again and the feature stays off."""
-    made = take(ctx, key, card_id)
+    await _install_made(ctx, key, take(ctx, key, card_id), user)
+
+
+def _row_key(row: dict[str, Any]) -> str:
+    """The same mod on two features' cards has the same key."""
+    return row.get("project") or row["mod_id"]
+
+
+async def _install_made(
+    ctx: ServerContext, key: str, made: dict[str, Any], user: str
+) -> dict[str, str]:
+    """install() for a card already taken. Returns {row key: mod id} for
+    the files it downloaded or turned on."""
     feature = roleplay.FEATURES[key]
     if (reason := roleplay.why_not(ctx, feature)) is not None:
         raise roleplay.RoleplayError(f"{feature.name} can't run on {ctx.name}: {reason}")
@@ -589,12 +601,14 @@ async def install(ctx: ServerContext, key: str, card_id: str, user: str) -> None
     turned_on: list[str] = []
     ids = [r["mod_id"] for r in made["already_here"]]
     mine: list[str] = []
+    done_rows: dict[str, str] = {}
     try:
         for row in made["mods"]:
             if row["state"] == "turn_on":
                 done = await ctx.mods.set_enabled(row["filename"], True, user)
                 turned_on.append(done["mod"]["filename"])
                 mod_id = row["mod_id"]
+                done_rows[_row_key(row)] = mod_id
             else:
                 try:
                     done = await ctx.mods.install_from_site(
@@ -604,6 +618,7 @@ async def install(ctx: ServerContext, key: str, card_id: str, user: str) -> None
                     continue
                 added.append(done["installed"]["filename"])
                 mod_id = done["installed"]["mod_id"]
+                done_rows[_row_key(row)] = mod_id
             ids.append(mod_id)
             mine.append(mod_id)
     except BaseException:
@@ -621,6 +636,7 @@ async def install(ctx: ServerContext, key: str, card_id: str, user: str) -> None
     }
     ctx.db.set_setting(SETTING, saved)
     roleplay.turn(ctx, key, True, user)
+    return done_rows
 
 
 def note_here(ctx: ServerContext, key: str, option: str | None = None) -> None:
@@ -711,3 +727,101 @@ async def mod_gone(ctx: ServerContext, mod_id: str, user: str) -> list[str]:
         await turn_off(ctx, feature.key, user)
         out.append(feature.name)
     return out
+
+
+async def set_card(
+    ctx: ServerContext, set_key: str, user: str
+) -> tuple[dict[str, Any] | None, list[dict[str, str]]]:
+    """Applies a starter set: it only ticks features, through the same
+    turn-on path as one feature. Features already on are left alone and
+    ones that can't run here stay off. When nothing needs downloading the
+    rest are turned on now and the card is None; otherwise one download
+    card covers every feature in the set and nothing changes until Install.
+    Also returns the features that stay off: name and reason."""
+    starter = roleplay.STARTER_SETS[set_key]
+    on = roleplay.turned_on(ctx)
+    parts: dict[str, dict[str, Any]] = {}  # feature key: its own card
+    here: list[str] = []  # everything it needs is here already
+    builtin: list[str] = []  # needs no plugin or mod
+    skipped: list[dict[str, str]] = []
+    for key in starter.features:
+        feature = roleplay.FEATURES[key]
+        if key in on:
+            continue
+        if (reason := roleplay.why_not(ctx, feature)) is not None:
+            skipped.append({"name": feature.name, "reason": reason})
+            continue
+        if not needed(ctx, key):
+            builtin.append(key)
+            continue
+        try:
+            made = await card(ctx, key)
+        except roleplay.RoleplayError as exc:  # like no Minecraft version read yet
+            skipped.append({"name": feature.name, "reason": str(exc)})
+            continue
+        if made is None:
+            here.append(key)
+        elif made["problem"]:
+            skipped.append({"name": feature.name, "reason": made["problem"]})
+        else:
+            parts[key] = _cards.pop(made["id"])  # kept inside the set's card
+    if not parts:
+        _turn_on_set(ctx, here, builtin, user)
+        return None, skipped
+    mods: dict[str, dict[str, Any]] = {}  # one row per mod, even when two features need it
+    already: dict[str, dict[str, Any]] = {}
+    for part in parts.values():
+        for row in part["mods"]:
+            mods.setdefault(_row_key(row), row)
+        for row in part["already_here"]:
+            already.setdefault(row["mod_id"], row)
+    made = {
+        "id": secrets.token_urlsafe(12),
+        "server_id": ctx.server_id,
+        "feature": f"set:{set_key}",
+        "option": None,
+        "name": f"{starter.name} starter set",
+        "made_at": time.time(),
+        "problem": None,
+        "mods": list(mods.values()),
+        "already_here": list(already.values()),
+        "set": set_key,
+        "parts": parts,
+        "here": here,
+        "builtin": builtin,
+        "turns_on": [
+            roleplay.FEATURES[k].name for k in starter.features if k in {*parts, *here, *builtin}
+        ],
+        "skipped": skipped,
+    }
+    _cards[made["id"]] = made
+    return {**shown(made), **{k: made[k] for k in ("set", "turns_on", "skipped")}}, skipped
+
+
+def _turn_on_set(ctx: ServerContext, here: list[str], builtin: list[str], user: str) -> None:
+    for key in here:
+        note_here(ctx, key)
+        roleplay.turn(ctx, key, True, user)
+    for key in builtin:
+        if key in OPTIONS:
+            choose(ctx, key, None)
+        roleplay.turn(ctx, key, True, user)
+
+
+async def install_set(ctx: ServerContext, set_key: str, card_id: str, user: str) -> None:
+    """Install on a starter set's card. Features that need no download go
+    on first; then each feature's mods go in the same way as on its own
+    card. A feature whose mods fail stays off (with its files taken out
+    again); the ones done before it stay on and show as on."""
+    made = take(ctx, f"set:{set_key}", card_id)
+    _turn_on_set(ctx, made["here"], made["builtin"], user)
+    done: dict[str, str] = {}  # row key: mod id, from earlier features in the set
+    for key, part in made["parts"].items():
+        shared = [done[_row_key(r)] for r in part["mods"] if _row_key(r) in done]
+        # a mod an earlier feature added or turned on isn't added twice
+        part["mods"] = [r for r in part["mods"] if _row_key(r) not in done]
+        done |= await _install_made(ctx, key, part, user)
+        if shared:  # but this feature uses it too
+            saved = uses(ctx)
+            saved[key]["uses"] = sorted({*saved[key]["uses"], *shared})
+            ctx.db.set_setting(SETTING, saved)

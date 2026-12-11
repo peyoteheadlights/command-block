@@ -3461,6 +3461,15 @@ class QuestsPage(Open):
         "use on a mods server, checked on Modrinth: key, name, sentence, reason, and state: "
         "offered, greyed, unknown or in_use)"
     )
+    sets: list[dict[str, Any]] = Field(
+        description="The starter sets: key, name, sentence and features (names). Applying "
+        "one only ticks its features; each can be unticked afterwards"
+    )
+    skipped: list[dict[str, str]] | None = Field(
+        None,
+        description="After POST /quests/sets/{key} turned a set on without a card only: the "
+        "set's features that stay off here, name and reason",
+    )
     money: dict[str, Any] = Field(
         description="The Money settings: name (the owner's word for the coins), daily_cap (the "
         "most coins one player gets from rewards in a day), shop (the coin shop is open), "
@@ -3519,7 +3528,10 @@ class QuestsPage(Open):
         "null), name, problem (why it can't be installed, or null), already_here (names) and "
         "mods (name, sentence, feature, license, loaders, source, page, players_need, "
         "java_only (Bedrock players through Geyser can't join with it), size, version, "
-        "state: download or turn_on)",
+        "state: download or turn_on). After POST /quests/sets/{key} the card covers the "
+        "whole starter set, installed with POST /quests/sets/{key}/install, and also has set "
+        "(the set's key), turns_on (names of the features Install turns on) and skipped "
+        "(name, reason: features in the set that can't run here and stay off)",
     )
     bot: bool = Field(description="The Discord bot is connected (needed for Discord roles)")
     guilds: list[dict[str, Any]] = Field(

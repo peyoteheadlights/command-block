@@ -375,3 +375,36 @@ def test_claim_blocks_follow_land_claims_and_griefprevention(qapp):
     assert fields.values() == [{"kind": "claim_blocks", "amount": 300}]
     fields.clear()
     assert fields.values() == []
+
+
+def test_a_starter_set_button_turns_its_features_on(qapp, quests_page):
+    window, page, core = quests_page
+    from agent import roleplay
+
+    named(page, QtWidgets.QPushButton, "Turn on the Kids starter set").click()
+    ctx = core.servers["survival"]
+    wait_for_window(qapp, lambda: "daily_rewards" in roleplay.turned_on(ctx))
+    assert {"money", "titles", "events"} <= roleplay.turned_on(ctx)
+    assert "bounties" not in roleplay.turned_on(ctx)
+
+
+def test_a_starter_set_card_says_what_it_turns_on_and_installs_the_set(qapp, quests_page):
+    from desktop.quests import card_html
+
+    words = card_html(
+        {
+            "name": "Kids starter set",
+            "mods": [],
+            "turns_on": ["Money", "Land claims"],
+            "skipped": [{"name": "Player <shops>", "reason": "It needs Paper."}],
+        }
+    )
+    assert "Install turns on: Money, Land claims" in words
+    assert "Player &lt;shops&gt; stays off: It needs Paper." in words
+    window, page, core = quests_page
+    asked = []
+    page.ask = lambda method, path, *a, **k: asked.append((method, path, k.get("body")))
+    page.show_quests = lambda data: None
+    window.confirm = lambda title, body, yes: True
+    page.turned({"card": {"id": "abc", "feature": "set:kids", "set": "kids", "name": "Kids"}})
+    assert asked == [("POST", "/quests/sets/kids/install", {"card": "abc"})]

@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLineEdit,
+    QPushButton,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -96,6 +97,10 @@ def card_html(made: dict) -> str:
         if mod.get("java_only"):
             block += f"<br><b>{e(text('quests.card.java_only'))}</b>"
         parts.append(block + "</p>")
+    if made.get("turns_on"):
+        parts.append(f"<p>{e(text('quests.sets.turns_on', names=', '.join(made['turns_on'])))}</p>")
+    for skipped in made.get("skipped") or []:
+        parts.append(f"<p>{e(text('quests.sets.skipped', **skipped))}</p>")
     here = list(made.get("already_here") or [])
     if here:
         parts.append(f"<p>{e(text('quests.card.already_here', names=', '.join(here)))}</p>")
@@ -370,6 +375,9 @@ class QuestsPage(Page):
             self.column.addWidget(part)
         self.column.addWidget(label(text("quests.part.roleplay"), name="title"))
         self.features, layout = card(text("quests.features"), box=False)
+        layout.addWidget(label(text("quests.sets.intro"), "sub"))
+        self.set_buttons = QHBoxLayout()
+        layout.addLayout(self.set_buttons)
         self.feature_rows = QVBoxLayout()
         layout.addLayout(self.feature_rows)
         self.column.addWidget(self.features)
@@ -420,7 +428,10 @@ class QuestsPage(Page):
             layout.addWidget(levels_box(guild, guild.get("roles") or [], self.save_levels(guild)))
             boxes.append(frame)
         refill(self.levels, boxes)
-        refill(self.feature_rows, [self.feature_row(f) for f in data.get("features") or []])
+        features = data.get("features") or []
+        locked = next((f["locked"] for f in features if f.get("locked")), None)
+        refill(self.set_buttons, [self.set_button(s, locked) for s in data.get("sets") or []])
+        refill(self.feature_rows, [self.feature_row(f) for f in features])
         self.show_money(data)
         self.show_bosses(data)
         self.show_races(data)
@@ -510,6 +521,18 @@ class QuestsPage(Page):
         for option in f.get("options") or []:
             words.addWidget(self.option_line(f, option))
         return row
+
+    def set_button(self, starter: dict, locked: str | None) -> QPushButton:
+        """A starter set: one click ticks its features, then each can be
+        turned off on its own."""
+        button = push(starter["name"], "plain")
+        button.setAccessibleName(text("quests.sets.apply", name=starter["name"]))
+        button.setToolTip(locked or f"{starter['sentence']}\n{', '.join(starter['features'])}")
+        button.setEnabled(not locked)
+        button.clicked.connect(
+            lambda _=False: self.ask("POST", f"/quests/sets/{starter['key']}", self.turned)
+        )
+        return button
 
     def option_line(self, f: dict, option: dict) -> QWidget:
         """Another mod the feature can use: offered, greyed with what it
@@ -735,6 +758,8 @@ class QuestsPage(Page):
         download: nothing is downloaded until Install is pressed."""
         self.show_quests(data)
         made = data.get("card")
+        if data.get("skipped"):
+            self.say("\n".join(text("quests.sets.skipped", **s) for s in data["skipped"]))
         if not made:
             return
         if made.get("problem"):
@@ -745,9 +770,10 @@ class QuestsPage(Page):
             card_html(made),
             text("quests.card.install"),
         ):
+            what = f"sets/{made['set']}" if made.get("set") else f"features/{made['feature']}"
             self.ask(
                 "POST",
-                f"/quests/features/{made['feature']}/install",
+                f"/quests/{what}/install",
                 self.show_quests,
                 body={"card": made["id"]},
             )

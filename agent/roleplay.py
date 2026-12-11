@@ -265,6 +265,51 @@ FEATURES: dict[str, Feature] = {
 }
 
 
+@dataclass(frozen=True)
+class StarterSet:
+    """A one-click group of features. Applying it only ticks them and goes
+    through the normal turn-on path, so the owner can untick any afterwards."""
+
+    key: str
+    name: str
+    sentence: str
+    features: tuple[str, ...]
+
+
+KIDS = ("money", "daily_rewards", "titles", "events", "land_claims")
+FRIENDS = (*KIDS, "jobs", "player_shops")
+STARTER_SETS: dict[str, StarterSet] = {
+    s.key: s
+    for s in (
+        StarterSet(
+            "kids",
+            "Kids",
+            "Safe features for a kids' server: coins, daily rewards, titles, events and land "
+            "claims. No bounties and no PvP.",
+            KIDS,
+        ),
+        StarterSet(
+            "friends",
+            "Friends",
+            "The Kids set plus jobs and player shops, for playing with friends.",
+            FRIENDS,
+        ),
+        StarterSet(
+            "community",
+            "Community",
+            "The Friends set plus bounties and towns, for a public community server.",
+            (*FRIENDS, "bounties", "towns"),
+        ),
+        StarterSet(
+            "fantasy",
+            "Fantasy",
+            "Skills, magic, races, NPCs and dungeons. It can go on top of any other set.",
+            ("skills", "magic", "races", "npcs", "dungeons"),
+        ),
+    )
+}
+
+
 def server_type_of(ctx: ServerContext) -> str:
     server_type = ctx.config.server_type
     if server_type.edition == "bedrock":
