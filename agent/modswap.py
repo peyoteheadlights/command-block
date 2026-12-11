@@ -2,8 +2,13 @@
 Quests page), with each player's data carried over.
 
 A swap is only offered for a pair in PAIRS: one where Command Block can read
-the old side and both write and read back the new side. Races is the first:
-its own built-in races and the Origins mod, both on one mods server.
+the old side and both write and read back the new side, or where nothing
+per player carries and the preview says so. Races swaps between its own
+built-in races and the Origins mod; Magic between Spell Engine with
+Wizards, Iron's Spells 'n Spellbooks and Ars Nouveau. Each pair's two sides
+run on the same mods server. Jobs, Land claims and Skills have a plugin on
+Paper and a mod on the mod loaders, never both on one server, so they have
+no pair here.
 
 Swapping:
 
@@ -20,12 +25,18 @@ Swapping:
    ``origin set``, then ``origin get`` to check. Whoever doesn't read back
    the same is "not moved yet" and tried again on their next join.
 
+Magic mods keep spells, mana and spell books each in their own way, so
+nothing carries: the preview says players start fresh, that the old mod's
+wands and spell books go from inventories and chests, and lists the quests
+whose wand or spell book reward pauses (it's an item of the old mod).
+
 Restoring that backup (or Undo) puts the old mod back with the files, and
 the feature's setting and Command Block's race picks as they were.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from collections.abc import Awaitable, Callable
@@ -33,7 +44,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import characters, roleplay, roleplay_mods
+from . import characters, roleplay, roleplay_mods, skillsmagic
 from .addons import world_path
 from .minecraft import nbt
 from .minecraft.commands import CommandError
@@ -242,7 +253,7 @@ def _race_now(ctx: ServerContext, uuid: str) -> str | None:
     return row["race"] if row else None
 
 
-PAIRS = (
+PAIRS: tuple[Pair, ...] = (
     Pair(
         feature="races",
         old=None,
@@ -276,18 +287,48 @@ PAIRS = (
 )
 
 
+MAGIC = (None, "irons_spells", "ars_nouveau")
+MAGIC_NOTES = (
+    "Spells, mana and spell books don't carry over: each magic mod keeps its own. "
+    "Players start fresh with {new}.",
+    "Wands and spell books from {old} go from inventories and chests. "
+    "Restoring the backup brings them back.",
+)
+PAIRS += tuple(
+    Pair(
+        feature="magic",
+        old=old,
+        new=new,
+        read=lambda ctx: {},
+        carry=lambda ctx, v: None,
+        shown_old=lambda ctx, v: v,
+        shown_new=lambda ctx, v: v,
+        again="",
+        write_now=None,
+        write_on_join=None,
+        notes=MAGIC_NOTES,
+    )
+    for old in MAGIC
+    for new in MAGIC
+    if old != new
+)
+
+
 def _side_name(ctx: ServerContext, key: str, side: str | None) -> str:
     if side is None:
-        return BUILT_IN
+        usual = roleplay_mods.needed(ctx, key)
+        return " with ".join(w.name.split(" (")[0] for w in usual) if usual else BUILT_IN
     option = roleplay_mods.option_of(ctx, key, side)
     return option.name if option else side
 
 
 def pairs_from(ctx: ServerContext, key: str) -> list[Pair]:
-    """The swaps ``key`` can do here now: it's on, and the new side runs here."""
+    """The swaps ``key`` can do here now: it's on, and the new side isn't
+    known (from the last Modrinth look-up) to need another loader or
+    Minecraft version. The download card checks the rest."""
     if key not in roleplay.turned_on(ctx):
         return []
-    here = {o.key for o in roleplay_mods.options_of(ctx, key)}
+    here = {o["key"] for o in roleplay_mods.options(ctx, key) if o["state"] != "greyed"}
     now = roleplay_mods.chosen(ctx, key)
     return [
         p
@@ -369,14 +410,29 @@ def preview(ctx: ServerContext, key: str, to: str | None) -> dict[str, Any]:
         )
     players.sort(key=lambda p: p["player"].lower())
     title = f"Swapping {feature.name} mod"
+    old, new = _side_name(ctx, key, pair.old), _side_name(ctx, key, to)
     return {
         "feature": feature.name,
-        "from": _side_name(ctx, key, pair.old),
-        "to": _side_name(ctx, key, to),
+        "from": old,
+        "to": new,
         "players": players,
-        "notes": list(pair.notes),
+        "notes": [n.format(old=old, new=new) for n in pair.notes],
+        "paused": _paused_after(ctx, key, to),
         "backup": before(title),
     }
+
+
+def _paused_after(ctx: ServerContext, key: str, to: str | None) -> list[str]:
+    """The quests going on now whose wand or spell book reward isn't in the
+    new magic mod, by title: they pause after the swap."""
+    if key != "magic":
+        return []
+    items = skillsmagic.SPELL_ITEMS.get(to, ())
+    return [
+        q["title"]
+        for q in ctx.core.quests.active(ctx.server_id)
+        if any(r["kind"] == "spell" and r["item"] not in items for r in json.loads(q["rewards"]))
+    ]
 
 
 async def _put_in(ctx: ServerContext, pair: Pair, made: dict[str, Any] | None, user: str) -> None:
@@ -388,9 +444,9 @@ async def _put_in(ctx: ServerContext, pair: Pair, made: dict[str, Any] | None, u
     # What the feature added, and the old mod itself; never a file the
     # owner put in for something else.
     off = set(was.get("added") or []) & old
-    for want in roleplay_mods.needed(ctx, key, pair.old) if pair.old else ():
+    for want in roleplay_mods.needed(ctx, key, pair.old):
         off.update(want.mod_ids)
-    if pair.new is not None:
+    if pair.new is not None or roleplay_mods.needed(ctx, key):
         if made is not None:
             await roleplay_mods._install_made(ctx, key, made, user)
         else:
@@ -410,7 +466,7 @@ async def _put_in(ctx: ServerContext, pair: Pair, made: dict[str, Any] | None, u
 
 def _card_needed(ctx: ServerContext, pair: Pair) -> bool:
     """True when the new side needs a file that isn't here and on."""
-    for want in roleplay_mods.needed(ctx, pair.feature, pair.new) if pair.new else ():
+    for want in roleplay_mods.needed(ctx, pair.feature, pair.new):
         jar = roleplay_mods._jar(ctx, {want.project, *want.mod_ids, want.project.split(":", 1)[-1]})
         if jar is None or not jar.enabled:
             return True
@@ -493,6 +549,7 @@ async def swap(
     except SafeChangeError as exc:
         raise SwapError(str(exc)) from exc
     return {
+        "to": _side_name(ctx, key, to),
         "moved": outcome["moved"],
         "again": outcome["again"],
         "left": not_moved(ctx, key),

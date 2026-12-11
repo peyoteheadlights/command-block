@@ -3496,12 +3496,14 @@ class QuestsPage(Open):
         None,
         description="After POST /quests/features/{key}/swap without confirm only: feature, "
         "from, to, players (uuid, player, before, after, note: why it isn't carried "
-        "one-to-one, or null), notes and backup (the backup made first). card is set too "
-        "when the new mod needs downloading",
+        "one-to-one, or null), notes, paused (titles of quests whose reward pauses after the "
+        "swap) and backup (the backup made first). card is set too when the new mod needs "
+        "downloading",
     )
     swapped: dict[str, Any] | None = Field(
         None,
-        description="After POST /quests/features/{key}/swap with confirm only: moved (how "
+        description="After POST /quests/features/{key}/swap with confirm only: to (the mod "
+        "used now), moved (how "
         "many players), again (how many pick again), left (players moved when they next "
         "join) and backup (its name, or null)",
     )

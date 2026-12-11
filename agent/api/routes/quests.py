@@ -354,7 +354,7 @@ async def swap_feature(
     try:
         if not payload.confirm:
             shown = modswap.preview(ctx, key, payload.mod)
-            card = await roleplay_mods.card(ctx, key, payload.mod) if payload.mod else None
+            card = await roleplay_mods.card(ctx, key, payload.mod)
             return {**page_of(ctx, principal), "preview": shown, "card": card}
         swapped = await modswap.swap(ctx, key, payload.mod, payload.card, principal.user)
     except JobConflict:
@@ -371,7 +371,7 @@ async def swap_feature(
             )
         raise HTTPException(status_code=400, detail=str(exc)) from None
     detail = (
-        f"to={payload.mod or 'built in'}; moved={swapped['moved']}; left={len(swapped['left'])}"
+        f"to={payload.mod or swapped['to']}; moved={swapped['moved']}; left={len(swapped['left'])}"
     )
     audit(ctx, request, "roleplay_mod_swap", target=feature.name, detail=detail)
     if key == "races":  # stats on or back to normal

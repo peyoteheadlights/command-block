@@ -13,6 +13,7 @@ paused: nothing is counted or ended, and what players earned stays.
 
 from __future__ import annotations
 
+import json
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -398,11 +399,22 @@ def unmeasurable(ctx: ServerContext, kind: str) -> str | None:
 
 
 def paused(ctx: ServerContext, quest: dict[str, Any]) -> str | None:
-    """The note on a quest whose feature is off, or None when it's going."""
+    """The note on a quest whose feature is off, or whose wand or spell book
+    reward belongs to a magic mod not used here now; None when it's going."""
     feature = feature_of(quest["kind"])
-    if feature is None or unmeasurable(ctx, quest["kind"]) is None:
-        return None
-    return f"Paused while {feature.name} is off. Progress is kept."
+    if feature is not None and unmeasurable(ctx, quest["kind"]) is not None:
+        return f"Paused while {feature.name} is off. Progress is kept."
+    from .skillsmagic import spell_items
+
+    rewards = quest["rewards"]
+    for reward in json.loads(rewards) if isinstance(rewards, str) else rewards:
+        if reward["kind"] == "spell" and reward["item"] not in spell_items(ctx):
+            return (
+                f"Paused: its {reward['item']} reward isn't in the magic mod used now. "
+                "Swap back, or end it and make it again with another reward. "
+                "Progress is kept."
+            )
+    return None
 
 
 def listed(ctx: ServerContext, locked: str | None) -> list[dict[str, Any]]:

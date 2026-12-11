@@ -1531,6 +1531,10 @@ class Quests:
             known = reward["kind"] in templates or reward["kind"] in added
             if not known or (feature and reward["kind"] not in working):
                 continue
+            if reward["kind"] == "spell" and json.loads(reward["value"])[
+                "item"
+            ] not in skillsmagic.spell_items(ctx):
+                continue  # another magic mod's item: waits for it to be back
             if reward["discord_id"] is None:
                 online = [self.player(ctx, reward["uuid"] or "")]
             else:
