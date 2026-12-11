@@ -992,6 +992,19 @@ MIGRATIONS: list[tuple[int, str]] = [
         );
         """,
     ),
+    (
+        34,
+        """
+        -- Quest settings, per server. player_ideas: "Let players suggest
+        -- quests" (off when there's no row).
+        CREATE TABLE quest_settings (
+            server_id TEXT PRIMARY KEY,
+            player_ideas INTEGER NOT NULL DEFAULT 0,
+            changed_at REAL,
+            changed_by TEXT
+        );
+        """,
+    ),
 ]
 
 

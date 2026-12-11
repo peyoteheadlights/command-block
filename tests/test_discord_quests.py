@@ -480,6 +480,10 @@ def test_claims_of_an_ended_quest_go_with_their_screenshots(agent, fake):  # noq
 # ------------------------------------------------------------ ideas and making from Discord
 def test_ideas_are_answered_in_the_app(agent, fake):  # noqa: F811
     set_up(agent)
+    # "Let players suggest quests" is off until the owner turns it on.
+    assert "hasn't turned on quest ideas" in run(fake, "quest suggest", {"title": "Idea"})[0]
+    assert agent.get("/api/servers/test/quests").json()["player_ideas"] is False
+    assert agent.put("/api/servers/test/quests/ideas", json={"on": True}).json()["player_ideas"]
     for i in range(3):
         assert run(fake, "quest suggest", {"title": f"Idea {i}", "details": "fun"})[0].startswith(
             "Thanks"

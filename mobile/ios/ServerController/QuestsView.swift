@@ -117,6 +117,13 @@ struct QuestsView: View {
                 Presses(presses: claimPresses(quests, claim), palette: palette)
             }
         }
+        CardBox(palette: palette) {
+            Toggle(model.t("quests.player_ideas"), isOn: Binding(
+                get: { page.playerIdeas },
+                set: { on in Task { await quests.letPlayersSuggest(on, model.strings) } }
+            ))
+            .disabled(quests.busy != nil)
+        }
         if !page.suggestions.isEmpty {
             SectionTitle(text: model.t("quests.ideas"), palette: palette)
         }

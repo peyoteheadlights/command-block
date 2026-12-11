@@ -216,6 +216,8 @@ data class QuestsPage(
     /** The Discord bot is connected (needed for Discord roles). */
     val bot: Boolean = false,
     val guilds: List<QuestGuild> = emptyList(),
+    /** "Let players suggest quests" is on. */
+    @SerialName("player_ideas") val playerIdeas: Boolean = false,
 ) {
     /** Every Discord role's name, by id, from every Discord server set up for this server. */
     val roleNames: Map<String, String> get() = guilds.flatMap { it.roles }.associate { it.id to it.name }

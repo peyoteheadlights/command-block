@@ -1,12 +1,12 @@
 """The Roleplay and Quests page, in three parts. Quests: a guide box on how
 quests work on this kind of server, one server's quests (made here, joined in
-Discord), "done" claims to approve with their screenshot, quest ideas from
-/quest suggest, the rewards not given yet (Technical) and the Level roles of
-each Discord server it's set up in. Community events: events and polls
-(desktop/events.py). Roleplay features: each feature with what it does,
-turned on or off here (Manage mods too), greyed with the reason where it
-can't run, and the Races and character cards of players. For the owner and
-people with Manage quests; the agent checks that too."""
+Discord), "done" claims to approve with their screenshot, "Let players suggest
+quests" and the ideas players sent, the rewards not given yet (Technical) and
+the Level roles of each Discord server it's set up in. Community events:
+events and polls (desktop/events.py). Roleplay features: each feature with
+what it does, turned on or off here (Manage mods too), greyed with the reason
+where it can't run, and the Races and character cards of players. For the
+owner and people with Manage quests; the agent checks that too."""
 
 from __future__ import annotations
 
@@ -355,6 +355,9 @@ class QuestsPage(Page):
         self.claim_rows = QVBoxLayout()
         layout.addLayout(self.claim_rows)
         self.column.addWidget(self.claims)
+        self.player_ideas = QCheckBox(text("quests.player_ideas"))
+        self.player_ideas.clicked.connect(self.let_players_suggest)
+        self.column.addWidget(self.player_ideas)
         self.ideas, layout = card(text("quests.ideas"), box=False)
         self.idea_rows = QVBoxLayout()
         layout.addLayout(self.idea_rows)
@@ -401,6 +404,13 @@ class QuestsPage(Page):
         self.ask("GET", "/quests", self.show_quests)
         self.events.load()
 
+    def let_players_suggest(self, on: bool) -> None:
+        def failed(exc: Exception) -> None:
+            self.player_ideas.setChecked(not on)
+            self.window_.page_problem(exc)
+
+        self.ask("PUT", "/quests/ideas", self.show_quests, failed, body={"on": on})
+
     def show_quests(self, data: dict) -> None:
         self.data = data
         roles = self.role_names()
@@ -414,6 +424,7 @@ class QuestsPage(Page):
         claims = data.get("claims") or []
         self.claims.setVisible(bool(claims))
         refill(self.claim_rows, [self.claim_row(c) for c in claims])
+        self.player_ideas.setChecked(bool(data.get("player_ideas")))
         ideas = data.get("suggestions") or []
         self.ideas.setVisible(bool(ideas))
         refill(self.idea_rows, [self.idea_row(s) for s in ideas])

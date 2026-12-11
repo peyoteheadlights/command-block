@@ -193,6 +193,11 @@ final class CommunityTests: XCTestCase {
         XCTAssertEqual(Community.setupServers(try self.guild(servers: "[]"), servers: ["solo"]), ["solo"])
     }
 
+    func testPlayerQuestIdeasReadAsOffUnlessTheAgentSaysOn() throws {
+        XCTAssertFalse(try quests().playerIdeas)
+        XCTAssertTrue(try decode(QuestsPage.self, #"{"player_ideas": true}"#).playerIdeas)
+    }
+
     func testAServerThatCantCheckEveryKindSaysSo() throws {
         let hint = Community.goalHint(s, kind: "playtime", kinds: try quests().kinds)
         XCTAssertTrue(hint.hasSuffix(s.t("quests.limited_kinds")))

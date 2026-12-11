@@ -37,6 +37,7 @@ from .models import (
     MoneySettings,
     MoneySource,
     NewQuest,
+    PlayerIdeas,
     QuestAnswer,
     RaceSettings,
 )
@@ -76,6 +77,7 @@ def page_of(ctx, principal: Principal) -> dict:
             {k: v for k, v in s.items() if k != "channel_id"}
             for s in quests.suggestions(ctx.server_id)
         ],
+        "player_ideas": quests.ideas_on(ctx.server_id),
         "rewards": quests.rewards(ctx.server_id),
         "kinds": allowed_kinds(ctx),
         "features": [
@@ -237,6 +239,20 @@ async def turn_down(
         asked, f'thanks for the idea "{asked["title"]}". It isn\'t a quest this time.'
     )
     audit(ctx, request, "quest_idea_no", target=asked["title"])
+    return page_of(ctx, principal)
+
+
+@router.put("/ideas", response_model=QuestsPage)
+async def player_ideas(
+    payload: PlayerIdeas,
+    request: Request,
+    principal: Principal = Depends(require(QUESTS_MANAGE)),
+    ctx=Depends(get_server),
+):
+    """Turns "Let players suggest quests" on or off. Ideas already sent stay
+    in the list."""
+    ctx.core.quests.let_players_suggest(ctx.server_id, payload.on, principal.user)
+    audit(ctx, request, "quest_ideas_on" if payload.on else "quest_ideas_off")
     return page_of(ctx, principal)
 
 

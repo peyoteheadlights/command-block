@@ -856,6 +856,11 @@ class NewQuest(BaseModel):
     suggestion_id: int | None = None
 
 
+class PlayerIdeas(BaseModel):
+    # "Let players suggest quests".
+    on: bool
+
+
 class FeatureTurn(BaseModel):
     on: bool
     # Which option to use, for a feature that has more than one (like

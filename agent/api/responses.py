@@ -3447,7 +3447,12 @@ class QuestsPage(Open):
         "screenshot (null for none), created_at"
     )
     suggestions: list[dict[str, Any]] = Field(
-        description="/quest suggest ideas: id, discord_name, title, details, created_at"
+        description="Quest ideas from players, from Discord (/quest suggest) and the game "
+        "(!suggest, /quests suggest): id, discord_name (the Minecraft name for an idea from the "
+        "game), title, details, created_at"
+    )
+    player_ideas: bool = Field(
+        False, description='"Let players suggest quests": players can send quest ideas'
     )
     rewards: list[dict[str, Any]] = Field(
         description="Rewards not given yet, or sent without the server confirming: id, title, "

@@ -82,6 +82,7 @@ DATA_TABLES = (
     "quest_progress",
     "quest_suggestions",
     "quest_rewards",
+    "quest_settings",
     "roleplay_features",
     "money_settings",
     "goal_counts",

@@ -407,8 +407,13 @@ public struct QuestsPage: Decodable, Equatable, Sendable {
     /// The Discord bot is connected (needed for Discord roles).
     public var bot: Bool
     public var guilds: [QuestGuild]
+    /// "Let players suggest quests" is on.
+    public var playerIdeas: Bool
 
-    enum CodingKeys: String, CodingKey { case quests, claims, suggestions, kinds, bot, guilds }
+    enum CodingKeys: String, CodingKey {
+        case quests, claims, suggestions, kinds, bot, guilds
+        case playerIdeas = "player_ideas"
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -418,6 +423,7 @@ public struct QuestsPage: Decodable, Equatable, Sendable {
         kinds = c.value(.kinds, [])
         bot = c.value(.bot, false)
         guilds = c.each(.guilds)
+        playerIdeas = c.value(.playerIdeas, false)
     }
 
     /// Every Discord role's name, by id, from every Discord server set up for this server.

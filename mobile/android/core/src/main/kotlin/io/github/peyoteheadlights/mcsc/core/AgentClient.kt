@@ -1682,6 +1682,11 @@ class AgentClient(
     suspend fun turnDownIdea(serverId: String, ideaId: Long): QuestsPage =
         call(request("${server(serverId)}/quests/suggestions/$ideaId").delete().build(), QuestsPage.serializer())
 
+    suspend fun letPlayersSuggest(serverId: String, on: Boolean): QuestsPage = call(
+        request("${server(serverId)}/quests/ideas").put(buildJsonObject { put("on", on) }.toBody()).build(),
+        QuestsPage.serializer(),
+    )
+
     suspend fun questEvents(serverId: String): EventsPage = get("${server(serverId)}/quests/events", EventsPage.serializer())
 
     /** A new Community event or poll; the body from [Community.eventBody] or [Community.pollBody]. */

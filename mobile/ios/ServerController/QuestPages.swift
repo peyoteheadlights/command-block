@@ -88,6 +88,12 @@ final class QuestPages {
         }
     }
 
+    func letPlayersSuggest(_ on: Bool, _ strings: Strings) async {
+        await work("ideas", strings) { [weak self] client, id in
+            self?.page = PageRead(value: try await client.letPlayersSuggest(serverId: id, on: on))
+        }
+    }
+
     func showScreenshot(_ claimId: Int64, _ strings: Strings) async {
         await work("shot:\(claimId)", strings) { [weak self] client, id in
             let shot = try await client.claimScreenshot(serverId: id, claimId: claimId)

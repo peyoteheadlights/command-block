@@ -175,7 +175,7 @@ def quest_line(quest: dict[str, Any]) -> str:
     return f"**{quest['id']}. {escape(quest['title'])}**: " + " · ".join(parts)
 
 
-def board(servers: list[tuple[str, list[dict[str, Any]]]]) -> str:
+def board(servers: list[tuple[str, list[dict[str, Any]]]], ideas: bool = False) -> str:
     """The quests channel's message, edited when something changes."""
     lines = ["**Quests**", "Join one with /quest join and its number."]
     shown = 0
@@ -204,7 +204,7 @@ def board(servers: list[tuple[str, list[dict[str, Any]]]]) -> str:
                 note += f", progress as last saved <t:{int(quest['saved_at'])}:R>"
             lines.append(f"-# {note}")
     if not shown:
-        lines += ["", "No quests right now. Got an idea? /quest suggest"]
+        lines += ["", "No quests right now." + (" Got an idea? /quest suggest" if ideas else "")]
     words = "\n".join(lines)
     return words if len(words) <= 2000 else words[:1950].rsplit("\n", 1)[0] + "\n…and more."
 

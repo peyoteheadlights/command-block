@@ -95,6 +95,14 @@ def test_claims_are_approved_with_their_screenshot_and_ideas_answered(qapp, fake
             "attachments": {"9": {"url": "https://cdn.discordapp.com/a/castle.png", "size": 70}}
         },
     )
+    # "Let players suggest quests" starts off; ticking it lets ideas in.
+    page.load()
+    ideas_on = next(
+        b for b in page.findChildren(QtWidgets.QCheckBox) if "Let players suggest" in b.text()
+    )
+    wait_for_window(qapp, lambda: ideas_on.isVisibleTo(page) and not ideas_on.isChecked())
+    ideas_on.click()
+    wait_for(lambda: core.quests.ideas_on("survival"))
     fake.command(
         "quest suggest",
         {"title": "Race to the End", "details": "first one wins", "server": "survival"},

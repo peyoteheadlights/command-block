@@ -108,6 +108,8 @@ SCREENSHOTS = "quest-screenshots"
 # Progress kept from before quests belonged to players, for a Discord member
 # with no linked account: "discord:<member id>". Never a player's UUID.
 NO_ACCOUNT = "discord:"
+# Who sent a quest idea from the game with no linked Discord: "player:<uuid>".
+GAME_PLAYER = "player:"
 # An item, stat or advancement id: "minecraft:diamond", "create:zinc_ore",
 # "minecraft:end/kill_dragon".
 ID_RE = re.compile(r"^[a-z0-9_.-]+:[a-z0-9_./-]+$")
@@ -117,15 +119,16 @@ CHECK_EVERY = 60.0  # seconds between progress checks, with or without the bot
 
 # Said in the game's chat by a player with no Discord: "!quests" lists the
 # quests, "!claim <number>" joins one or says it's done, and "!shop" and
-# "!buy <number>" are the coin shop (agent/coins.py), and "!race", "!card",
-# "!roll" and "!me" are for roleplay (agent/characters.py). Anything else
-# starting with "!" is left alone (other add-ons use "!" too).
+# "!buy <number>" are the coin shop (agent/coins.py), "!suggest <idea>"
+# sends a quest idea, and "!race", "!card", "!roll" and "!me" are for
+# roleplay (agent/characters.py). Anything else starting with "!" is left
+# alone (other add-ons use "!" too).
 ROLEPLAY_COMMANDS = ("!race", "!card", "!roll", "!me")
-CHAT_COMMANDS = ("!quests", "!claim", "!shop", "!buy", *ROLEPLAY_COMMANDS)
+CHAT_COMMANDS = ("!quests", "!claim", "!suggest", "!shop", "!buy", *ROLEPLAY_COMMANDS)
 CHAT_EVERY = 2.0  # seconds between one player's chat commands
 # How the answers name the commands: chat, or the Companion mod's /quests.
-CHAT_SAY = {"list": "!quests", "claim": "!claim"}
-SLASH_SAY = {"list": "/quests", "claim": "/quests claim"}
+CHAT_SAY = {"list": "!quests", "claim": "!claim", "suggest": "!suggest"}
+SLASH_SAY = {"list": "/quests", "claim": "/quests claim", "suggest": "/quests suggest"}
 # Characters a console command can't carry; a private message drops them.
 NOT_SENDABLE_RE = re.compile(r"[`;&|<>$\r\n\0]")
 
@@ -1242,6 +1245,22 @@ class Quests:
         return bool(gone)
 
     # -- suggestions -------------------------------------------------------------------
+    def ideas_on(self, server_id: str) -> bool:
+        """The "Let players suggest quests" setting (off when never set)."""
+        row = self.db.query_one(
+            "SELECT player_ideas FROM quest_settings WHERE server_id = ?", (server_id,)
+        )
+        return bool(row and row["player_ideas"])
+
+    def let_players_suggest(self, server_id: str, on: bool, by: str) -> None:
+        self.db.execute(
+            "INSERT INTO quest_settings (server_id, player_ideas, changed_at, changed_by) "
+            "VALUES (?, ?, ?, ?) ON CONFLICT(server_id) DO UPDATE SET "
+            "player_ideas = excluded.player_ideas, changed_at = excluded.changed_at, "
+            "changed_by = excluded.changed_by",
+            (server_id, int(on), time.time(), by),
+        )
+
     def suggest(
         self,
         ctx: ServerContext,
@@ -1251,6 +1270,11 @@ class Quests:
         details: str,
         channel_id: str | None,
     ) -> int:
+        """A player's quest idea, from Discord or the game: all go in one list.
+        member is the Discord id, or "player:<uuid>" for a player with no
+        linked Discord."""
+        if not self.ideas_on(ctx.server_id):
+            raise QuestError(f"The owner hasn't turned on quest ideas from players on {ctx.name}.")
         title = one_line(title, TITLE_MAX, "title")
         if not title:
             raise QuestError("Give your idea a title.")
@@ -1317,8 +1341,8 @@ class Quests:
 
     async def asked(self, ctx: ServerContext, uuid: str, text: str) -> None:
         """/quests from the Companion mod: "/quests" lists, "/quests claim
-        <number>" claims. The server names the player by id, so nobody can
-        ask for someone else."""
+        <number>" claims and "/quests suggest <idea>" sends an idea. The
+        server names the player by id, so nobody can ask for someone else."""
         player = self.db.query_one(
             "SELECT username, uuid, online FROM players WHERE server_id = ? AND uuid = ? "
             "AND online = 1",
@@ -1326,7 +1350,7 @@ class Quests:
         )
         words = text.split()
         asked = words[0].lower() if words else "list"
-        command = {"list": "!quests", "claim": "!claim"}.get(asked, "")
+        command = {"list": "!quests", "claim": "!claim", "suggest": "!suggest"}.get(asked, "")
         await self._answer(ctx, player, [command, *words[1:]], SLASH_SAY)
 
     async def _answer(
@@ -1350,8 +1374,12 @@ class Quests:
             elif words[0].lower() == "!claim":
                 number = words[1] if len(words) > 1 else ""
                 lines = [await self._chat_claim(ctx, player, number, say)]
+            elif words[0].lower() == "!suggest":
+                lines = [await self._chat_suggest(ctx, player, " ".join(words[1:]), say)]
             else:
                 lines = [f"{say['list']} lists the quests here. {say['claim']} 1 claims quest 1."]
+                if self.ideas_on(ctx.server_id):
+                    lines.append(f"{say['suggest']} and your idea sends a quest idea.")
         except (QuestError, PlayerActionError, CommandError) as exc:
             lines = [str(exc)]
         for line in lines:
@@ -1437,6 +1465,29 @@ class Quests:
             return await self._count_items(quest, ctx, [player], period)
         await self._send_claim(ctx, quest, member, name, uuid, period)
         return f"Sent. The owner or a moderator of {ctx.name} will look at it."
+
+    async def _chat_suggest(
+        self, ctx: ServerContext, player: dict[str, Any], title: str, say: dict[str, str]
+    ) -> str:
+        """!suggest: the idea goes in the same list as /quest suggest on
+        Discord. A linked player counts as their Discord member."""
+        if not title and self.ideas_on(ctx.server_id):
+            return f"Say {say['suggest']} and your quest idea, like {say['suggest']} Build a lighthouse."
+        uuid, name = str(player["uuid"]), player["username"]
+        link = self.db.query_one(
+            "SELECT discord_id FROM discord_links WHERE uuid = ? ORDER BY linked_at LIMIT 1",
+            (uuid,),
+        )
+        member = link["discord_id"] if link else GAME_PLAYER + uuid
+        self.suggest(ctx, member, name, title, "", None)
+        await ctx.bus.publish(
+            Event(
+                type="quest_suggested",
+                message=f"{name} suggested a quest in the game",
+                data={"discord_name": name, "title": title},
+            )
+        )
+        return f"Thanks! The owner and moderators of {ctx.name} will see your idea."
 
     async def whisper(self, ctx: ServerContext, name: str, words: str) -> None:
         """A message in the game's chat that only this player sees (tellraw)."""

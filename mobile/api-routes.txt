@@ -257,6 +257,7 @@ DELETE /api/servers/{server_id}/quests/{quest_id}
 POST /api/servers/{server_id}/quests/claims/{claim_id}
 GET /api/servers/{server_id}/quests/claims/{claim_id}/screenshot
 DELETE /api/servers/{server_id}/quests/suggestions/{suggestion_id}
+PUT /api/servers/{server_id}/quests/ideas
 PUT /api/servers/{server_id}/quests/features/{key}
 POST /api/servers/{server_id}/quests/features/{key}/install
 POST /api/servers/{server_id}/quests/features/{key}/swap

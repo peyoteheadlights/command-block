@@ -165,6 +165,12 @@ class CommunityTest {
     }
 
     @Test
+    fun `player quest ideas read as off unless the agent says on`() {
+        assertFalse(quests.playerIdeas)
+        assertTrue(json.decodeFromString(QuestsPage.serializer(), """{"player_ideas": true}""").playerIdeas)
+    }
+
+    @Test
     fun `a server that can't check every kind says so`() {
         val hint = Community.goalHint(strings, "playtime", quests.kinds)
         assertTrue(hint.endsWith(strings.t("quests.limited_kinds")))

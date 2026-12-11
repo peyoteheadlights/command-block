@@ -675,7 +675,10 @@ class Bot:
             names = self.server_names(gid)
             if not channel or not names:
                 continue
-            words = progress.board([(names[sid], quests.board(sid)) for sid in sorted(names)])
+            words = progress.board(
+                [(names[sid], quests.board(sid)) for sid in sorted(names)],
+                ideas=any(quests.ideas_on(sid) for sid in names),
+            )
             post = boards.get(channel) or {}
             if post.get("words") == words:
                 continue

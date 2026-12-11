@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -119,6 +120,13 @@ private fun LazyListScope.questsPart(
                 },
             )
             Buttons(presses, quests.busy != null)
+        }
+    }
+    item {
+        Card {
+            Item(t("quests.player_ideas"), trailing = {
+                Switch(checked = page.playerIdeas, enabled = quests.busy == null, onCheckedChange = quests::letPlayersSuggest)
+            })
         }
     }
     if (page.suggestions.isNotEmpty()) item { SectionTitle(t("quests.ideas")) }

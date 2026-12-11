@@ -81,6 +81,8 @@ class QuestPages(
 
     fun turnDown(ideaId: Long) = quests("idea:$ideaId") { it.turnDownIdea(serverId, ideaId) }
 
+    fun letPlayersSuggest(on: Boolean) = quests("ideas") { it.letPlayersSuggest(serverId, on) }
+
     fun showScreenshot(claimId: Long) = work("shot:$claimId") { c ->
         val shot = c.claimScreenshot(serverId, claimId)
         val bytes = runCatching { java.util.Base64.getDecoder().decode(shot.image) }.getOrNull()

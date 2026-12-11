@@ -115,6 +115,10 @@ extension AgentClient {
         try await call("DELETE", room(serverId) + "/quests/suggestions/\(ideaId)", as: QuestsPage.self)
     }
 
+    public func letPlayersSuggest(serverId: String, on: Bool) async throws -> QuestsPage {
+        try await call("PUT", room(serverId) + "/quests/ideas", body: try AgentClient.encode(["on": on]), as: QuestsPage.self)
+    }
+
     public func questEvents(serverId: String) async throws -> EventsPage {
         try await call("GET", room(serverId) + "/quests/events", as: EventsPage.self)
     }
