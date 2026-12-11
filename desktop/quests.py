@@ -5,8 +5,8 @@ Discord), "done" claims to approve with their screenshot, quest ideas from
 each Discord server it's set up in. Community events: events and polls
 (desktop/events.py). Roleplay features: each feature with what it does,
 turned on or off here (Manage mods too), greyed with the reason where it
-can't run. For the owner and people with Manage quests; the agent checks
-that too."""
+can't run, and the Races and character cards of players. For the owner and
+people with Manage quests; the agent checks that too."""
 
 from __future__ import annotations
 
@@ -235,6 +235,12 @@ class QuestsPage(Page):
         self.column.addWidget(self.money_card)
         self.boss_card = self.boss_form()
         self.column.addWidget(self.boss_card)
+        self.race_card = self.race_form()
+        self.column.addWidget(self.race_card)
+        self.cards, layout = card(text("quests.cards.title"), box=False)
+        self.card_rows = label(kind="muted")
+        layout.addWidget(self.card_rows)
+        self.column.addWidget(self.cards)
         self.titles, layout = card(text("quests.titles_held"), box=False)
         self.title_rows = label(kind="muted")
         layout.addWidget(self.title_rows)
@@ -275,6 +281,7 @@ class QuestsPage(Page):
         refill(self.feature_rows, [self.feature_row(f) for f in data.get("features") or []])
         self.show_money(data)
         self.show_bosses(data)
+        self.show_races(data)
 
     def guide_box(self, data: dict) -> QWidget:
         """The guide box "How quests work on this server", by the server's type, with
@@ -680,6 +687,142 @@ class QuestsPage(Page):
 
         body = {"boss": self.boss.currentData(), "player": self.boss_player.text()}
         self.ask("POST", "/quests/bosses", done, failed, body=body)
+
+    # ------------------------------------------------------------ Races and character cards
+    def race_form(self) -> QFrame:
+        """The races: each one's name and stat changes (in percent), Add
+        race, Name tag only, and who picked what with Reset. Shown while
+        Races is on."""
+        frame, layout = card(text("quests.races.title"))
+        self.race_note = label(kind="muted")
+        layout.addWidget(self.race_note)
+        self.race_grid = QGridLayout()
+        layout.addLayout(self.race_grid)
+        self.race_inputs: list[tuple[str | None, QLineEdit, dict[str, QSpinBox]]] = []
+        self.race_tag_only = QCheckBox(text("quests.races.name_tag_only"))
+        layout.addWidget(self.race_tag_only)
+        self.race_problem = label(kind="problem")
+        self.race_problem.hide()
+        layout.addWidget(self.race_problem)
+        row = QHBoxLayout()
+        self.race_add = push(text("quests.races.add"), "plain")
+        self.race_add.clicked.connect(
+            lambda: self.race_line({"key": None, "name": "", "stats": {}})
+        )
+        save = push(text("quests.races.save"), "primary")
+        save.clicked.connect(self.save_races)
+        row.addWidget(save)
+        row.addWidget(self.race_add)
+        row.addStretch()
+        layout.addLayout(row)
+        layout.addWidget(label(text("quests.races.picks"), "sub"))
+        self.pick_rows = QVBoxLayout()
+        layout.addLayout(self.pick_rows)
+        frame.hide()
+        return frame
+
+    def show_races(self, data: dict) -> None:
+        on = {f["key"] for f in data.get("features") or [] if f["state"] == "on"}
+        races = data.get("races") or {}
+        self.race_card.setVisible("races" in on and bool(races))
+        cards = [c for c in data.get("cards") or [] if c["name"] or c["class"] or c["story"]]
+        self.cards.setVisible("character_cards" in on and bool(cards))
+        self.card_rows.setText(
+            "\n".join(
+                text(
+                    "quests.cards.row",
+                    player=c["player"],
+                    name=c["name"] or "-",
+                    role=c["class"] or "-",
+                    story=c["story"],
+                )
+                for c in cards
+            )
+        )
+        if not races:
+            return
+        self.race_stats = races["stats"]
+        self.race_most = races["most"]
+        self.race_note.setText(races.get("note") or "")
+        self.race_note.setVisible(bool(races.get("note")))
+        while self.race_grid.count():
+            old = self.race_grid.takeAt(0).widget()
+            if old is not None:
+                old.setParent(None)
+        self.race_grid.addWidget(label(text("quests.races.name"), "sub"), 0, 0)
+        for i, stat in enumerate(self.race_stats, start=1):
+            self.race_grid.addWidget(label(stat["name"], "sub"), 0, i)
+        self.race_inputs = []
+        for race in races["races"]:
+            self.race_line(race)
+        self.race_tag_only.setChecked(races["name_tag_only"])
+        self.race_problem.hide()
+        refill(
+            self.pick_rows,
+            [self.pick_row(p, races["races"]) for p in races["picks"]]
+            or [label(text("quests.races.no_picks"), "muted")],
+        )
+
+    def race_line(self, race: dict) -> None:
+        """One race in the grid: its name, then a percent box for each stat."""
+        if len(self.race_inputs) >= 12:
+            return
+        line = len(self.race_inputs) + 1
+        name = QLineEdit(race["name"])
+        name.setMaxLength(20)
+        name.setPlaceholderText(text("quests.races.new_name"))
+        name.setAccessibleName(text("quests.races.name"))
+        self.race_grid.addWidget(name, line, 0)
+        boxes: dict[str, QSpinBox] = {}
+        for i, stat in enumerate(self.race_stats, start=1):
+            box = QSpinBox()
+            box.setRange(-self.race_most, self.race_most)
+            box.setSuffix("%")
+            box.setValue(race["stats"].get(stat["key"], 0))
+            box.setAccessibleName(
+                f"{race['name'] or text('quests.races.new_name')}: {stat['name']}"
+            )
+            self.race_grid.addWidget(box, line, i)
+            boxes[stat["key"]] = box
+        self.race_inputs.append((race["key"], name, boxes))
+        self.race_add.setEnabled(len(self.race_inputs) < 12)
+
+    def pick_row(self, pick: dict, races: list[dict]) -> QFrame:
+        row = Row()
+        race = next((r["name"] for r in races if r["key"] == pick["race"]), pick["race"])
+        row.line.addWidget(label(text("quests.races.pick", player=pick["player"], race=race)))
+        row.line.addStretch()
+        reset = push(text("quests.races.reset"), "plain")
+        reset.setAccessibleName(f"{text('quests.races.reset')}: {pick['player']}")
+        reset.clicked.connect(
+            lambda: self.ask("DELETE", f"/quests/races/picks/{pick['uuid']}", self.show_quests)
+        )
+        row.line.addWidget(reset)
+        return row
+
+    def save_races(self) -> None:
+        body = {
+            "races": [
+                {
+                    "key": key,
+                    "name": name.text(),
+                    "stats": {k: box.value() for k, box in boxes.items() if box.value()},
+                }
+                for key, name, boxes in self.race_inputs
+                if key or name.text().strip()  # an empty new line is left out
+            ],
+            "name_tag_only": self.race_tag_only.isChecked(),
+        }
+
+        def done(data: dict) -> None:
+            self.say(text("quests.races.saved"))
+            self.show_quests(data)
+
+        def failed(exc: Exception) -> None:
+            self.race_problem.setText(str(exc))
+            self.race_problem.show()
+
+        self.ask("PUT", "/quests/races", done, failed, body=body)
 
     def answer(self, c: dict, answer: str) -> None:
         self.ask("POST", f"/quests/claims/{c['id']}", self.show_quests, body={"answer": answer})

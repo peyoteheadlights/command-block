@@ -286,6 +286,10 @@ def player_command(cmd: str, players: list[str]) -> str | None:
             return "No entity was found"
         name = parts[5].split(":")[-1].replace("_", " ").title()
         return f"Summoned new {name}"
+    if word == "attribute" and len(parts) == 6 and parts[3:5] == ["base", "set"]:
+        if parts[1] not in players:
+            return "No entity was found"
+        return f"Base value for attribute {parts[2]} for entity {parts[1]} set to {parts[5]}"
     if word == "pardon" and len(parts) == 2:
         name = parts[1]
         entries = read_list("banned")

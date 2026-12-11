@@ -124,6 +124,7 @@ def task(quest: dict[str, Any]) -> str:
         "bounty": f"defeat {escape(goal)} {count:,} times",
         "boss": f"defeat the boss {short_id(goal)} {count:,} times",
         "event": f"come to {count:,} events",
+        "card": "fill in their character card",
     }[quest["kind"]]
 
 

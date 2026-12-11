@@ -260,6 +260,8 @@ DELETE /api/servers/{server_id}/quests/suggestions/{suggestion_id}
 PUT /api/servers/{server_id}/quests/features/{key}
 PUT /api/servers/{server_id}/quests/money
 POST /api/servers/{server_id}/quests/bosses
+PUT /api/servers/{server_id}/quests/races
+DELETE /api/servers/{server_id}/quests/races/picks/{uuid}
 GET /api/servers/{server_id}/quests/events
 POST /api/servers/{server_id}/quests/events
 DELETE /api/servers/{server_id}/quests/events/{event_id}

@@ -10,13 +10,13 @@ import base64
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from ... import coins, roleplay, roleplay_extras
+from ... import characters, coins, roleplay, roleplay_extras
 from ...quests import QuestError, allowed_kinds
 from ...security.auth import AuthError, Principal
 from ...security.permissions import MODS_MANAGE, QUESTS_MANAGE, check, require
 from ..deps import audit, get_server
 from ..responses import QuestScreenshot, QuestsPage
-from .models import BossSummon, FeatureTurn, MoneySettings, NewQuest, QuestAnswer
+from .models import BossSummon, FeatureTurn, MoneySettings, NewQuest, QuestAnswer, RaceSettings
 
 router = APIRouter(prefix="/quests")
 
@@ -55,6 +55,7 @@ def page_of(ctx, principal: Principal) -> dict:
         "features": roleplay.listed(ctx, locked_reason(ctx, principal)),
         "money": coins.page(ctx),
         **roleplay_extras.page(ctx),
+        **characters.page(ctx),
         "bot": connected,
         "guilds": guilds,
         **guide_of(ctx),
@@ -219,6 +220,8 @@ async def turn_feature(
     )
     if payload.on:  # rewards that waited while it was off
         ctx.core.quests.spawn(ctx.core.quests.give_waiting(ctx))
+    if key == "races":  # stats on or back to normal
+        ctx.core.quests.characters.sync_everyone(ctx)
     return page_of(ctx, principal)
 
 
@@ -254,3 +257,38 @@ async def summon_boss(
         raise HTTPException(status_code=400, detail=str(exc)) from None
     audit(ctx, request, "boss_summoned", target=f"{payload.boss} next to {payload.player}")
     return {**page_of(ctx, principal), "said": said}
+
+
+@router.put("/races", response_model=QuestsPage)
+async def change_races(
+    payload: RaceSettings,
+    request: Request,
+    principal: Principal = Depends(require(QUESTS_MANAGE)),
+    ctx=Depends(get_server),
+):
+    """Renames, adds or changes races (Races roleplay feature). Online
+    players get their new stats right away."""
+    try:
+        now = characters.change(ctx, payload.model_dump(), principal.user)
+    except characters.CharactersError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    audit(ctx, request, "race_settings", target=", ".join(r["name"] for r in now["races"]))
+    ctx.core.quests.characters.sync_everyone(ctx)
+    return page_of(ctx, principal)
+
+
+@router.delete("/races/picks/{uuid}", response_model=QuestsPage)
+async def reset_race(
+    uuid: str,
+    request: Request,
+    principal: Principal = Depends(require(QUESTS_MANAGE)),
+    ctx=Depends(get_server),
+):
+    """Lets a player pick their race again; their stats go back to normal."""
+    try:
+        name = characters.reset(ctx, uuid)
+    except characters.CharactersError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from None
+    audit(ctx, request, "race_reset", target=name)
+    ctx.core.quests.spawn(ctx.core.quests.characters.sync(ctx, uuid))
+    return page_of(ctx, principal)

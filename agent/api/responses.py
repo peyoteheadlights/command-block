@@ -3473,6 +3473,14 @@ class QuestsPage(Open):
         description="Entry-only events still coming up, for an event entry reward: id, title, "
         "starts_at"
     )
+    races: dict[str, Any] = Field(
+        description="Races: races (key, name, stats as percents), name_tag_only, note (why "
+        "stats can't change here, or null), most (the biggest percent), stats (key, name) and "
+        "picks (uuid, player, race, picked_at)"
+    )
+    cards: list[dict[str, Any]] = Field(
+        description="Character cards: uuid, player, name, class, story"
+    )
     said: str | None = Field(
         None, description="After summoning a boss: what happened (POST /quests/bosses only)"
     )

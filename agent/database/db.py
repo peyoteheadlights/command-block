@@ -957,6 +957,41 @@ MIGRATIONS: list[tuple[int, str]] = [
         ALTER TABLE game_events ADD COLUMN entry_only INTEGER NOT NULL DEFAULT 0;
         """,
     ),
+    (
+        33,
+        """
+        -- Races and Character cards (agent/characters.py).
+        -- race_settings: the owner's races (JSON list of key, name and
+        -- stats in percent) and "Name tag only". No row: the four starters.
+        CREATE TABLE race_settings (
+            server_id TEXT PRIMARY KEY,
+            races TEXT NOT NULL,
+            name_tag_only INTEGER NOT NULL DEFAULT 0,
+            changed_at REAL,
+            changed_by TEXT
+        );
+        -- A player's race. race NULL: a moderator reset it, so they can pick
+        -- again. applied: the stats last set on the player (JSON, stat key
+        -- -> value), so a change only sends what is different.
+        CREATE TABLE race_picks (
+            server_id TEXT NOT NULL,
+            uuid TEXT NOT NULL,
+            race TEXT,
+            picked_at REAL,
+            applied TEXT NOT NULL DEFAULT '{}',
+            PRIMARY KEY (server_id, uuid)
+        );
+        CREATE TABLE character_cards (
+            server_id TEXT NOT NULL,
+            uuid TEXT NOT NULL,
+            name TEXT NOT NULL DEFAULT '',
+            class TEXT NOT NULL DEFAULT '',
+            story TEXT NOT NULL DEFAULT '',
+            updated_at REAL,
+            PRIMARY KEY (server_id, uuid)
+        );
+        """,
+    ),
 ]
 
 

@@ -520,6 +520,22 @@ def test_roleplay_extras_only_send_their_templates():
             roleplay_extras.check_title(wrong)
 
 
+def test_races_and_dice_only_send_their_templates():
+    """Races set fixed attributes with /attribute, and dice and !me lines
+    are one tellraw to everyone, filled with checked values and sent through
+    the player actions' validation, never straight to the console."""
+    from agent import characters
+
+    source = Path(characters.__file__).read_text(encoding="utf-8")
+    for forbidden in ("send_command", "subprocess", "os.system", "eval(", "exec("):
+        assert forbidden not in source, forbidden
+    words = [a.command.split(" ") for a in characters.JAVA.values()]
+    assert [w[0] for w in words] == ["attribute", "tellraw"]
+    assert words[0][3:5] == ["base", "set"] and words[1][1] == "@a"
+    names = {s.attribute for s in characters.STATS.values()}
+    assert names == {"max_health", "movement_speed", "attack_damage", "scale", "block_break_speed"}
+
+
 def test_coins_only_send_their_scoreboard_templates():
     """Coins and the coin shop send fixed scoreboard templates on their own
     objective (and the quests' item give), filled with checked values and

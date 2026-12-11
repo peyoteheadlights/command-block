@@ -276,3 +276,38 @@ def test_roleplay_rewards_and_the_boss_box_follow_their_features(
     button(page, "Summon").click()
     wait_for_window(qapp, lambda: page.boss_said.text())
     assert page.boss_said.text() in shown_text(page)
+
+
+def test_races_are_renamed_and_a_pick_is_reset_from_the_page(
+    qapp,
+    quests_page,
+    discord_http,  # noqa: F811
+):
+    from agent import characters
+
+    window, page, core = quests_page
+    assert not page.race_card.isVisibleTo(page)
+    turned = discord_http.put(
+        "/api/servers/survival/quests/features/races",
+        json={"on": True},
+        headers=owner(discord_http),
+    )
+    assert turned.status_code == 200, turned.text
+    ctx = core.servers["survival"]
+    race = characters.settings(ctx.db.db, ctx.server_id)["races"][0]
+    characters.pick(ctx.db.db, ctx.server_id, ALEX, race)
+    page.load()
+    wait_for_window(qapp, lambda: page.race_card.isVisibleTo(page))
+    wait_for_window(qapp, lambda: f"{ALEX}: {race['name']}" in shown_text(page))
+    # The first race gets a new name, then Add race gives an empty line
+    # that Save leaves out.
+    page.race_inputs[0][1].setText("Sky elf")
+    button(page, "Add race").click()
+    button(page, "Save races").click()
+    wait_for_window(
+        qapp, lambda: characters.settings(ctx.db.db, ctx.server_id)["races"][0]["name"] == "Sky elf"
+    )
+    assert len(characters.settings(ctx.db.db, ctx.server_id)["races"]) == len(characters.STARTERS)
+    named(page, QtWidgets.QPushButton, f"Reset: {ALEX}").click()
+    wait_for_window(qapp, lambda: characters.picked(ctx.db.db, ctx.server_id, ALEX)["race"] is None)
+    wait_for_window(qapp, lambda: "No one has picked a race yet." in shown_text(page))

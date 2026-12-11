@@ -34,7 +34,7 @@ from collections.abc import Collection
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import coins, levels, roleplay, roleplay_extras
+from . import characters, coins, levels, roleplay, roleplay_extras
 from .events import Event
 from .minecraft.commands import CommandError
 from .minecraft.playeractions import (
@@ -63,6 +63,7 @@ CHECKED = (
     "bounty",
     "boss",
     "event",
+    "card",
 )  # progress checked every minute
 REPEATS = ("once", "daily", "weekly", "monthly", "yearly")
 # Days in a row a login streak can ask for: no more than its period holds.
@@ -93,9 +94,11 @@ CHECK_EVERY = 60.0  # seconds between progress checks, with or without the bot
 
 # Said in the game's chat by a player with no Discord: "!quests" lists the
 # quests, "!claim <number>" joins one or says it's done, and "!shop" and
-# "!buy <number>" are the coin shop (agent/coins.py). Anything else starting
-# with "!" is left alone (other add-ons use "!" too).
-CHAT_COMMANDS = ("!quests", "!claim", "!shop", "!buy")
+# "!buy <number>" are the coin shop (agent/coins.py), and "!race", "!card",
+# "!roll" and "!me" are for roleplay (agent/characters.py). Anything else
+# starting with "!" is left alone (other add-ons use "!" too).
+ROLEPLAY_COMMANDS = ("!race", "!card", "!roll", "!me")
+CHAT_COMMANDS = ("!quests", "!claim", "!shop", "!buy", *ROLEPLAY_COMMANDS)
 CHAT_EVERY = 2.0  # seconds between one player's chat commands
 # Characters a console command can't carry; a private message drops them.
 NOT_SENDABLE_RE = re.compile(r"[`;&|<>$\r\n\0]")
@@ -312,6 +315,8 @@ def check_quest(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:
         raise QuestError("Pick how often the quest comes back.")
     if kind == "advancement" and repeat != "once":
         raise QuestError("An advancement is earned once, so that quest can't come back.")
+    if kind == "card" and repeat != "once":
+        raise QuestError("A card is filled in once, so that quest can't come back.")
     if kind == "streak" and repeat == "daily":
         raise QuestError("A day holds only one login day, so a streak quest can't come back daily.")
     goal = ""
@@ -336,7 +341,7 @@ def check_quest(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:
     except (TypeError, ValueError):
         count = 0
     top = {"items": MAX_ITEMS_HELD, "streak": STREAK_MOST.get(repeat)}.get(kind) or MAX_COUNT
-    if kind in ("advancement", "approval"):
+    if kind in ("advancement", "approval", "card"):
         count = 1
     elif not 1 <= count <= top:
         raise QuestError(f"The number to reach goes from 1 to {top:,}.")
@@ -374,6 +379,7 @@ class Quests:
         self._heard: dict[tuple[str, str], float] = {}  # (server, uuid) -> last chat command
         self.coins = coins.Coins(self)
         self.extras = roleplay_extras.Extras(self)
+        self.characters = characters.Characters(self)
         # A reward still "sending" was cut off by a stop: maybe given, maybe
         # not, so it is never sent again (same as no answer below).
         self.db.execute(
@@ -648,6 +654,8 @@ class Quests:
                 )
             elif kind == "event":
                 out[uuid] = roleplay_extras.events_joined(self.db, ctx.server_id, uuid)
+            elif kind == "card":
+                out[uuid] = int(characters.filled(self.db, ctx.server_id, uuid))
             elif kind in FROM_FILES:
                 sections, earned, saved_at = await self._read(ctx, uuid)
                 if saved_at:
@@ -710,7 +718,7 @@ class Quests:
 
     @staticmethod
     def progress(quest: dict[str, Any], numbers: dict[str, int], start: dict[str, int]) -> int:
-        if quest["kind"] == "advancement":
+        if quest["kind"] in ("advancement", "card"):
             return int(any(numbers.values()))
         gained = sum(max(v - start.get(uuid, v), 0) for uuid, v in numbers.items())
         return gained // 3600 if quest["kind"] == "playtime" else gained
@@ -1149,6 +1157,8 @@ class Quests:
         try:
             if words[0].lower() in ("!shop", "!buy"):
                 lines = await self.coins.heard(ctx, player, words)
+            elif words[0].lower() in ROLEPLAY_COMMANDS:
+                lines = await self.characters.heard(ctx, player, words)
             elif words[0].lower() == "!quests":
                 lines = self._chat_list(ctx, player["uuid"])
             else:
@@ -1264,12 +1274,16 @@ class Quests:
 
     async def handle(self, event: Event) -> None:
         """A player who joins gets the items, Minecraft XP and coins waiting
-        for them. A server that starts gets its coin scoreboard checked again."""
+        for them, and their race's stats. A server that starts gets its coin
+        scoreboard checked again."""
         if event.type == "server_started" and event.server_id:
             self.coins.forget(event.server_id)
             self.extras.forget(event.server_id)
         if event.type == "player_joined" and event.server_id in self.core.servers:
-            self.spawn(self.give_waiting(self.core.servers[event.server_id]))
+            ctx = self.core.servers[event.server_id]
+            self.spawn(self.give_waiting(ctx))
+            if event.data.get("uuid"):  # their race's stats, set again
+                self.spawn(self.characters.sync(ctx, str(event.data["uuid"])))
         if event.type == "player_died" and event.server_id in self.core.servers:
             roleplay_extras.player_died(self.core.servers[event.server_id], event)
 

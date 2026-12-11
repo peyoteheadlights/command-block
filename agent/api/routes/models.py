@@ -813,6 +813,7 @@ class NewQuest(BaseModel):
         "bounty",
         "boss",
         "event",
+        "card",
     ]
     goal: str = Field("", max_length=100)
     count: int = Field(1, ge=1, le=100_000)
@@ -832,6 +833,18 @@ class MoneySettings(BaseModel):
     name: str | None = Field(None, max_length=40)
     daily_cap: int | None = None
     shop: bool | None = None
+
+
+class RaceIn(BaseModel):
+    # No key: a new race. agent/characters.py checks each value.
+    key: str | None = Field(None, max_length=40)
+    name: str = Field(max_length=40)
+    stats: dict[str, int] = Field(default_factory=dict)
+
+
+class RaceSettings(BaseModel):
+    races: list[RaceIn] = Field(max_length=12)
+    name_tag_only: bool = False
 
 
 class BossSummon(BaseModel):

@@ -25,6 +25,9 @@ if TYPE_CHECKING:
 # What a server adds on, as the quests guide box names it.
 SERVER_TYPES = ("vanilla", "plugins", "mods", "bedrock")
 RULES = ("server_types", "dialects", "versions", "oldest_java", "pvp")
+CHAT_ONLY_JAVA = (
+    "Bedrock servers don't show chat in the console, so players can't use ! commands there."
+)
 
 
 class RoleplayError(ValueError):
@@ -126,6 +129,27 @@ FEATURES: dict[str, Feature] = {
                 "dialects": "Bedrock servers don't show when a boss is defeated, so it can't be counted.",
                 "oldest_java": "Boss events need Minecraft 1.13 or newer on Java servers.",
             },
+        ),
+        Feature(
+            key="races",
+            name="Races",
+            sentence=(
+                "Players pick a race once (Human, Elf, Dwarf, Orc or the owner's own), "
+                "with small stat changes or as a name only."
+            ),
+            dialects=("java",),
+            reasons={"dialects": CHAT_ONLY_JAVA},
+        ),
+        Feature(
+            key="character_cards",
+            name="Character cards and dice",
+            sentence=(
+                "Players fill in a character card, roll dice and act out lines in chat, "
+                "with a goal to fill in the card."
+            ),
+            goals=("card",),
+            dialects=("java",),
+            reasons={"dialects": CHAT_ONLY_JAVA},
         ),
     )
 }
