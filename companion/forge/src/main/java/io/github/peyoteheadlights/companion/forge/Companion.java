@@ -35,6 +35,7 @@ import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.network.CustomPayloadEvent;
 import net.minecraftforge.event.network.GatherLoginConfigurationTasksEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
@@ -103,6 +104,13 @@ public final class Companion {
             QuestHooks.died(event.getEntity(), event.getSource()); // never cancels the death
         });
         RegisterCommandsEvent.BUS.addListener(event -> QuestHooks.register(event.getDispatcher()));
+        // A right-click sends both; the same line twice is dropped. Neither takes the click.
+        PlayerInteractEvent.EntityInteractSpecific.BUS.addListener(event -> {
+            QuestHooks.used(event.getEntity(), event.getHand(), event.getTarget());
+        });
+        PlayerInteractEvent.EntityInteract.BUS.addListener(event -> {
+            QuestHooks.used(event.getEntity(), event.getHand(), event.getTarget());
+        });
         PlayerEvent.PlayerLoggedInEvent.BUS.addListener(event -> {
             String line = side == null ? null : side.joined(event.getEntity().getUUID());
             if (line != null) {
@@ -116,6 +124,9 @@ public final class Companion {
         });
         TickEvent.ServerTickEvent.Post.BUS.addListener(event -> {
             MinecraftServer server = event.server();
+            if (server.getTickCount() % 40 == 0) {
+                QuestHooks.explore(server.getPlayerList().getPlayers());
+            }
             if (side != null && server.getTickCount() % 20 == 0) { // once a second is enough
                 side.tick(server.getPlayerList().getPlayers().stream().map(Companion::online).toList());
                 joining.keySet().removeIf(connection -> !connection.isConnected()); // left mid-check

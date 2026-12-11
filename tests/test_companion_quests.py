@@ -71,10 +71,16 @@ def test_lines_a_player_could_type_are_not_read(said):
 def test_the_protocol_s_example_lines_are_read():
     text = (Path(__file__).parents[1] / "companion" / "PROTOCOL.md").read_text(encoding="utf-8")
     examples = re.findall(r"^Companion (?:events?|quests): .*$", text, re.MULTILINE)
-    assert len(examples) >= 3
+    assert len(examples) >= 5
     for line in examples:
         found = signals(f"[12:00:00] [Server thread/INFO] (Companion) {line}")
-        assert found.companion_events or found.companion_kill or found.companion_quests, line
+        assert (
+            found.companion_events
+            or found.companion_kill
+            or found.companion_npc
+            or found.companion_structure
+            or found.companion_quests
+        ), line
 
 
 # ------------------------------------------------------------ boss kills

@@ -31,6 +31,7 @@ final class QuestHooks implements Listener, BasicCommand {
         plugin.getServer().getPluginManager().registerEvents(hooks, plugin);
         plugin.getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS,
                 event -> event.registrar().register("quests", "Lists this server's quests and claims them.", hooks));
+        NpcHooks.start(plugin);
         hooks.log.info(QuestEvents.ON);
     }
 

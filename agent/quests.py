@@ -84,6 +84,8 @@ CHECKED = (
     "town",
     "skill",
     "spells",
+    "npc",
+    "dungeon",
 )  # progress checked every minute
 REPEATS = ("once", "daily", "weekly", "monthly", "yearly")
 # Days in a row a login streak can ask for: no more than its period holds.
@@ -181,6 +183,8 @@ CANT_CHECK = {
     "town": "Command Block can't see towns yet, so progress waits.",
     "skill": skillsmagic.CANT_CHECK,
     "spells": skillsmagic.CANT_COUNT_SPELLS,
+    "npc": roleplay_extras.NEEDS_COMPANION,
+    "dungeon": roleplay_extras.NEEDS_COMPANION,
 }
 # Count only: with a count of 0, clear takes nothing.
 ITEM_CHECK = Action(
@@ -429,6 +433,10 @@ def check_quest(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:
             goal = roleplay_extras.find_boss(wanted.get("goal")).key
         except roleplay_extras.ExtrasError as exc:
             raise QuestError(str(exc)) from None
+    elif kind == "npc":
+        goal = one_line(wanted.get("goal"), roleplay_extras.NPC_NAME_MAX, "NPC name").lower()
+        if not goal:
+            raise QuestError("Write the name of the NPC to talk to.")
     elif kind == "job":
         goal = job_of(wanted.get("goal"))
     elif kind == "skill":
@@ -443,7 +451,7 @@ def check_quest(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:
         "job": joblevels.MAX_LEVEL,
         "skill": skillsmagic.MAX_LEVEL,
     }.get(kind) or MAX_COUNT
-    if kind in ("advancement", "approval", "card", "town"):
+    if kind in ("advancement", "approval", "card", "town", "npc"):
         count = 1
     elif not 1 <= count <= top:
         raise QuestError(f"The number to reach goes from 1 to {top:,}.")
@@ -775,10 +783,12 @@ class Quests:
                 out[uuid] = int(account["sessions"] or 0)
             elif kind == "streak":  # the day counting starts from
                 out[uuid] = datetime.date.today().toordinal()
-            elif kind in ("bounty", "boss"):
+            elif kind in ("bounty", "boss", "npc"):
                 out[uuid] = roleplay_extras.counted(
                     self.db, ctx.server_id, uuid, kind, quest["goal"]
                 )
+            elif kind == "dungeon":
+                out[uuid] = roleplay_extras.dungeons_found(self.db, ctx.server_id, uuid)
             elif kind == "event":
                 out[uuid] = roleplay_extras.events_joined(self.db, ctx.server_id, uuid)
             elif kind == "card":
@@ -802,6 +812,8 @@ class Quests:
                 else:
                     out[uuid] = levels.get(quest["goal"], 0)
             elif kind in ("sales", "town", "spells"):
+                self._cant_check[quest["id"]] = CANT_CHECK[kind]
+            if kind in ("npc", "dungeon") and not ctx.companion_kills:
                 self._cant_check[quest["id"]] = CANT_CHECK[kind]
             elif kind in FROM_FILES:
                 sections, earned, saved_at = await self._read(ctx, uuid)

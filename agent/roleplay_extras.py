@@ -17,6 +17,10 @@ commands sent through the player actions' validation.
 
 Bedrock Dedicated Server prints no deaths to its console, so Bounties and
 Boss events are Java only.
+
+The "Talk to NPC X" and "Find dungeons" goals of NPCs and Dungeons (which
+need a plugin or mod, agent/roleplay_mods.py) are counted here too, from the
+Companion mod's events (companion/PROTOCOL.md).
 """
 
 from __future__ import annotations
@@ -54,6 +58,10 @@ DOUBLED = {
 }  # reward kind -> its number
 # The end of a death message that names who did it: "was slain by Steve",
 # "was shot by Steve using [Bow]", "burned to death whilst fighting Steve".
+NPC_NAME_MAX = 64  # the Companion mod cuts names to this
+NEEDS_COMPANION = "Progress waits until the Companion mod is on the server: only it can see this."
+# Where the dungeons mods keep their structures: Dungeons and Taverns, YUNG's.
+DUNGEON_NAMESPACES = ("nova_structures", "betterdungeons")
 KILLED_BY_RE = re.compile(rf"\b(?:by|fighting) (?P<killer>{PLAYER})(?: using .+)?$")
 
 
@@ -151,6 +159,15 @@ def counted(db, server_id: str, uuid: str, kind: str, goal: str) -> int:
     return int(row["count"]) if row else 0
 
 
+def dungeons_found(db, server_id: str, uuid: str) -> int:
+    """Dungeons the player has been in, each counted once."""
+    row = db.query_one(
+        "SELECT COUNT(*) AS n FROM goal_counts WHERE server_id = ? AND uuid = ? AND kind = ?",
+        (server_id, uuid, "dungeon_seen"),
+    )
+    return int(row["n"]) if row else 0
+
+
 def events_joined(db, server_id: str, uuid: str) -> int:
     """Events on this server the player came to (attendance is kept per
     Discord member, so it needs the player's account linked)."""
@@ -216,6 +233,27 @@ def boss_killed(ctx: ServerContext, uuid: str, entity: str, name: str) -> None:
     if counted_at is not None and time.monotonic() - counted_at < SAME_KILL:
         return  # its death line, read just before, counted this kill
     bump(ctx.db.db, ctx.server_id, uuid, "boss", boss.key)
+
+
+def npc_talked(ctx: ServerContext, uuid: str, name: str) -> None:
+    """The Companion mod's NPC event: a player talked to (right-clicked) an
+    NPC. Counts for their "Talk to NPC X" quests."""
+    ctx.companion_kills = True
+    if is_working(ctx, "npcs"):
+        bump(ctx.db.db, ctx.server_id, uuid, "npc", " ".join(name.split()).lower())
+
+
+def structure_entered(ctx: ServerContext, uuid: str, structure: str, x: int, z: int) -> None:
+    """The Companion mod's structure event: a player walked into a structure
+    (the mod tells once per structure). A dungeons mod's structure counts for
+    their "Find dungeons" quests; one place is kept once, by where it starts."""
+    ctx.companion_kills = True
+    if structure.partition(":")[0] in DUNGEON_NAMESPACES and is_working(ctx, "dungeons"):
+        ctx.db.db.execute(
+            "INSERT OR IGNORE INTO goal_counts (server_id, uuid, kind, goal, count) "
+            "VALUES (?, ?, ?, ?, 1)",
+            (ctx.server_id, uuid, "dungeon_seen", f"{structure} {x} {z}"),
+        )
 
 
 # -- double-reward hour ----------------------------------------------------------------------

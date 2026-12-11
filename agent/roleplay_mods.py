@@ -2,13 +2,15 @@
 Paper, JobsAddon on Fabric and NeoForge; Land claims, Player shops and
 Towns need GriefPrevention or Open Parties and Claims, QuickShop-Hikari and
 KingdomsX; Skills needs AuraSkills or LevelZ; Magic needs MagicSpells, or
-Spell Engine with Wizards).
+Spell Engine with Wizards; NPCs needs FancyNpcs or Easy NPC; Dungeons needs
+Dungeons and Taverns).
 
 On a mods server some features can use another mod instead (an option):
-Magic can use Iron's Spells 'n Spellbooks or Ars Nouveau, and Races can
-come from Origins. Which Minecraft versions an option has is looked up on
-Modrinth, so a new release shows as soon as Modrinth has it. An option with
-no version for this server is greyed out with the version it needs.
+Magic can use Iron's Spells 'n Spellbooks or Ars Nouveau, Dungeons can use
+YUNG's Better Dungeons, and Races can come from Origins. Which Minecraft
+versions an option has is looked up on Modrinth, so a new release shows as
+soon as Modrinth has it. An option with no version for this server is
+greyed out with the version it needs.
 
 Turning one on first answers with a download card: one row per file to add,
 with its size, license and source, and whether players must install it
@@ -167,6 +169,34 @@ NEEDED: dict[str, dict[str, tuple[Needed, ...]]] = {
             ),
         ),
     },
+    "npcs": {
+        "plugins": (
+            Needed(
+                "fancynpcs",
+                "FancyNpcs",
+                "Lets you place NPCs that players can talk to.",
+                ("fancynpcs",),
+            ),
+        ),
+        "mods": (
+            Needed(
+                "easy-npc",
+                "Easy NPC",
+                "Lets you place NPCs that players can talk to.",
+                ("easy_npc_bundle", "easy_npc"),
+            ),
+        ),
+    },
+    "dungeons": {
+        "mods": (
+            Needed(
+                "dungeons-and-taverns",
+                "Dungeons and Taverns",
+                "Adds dungeons, taverns and towers to new parts of the world.",
+                ("mr_dungeons_andtaverns",),
+            ),
+        ),
+    },
 }
 
 
@@ -181,6 +211,21 @@ class Option:
 
 
 OPTIONS: dict[str, tuple[Option, ...]] = {
+    "dungeons": (
+        Option(
+            "yungs_better_dungeons",
+            "YUNG's Better Dungeons",
+            "Bigger underground dungeons with their own monsters and loot.",
+            (
+                Needed(
+                    "yungs-better-dungeons",
+                    "YUNG's Better Dungeons",
+                    "Adds bigger underground dungeons with their own monsters and loot.",
+                    ("betterdungeons",),
+                ),
+            ),
+        ),
+    ),
     "magic": (
         Option(
             "irons_spells",

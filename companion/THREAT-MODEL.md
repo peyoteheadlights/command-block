@@ -61,6 +61,7 @@ registries don't match the server's.
 | 17 | Elevation | A stranger joining a plain Bedrock server behind WaterdogPE (playit.gg), where the server itself must run with its allow list and online mode off | The WaterdogPE plugin turns away anyone not signed in to Xbox or not on the server's `allowlist.json`, before they reach the server. Both files are read for every join; one it can't read turns everyone away. It logs a ready line when it loads, and the agent stops WaterdogPE if playit's "Registered" line comes without it (WaterdogPE only logs a plugin that fails to load) | `waterdog/AllowListTest`, `tests/test_waterdog.py` |
 | 18 | Spoofing | A Java player pretending to be a Bedrock player to skip the check | Only Floodgate's own answer counts, and Floodgate only trusts Geyser's encrypted handshake (its `key.pem`); without Floodgate nobody is skipped, and if Floodgate can't answer the player is checked like anyone | `BedrockTest`, `ServerSideTest.bedrockPlayersAreNeverChecked` |
 | 19 | Spoofing | A player faking a quest event (a boss kill, or `/quests` for someone else) by typing it in chat, `/say`, `/me` or a mob's name | The agent only trusts what the server's own side writes to its log: each line must start the log message (chat and `/say` lines start with the player's name), the player is the id the server gives them, never typed text, and mob names and `/quests` words lose control characters so they can't start a new line. A kill counts only when both the mob type and its name are a boss's, and with kill events on a name-tagged mob's death line no longer counts | `QuestEventsTest`, `tests/test_companion_quests.py` |
+| 20 | Spoofing | A player faking a "talk to an NPC" or "find dungeons" goal: renaming an entity with a name tag, typing the line in chat, or filling the log with clicks | Only Easy NPC entities (their `easy_npc` type, which players can't change) and FancyNpcs NPCs (their `/npc create` name) log an npc line, under the player's server id. Names lose control characters. Structure lines come from the world's own structure data, and only the dungeon mods' structures count, each place once. The same line waits 10 seconds (NPCs) or 30 minutes (structures) before it logs again. An Easy NPC whose name a player can set with a name tag could still pass as another NPC: owners should name their NPCs | `QuestEventsTest`, `tests/test_roleplay_npcs_dungeons.py` |
 
 ## Known risks we accept, or fix later
 
@@ -131,3 +132,6 @@ registries don't match the server's.
 - **2026-12-11, quest events.** Read: `QuestEvents`, the four server
   sides' kill and `/quests` hooks, and the agent's log parser. Added
   threat 19.
+- **2026-12-11, NPC and structure events.** Read: `QuestEvents.npc`,
+  `structure` and `Quiet`, the Paper FancyNpcs hook, the mods' entity
+  click and structure hooks, and the agent's log parser. Added threat 20.

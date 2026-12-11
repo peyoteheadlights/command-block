@@ -132,6 +132,14 @@ COMPANION_KILL_RE = re.compile(
     rf"^(?:\[CommandBlockCompanion\] )?Companion event: kill (?P<uuid>{COMPANION_ID}) "
     r"(?P<entity>[a-z0-9_.-]+:[a-z0-9_./-]+) (?P<name>[^\x00-\x1f]{1,64})$"
 )
+COMPANION_NPC_RE = re.compile(
+    rf"^(?:\[CommandBlockCompanion\] )?Companion event: npc (?P<uuid>{COMPANION_ID}) "
+    r"(?P<name>[^\x00-\x1f]{1,64})$"
+)
+COMPANION_STRUCTURE_RE = re.compile(
+    rf"^(?:\[CommandBlockCompanion\] )?Companion event: structure (?P<uuid>{COMPANION_ID}) "
+    r"(?P<structure>[a-z0-9_.-]+:[a-z0-9_./-]+) (?P<x>-?\d{1,9}) (?P<z>-?\d{1,9})$"
+)
 COMPANION_QUESTS_RE = re.compile(
     rf"^(?:\[CommandBlockCompanion\] )?Companion quests: (?P<uuid>{COMPANION_ID})"
     r"(?: (?P<words>[^\x00-\x1f]{1,100}))?$"
@@ -313,10 +321,14 @@ class ParsedSignals:
     list_header: tuple[int, int] | None = None
     # (name, passed, the modpack version they have or None): the Companion's check.
     companion_check: tuple[str, bool, str | None] | None = None
-    # The Companion's quest lines: it's reporting kills, a kill
-    # (player id, mob type, mob name) and /quests (player id, what followed).
+    # The Companion's quest lines: it's reporting events, a kill
+    # (player id, mob type, mob name), an NPC talked to (player id, NPC name),
+    # a structure walked into (player id, structure id, where it starts: x, z)
+    # and /quests (player id, what followed).
     companion_events: bool = False
     companion_kill: tuple[str, str, str] | None = None
+    companion_npc: tuple[str, str] | None = None
+    companion_structure: tuple[str, str, int, int] | None = None
     companion_quests: tuple[str, str] | None = None
     extras: dict = field(default_factory=dict)
 
@@ -393,6 +405,15 @@ def extract_signals(line: ConsoleLine, dialect: str = "java") -> ParsedSignals:
         sig.named_death = m.group("said")
     elif line.source == "stdout" and (m := COMPANION_KILL_RE.match(said)):
         sig.companion_kill = (m.group("uuid"), m.group("entity"), m.group("name"))
+    elif line.source == "stdout" and (m := COMPANION_NPC_RE.match(said)):
+        sig.companion_npc = (m.group("uuid"), m.group("name"))
+    elif line.source == "stdout" and (m := COMPANION_STRUCTURE_RE.match(said)):
+        sig.companion_structure = (
+            m.group("uuid"),
+            m.group("structure"),
+            int(m.group("x")),
+            int(m.group("z")),
+        )
     elif line.source == "stdout" and (m := COMPANION_QUESTS_RE.match(said)):
         sig.companion_quests = (m.group("uuid"), m.group("words") or "")
     elif line.source == "stdout" and COMPANION_EVENTS_RE.match(said):

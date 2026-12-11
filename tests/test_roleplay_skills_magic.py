@@ -34,6 +34,7 @@ PROJECTS = {
     "irons-spells-n-spellbooks": (("forge", "neoforge"), (OLD,), True),
     "ars-nouveau": (("forge", "neoforge"), (OLD,), True),
     "origins": (("fabric", "forge", "quilt"), (OLD,), True),
+    "yungs-better-dungeons": (("fabric", "forge", "neoforge"), (OLD,), True),
 }
 PLAYER_FILES = {"auraskills": "AuraSkills", "magicspells": "MagicSpells"}
 

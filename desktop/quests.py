@@ -40,7 +40,7 @@ if TYPE_CHECKING:
     from .window import MainWindow
 
 REPEATS = ("once", "daily", "weekly", "monthly", "yearly")
-NEEDS_GOAL = ("stat", "advancement", "items", "bounty", "boss", "job", "skill")
+NEEDS_GOAL = ("stat", "advancement", "items", "bounty", "boss", "job", "skill", "npc")
 SHOT_WIDTH = 320  # the screenshot as shown; the full picture stays on the PC
 
 
@@ -669,7 +669,7 @@ class QuestsPage(Page):
     def kind_changed(self, _index: int = 0) -> None:
         kind = self.kind.currentData() or "playtime"
         self.goal.setEnabled(kind in NEEDS_GOAL)
-        self.count.setEnabled(kind not in ("advancement", "approval", "town"))
+        self.count.setEnabled(kind not in ("advancement", "approval", "town", "npc"))
         hint = text(f"quests.goal_hint.{kind}")
         if kind in ("job", "skill"):
             hint += " " + ", ".join(self.data.get(f"{kind}s") or [])

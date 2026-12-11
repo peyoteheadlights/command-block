@@ -220,6 +220,10 @@ class ServerContext:
             roleplay_extras.boss_died(self, sig.named_death)
         if sig.companion_kill:
             roleplay_extras.boss_killed(self, *sig.companion_kill)
+        if sig.companion_npc:
+            roleplay_extras.npc_talked(self, *sig.companion_npc)
+        if sig.companion_structure:
+            roleplay_extras.structure_entered(self, *sig.companion_structure)
         if sig.companion_quests:
             self.core.quests.spawn(self.core.quests.asked(self, *sig.companion_quests))
         await self.core.whitelist.heard(self, line)

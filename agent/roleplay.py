@@ -234,6 +234,33 @@ FEATURES: dict[str, Feature] = {
                 "NeoForge (Spell Engine and others)."
             },
         ),
+        Feature(
+            key="npcs",
+            name="NPCs",
+            sentence=(
+                "Characters that stand in the world and talk to players, with a goal to "
+                "talk to an NPC."
+            ),
+            goals=("npc",),
+            mods=("FancyNpcs", "Easy NPC"),
+            loaders=("paper", "fabric", "forge", "neoforge"),
+            reasons={
+                "loaders": "NPCs needs a Paper server (FancyNpcs), or Fabric, Forge or NeoForge "
+                "(Easy NPC)."
+            },
+        ),
+        Feature(
+            key="dungeons",
+            name="Dungeons",
+            sentence=(
+                "New dungeons, taverns and towers to find in new parts of the world, with a "
+                "goal to find them."
+            ),
+            goals=("dungeon",),
+            mods=("Dungeons and Taverns", "YUNG's Better Dungeons"),
+            loaders=("fabric", "forge", "neoforge"),
+            reasons={"loaders": "Dungeons needs Fabric, Forge or NeoForge (Dungeons and Taverns)."},
+        ),
     )
 }
 

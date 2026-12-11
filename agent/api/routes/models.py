@@ -844,6 +844,8 @@ class NewQuest(BaseModel):
         "town",
         "skill",
         "spells",
+        "npc",
+        "dungeon",
     ]
     goal: str = Field("", max_length=100)
     count: int = Field(1, ge=1, le=100_000)

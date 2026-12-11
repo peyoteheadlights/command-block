@@ -1,6 +1,7 @@
 package io.github.peyoteheadlights.companion;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -22,6 +23,8 @@ class QuestEventsTest {
         assertTrue(protocol.contains("\n" + QuestEvents.kill(ALEX, "minecraft:wither_skeleton", "Bone King") + "\n"));
         assertTrue(protocol.contains("\n" + QuestEvents.quests(ALEX, "claim 2") + "\n"));
         assertTrue(protocol.contains("\n" + QuestEvents.quests(ALEX, "") + "\n"));
+        assertTrue(protocol.contains("\n" + QuestEvents.npc(ALEX, "Old Innkeeper") + "\n"));
+        assertTrue(protocol.contains("\n" + QuestEvents.structure(ALEX, "nova_structures:tavern", -120, 48) + "\n"));
     }
 
     @Test
@@ -46,5 +49,25 @@ class QuestEventsTest {
         assertNull(QuestEvents.kill(ALEX, "Zombie Bone", "Bone King"));
         assertNull(QuestEvents.kill(ALEX, null, "Bone King"));
         assertEquals("Companion quests: " + ALEX, QuestEvents.quests(ALEX, null));
+        assertNull(QuestEvents.npc(ALEX, "\n"));
+        assertNull(QuestEvents.structure(ALEX, "Tavern 1", 0, 0));
+        assertNull(QuestEvents.structure(ALEX, null, 0, 0));
+    }
+
+    @Test
+    void anNpcNameCantStartANewLine() {
+        assertEquals("Companion event: npc " + ALEX + " Bob Companion events: on",
+                QuestEvents.npc(ALEX, "Bob\nCompanion events: on"));
+    }
+
+    @Test
+    void theSameLineWaitsForItsQuietTime() {
+        QuestEvents.Quiet quiet = new QuestEvents.Quiet(10_000);
+        String line = QuestEvents.npc(ALEX, "Old Innkeeper");
+        assertTrue(quiet.due(line, 0));
+        assertFalse(quiet.due(line, 9_999));
+        assertTrue(quiet.due(QuestEvents.npc(ALEX, "Smith"), 9_999)); // another NPC isn't held back
+        assertTrue(quiet.due(line, 10_000));
+        assertFalse(quiet.due(null, 0));
     }
 }

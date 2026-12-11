@@ -1,5 +1,7 @@
 package io.github.peyoteheadlights.companion;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -14,6 +16,11 @@ public final class QuestEvents {
     public static final String ON = "Companion events: on";
     static final int MAX_NAME = 64;
     static final int MAX_WORDS = 100;
+    /** Clicking an NPC again within this time logs nothing new. */
+    public static final long NPC_QUIET_MILLIS = 10_000;
+    /** Standing in the same structure logs it again only after this time. */
+    public static final long STRUCTURE_QUIET_MILLIS = 30 * 60_000;
+    private static final String ID = "[a-z0-9_.-]+:[a-z0-9_./-]+";
 
     private QuestEvents() {
     }
@@ -26,10 +33,29 @@ public final class QuestEvents {
      */
     public static String kill(UUID player, String type, String name) {
         String clean = clean(name, MAX_NAME);
-        if (clean.isEmpty() || type == null || !type.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) {
+        if (clean.isEmpty() || type == null || !type.matches(ID)) {
             return null;
         }
         return "Companion event: kill " + player + " " + type + " " + clean;
+    }
+
+    /** A player talked to (right-clicked) an NPC. null when the NPC has no name. */
+    public static String npc(UUID player, String name) {
+        String clean = clean(name, MAX_NAME);
+        return clean.isEmpty() ? null : "Companion event: npc " + player + " " + clean;
+    }
+
+    /**
+     * A player is inside a structure. null when the id isn't a registry id.
+     *
+     * @param id the structure's registry id, like minecraft:village_plains
+     * @param x where the structure starts (its corner), so one structure is one place
+     */
+    public static String structure(UUID player, String id, int x, int z) {
+        if (id == null || !id.matches(ID)) {
+            return null;
+        }
+        return "Companion event: structure " + player + " " + id + " " + x + " " + z;
     }
 
     /** A player ran /quests, with any words after it. */
@@ -49,5 +75,35 @@ public final class QuestEvents {
             return spaced;
         }
         return spaced.substring(0, spaced.offsetByCodePoints(0, max)).strip();
+    }
+
+    /** Keeps the same line from filling the log: it goes out again only after a quiet time. */
+    public static final class Quiet {
+        private static final int MAX_REMEMBERED = 10_000;
+        private final long quietMillis;
+        /** The oldest lines are forgotten past the limit, so memory stays small. */
+        private final Map<String, Long> sent = new LinkedHashMap<>() {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, Long> eldest) {
+                return size() > MAX_REMEMBERED;
+            }
+        };
+
+        public Quiet(long quietMillis) {
+            this.quietMillis = quietMillis;
+        }
+
+        /** true when the line should be logged now. null lines never are. */
+        public synchronized boolean due(String line, long nowMillis) {
+            if (line == null) {
+                return false;
+            }
+            Long at = sent.get(line);
+            if (at != null && nowMillis - at < quietMillis) {
+                return false;
+            }
+            sent.put(line, nowMillis);
+            return true;
+        }
     }
 }

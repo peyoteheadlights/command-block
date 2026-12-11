@@ -68,7 +68,8 @@ Paper puts `[CommandBlockCompanion] ` in front.
 
 The server side also writes quest moments the world files don't show.
 The agent reads them for Roleplay and Quests (`agent/minecraft/console.py`,
-`COMPANION_KILL_RE`, `COMPANION_QUESTS_RE`). Paper puts the same
+`COMPANION_KILL_RE`, `COMPANION_NPC_RE`, `COMPANION_STRUCTURE_RE`,
+`COMPANION_QUESTS_RE`). Paper puts the same
 `[CommandBlockCompanion] ` in front. `QuestEvents` in `common` builds them.
 
 One line when the server starts, so the agent counts boss kills from the
@@ -84,6 +85,22 @@ boss:
 
 ```
 Companion event: kill 069a79f4-44e9-4726-a5be-fca90e38aaf5 minecraft:wither_skeleton Bone King
+```
+
+A player talked to (right-clicked) an NPC from FancyNpcs on Paper or Easy
+NPC on mods servers. The name is the NPC's name. The same player and NPC
+logs again only after 10 seconds:
+
+```
+Companion event: npc 069a79f4-44e9-4726-a5be-fca90e38aaf5 Old Innkeeper
+```
+
+A player is inside a structure (checked every 2 seconds on mods servers).
+The numbers are the structure's corner, so the same structure always gives
+the same line. The same line logs again only after 30 minutes:
+
+```
+Companion event: structure 069a79f4-44e9-4726-a5be-fca90e38aaf5 nova_structures:tavern -120 48
 ```
 
 A player ran `/quests` with any words after it. The agent answers that

@@ -131,6 +131,8 @@ def task(quest: dict[str, Any]) -> str:
         "town": "join or found a town",
         "skill": f"reach {short_id(goal)} level {count:,}",
         "spells": f"cast {count:,} spells",
+        "npc": f"talk to {escape(goal)}",
+        "dungeon": f"find {count:,} dungeons",
     }[quest["kind"]]
 
 
