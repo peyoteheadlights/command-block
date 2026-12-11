@@ -427,7 +427,7 @@ def test_a_claim_with_a_screenshot_is_approved_once(agent, fake):  # noqa: F811
     alert = wait_for(lambda: [m for m in fake.in_channel("alerts") if m.get("components")])
     buttons = [b["custom_id"] for b in alert[-1]["components"][0]["components"]]
     assert buttons == [f"claim_yes:test:{claim['id']}", f"claim_no:test:{claim['id']}"]
-    # Pressed by someone without "Quests and events": refused.
+    # Pressed by someone without "Manage quests": refused.
     token = fake.press(buttons[0])
     assert "don't allow" in wait_for(lambda: fake.replies(token))[-1]
     answer = agent.post(

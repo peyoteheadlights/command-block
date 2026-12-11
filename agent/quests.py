@@ -1,13 +1,14 @@
 """Quests: things to do on a Minecraft server for a reward (Phase 11).
 
-The owner and people with "Quests and events" make them (desktop app, phone
-app or /quest create); Discord members join with /quest join. Progress only
-comes from what Command Block can measure: a stat or an advancement in the
+The owner and people with "Manage quests" make them (desktop app, phone
+app or /quest create); progress belongs to the Minecraft player on that server (by UUID), and a
+Discord member joins with /quest join for each of their linked accounts.
+Progress only comes from what Command Block can measure: a stat or an advancement in the
 world's stats files, hours played and joins from our own player sessions,
 items in the inventory (counted with ``clear <name> <item> 0``, which never
 takes anything), or a person pressing Approve. It's counted from when the
-member joined (from the start of the day, week, month or year for a quest
-that repeats) and added up over their linked accounts on that server.
+player joined (from the start of the day, week, month or year for a quest
+that repeats).
 
 Rewards only come from fixed templates (ADR 0004): a Discord role, an item,
 Minecraft XP or Level XP. A quest never holds a command; the item and XP
@@ -59,6 +60,9 @@ MAX_STACK = 10  # "Dragon Slayer ×10" at most (Discord allows 250 roles)
 SUGGESTIONS_PER_MEMBER = 3
 SUGGESTIONS_PER_SERVER = 50
 SCREENSHOTS = "quest-screenshots"
+# Progress kept from before quests belonged to players, for a Discord member
+# with no linked account: "discord:<member id>". Never a player's UUID.
+NO_ACCOUNT = "discord:"
 # An item, stat or advancement id: "minecraft:diamond", "create:zinc_ore",
 # "minecraft:end/kill_dragon".
 ID_RE = re.compile(r"^[a-z0-9_.-]+:[a-z0-9_./-]+$")
@@ -314,17 +318,18 @@ class Quests:
 
     def view(self, quest: dict[str, Any]) -> dict[str, Any]:
         """A quest as the apps and the board show it: its rewards, the
-        members on it and how far each is in this period."""
+        players on it and how far each is in this period."""
         period = period_of(quest["repeat"])
         rows = self.db.query(
-            "SELECT p.discord_id, p.progress, p.saved_at, p.finished_at, "
-            "(SELECT discord_name FROM discord_links l WHERE l.discord_id = p.discord_id "
-            "LIMIT 1) AS name FROM quest_progress p WHERE p.quest_id = ? AND p.period = ? "
+            "SELECT p.uuid, p.discord_id, p.progress, p.saved_at, p.finished_at, "
+            "COALESCE((SELECT username FROM players WHERE server_id = ? AND uuid = p.uuid), "
+            "(SELECT name FROM discord_links l WHERE l.uuid = p.uuid)) AS name "
+            "FROM quest_progress p WHERE p.quest_id = ? AND p.period = ? "
             "ORDER BY p.finished_at IS NULL, p.finished_at, p.progress DESC",
-            (quest["id"], period),
+            (quest["server_id"], quest["id"], period),
         )
         joined = self.db.query_one(
-            "SELECT COUNT(DISTINCT discord_id) AS n FROM quest_progress WHERE quest_id = ?",
+            "SELECT COUNT(DISTINCT uuid) AS n FROM quest_progress WHERE quest_id = ?",
             (quest["id"],),
         )
         saved = [r["saved_at"] for r in rows if r["saved_at"]]
@@ -336,7 +341,8 @@ class Quests:
             "saved_at": max(saved) if saved and quest["kind"] in FROM_FILES else None,
             "members": [
                 {
-                    "discord_id": r["discord_id"],
+                    "uuid": r["uuid"],
+                    "discord_id": r["discord_id"] or "",
                     "name": r["name"] or "",
                     "progress": min(r["progress"], quest["count"]),
                     "finished_at": r["finished_at"],
@@ -349,13 +355,18 @@ class Quests:
         return [self.view(q) for q in self.active(server_id)]
 
     def of_member(self, server_id: str, member: str) -> list[dict[str, Any]]:
-        """The member's quests going on here, with this period's progress."""
+        """The member's quests going on here, with this period's progress:
+        the progress of their linked account that's furthest on."""
+        uuids = self.uuids(member)
+        if not uuids:
+            return []
+        marks = ",".join("?" * len(uuids))
         out = []
         for quest in self.active(server_id):
             row = self.db.query_one(
-                "SELECT * FROM quest_progress WHERE quest_id = ? AND discord_id = ? "
-                "ORDER BY period = ? DESC LIMIT 1",
-                (quest["id"], member, period_of(quest["repeat"])),
+                f"SELECT * FROM quest_progress WHERE quest_id = ? AND uuid IN ({marks}) "
+                "ORDER BY period = ? DESC, finished_at IS NULL, progress DESC LIMIT 1",
+                (quest["id"], *uuids, period_of(quest["repeat"])),
             )
             if row is not None:
                 current = row["period"] == period_of(quest["repeat"])
@@ -371,9 +382,10 @@ class Quests:
         return out
 
     def times_finished(self, quest_id: int, member: str) -> int:
+        """Periods the member finished in, on any of their accounts."""
         row = self.db.query_one(
-            "SELECT COUNT(*) AS n FROM quest_progress WHERE quest_id = ? AND discord_id = ? "
-            "AND finished_at IS NOT NULL",
+            "SELECT COUNT(DISTINCT period) AS n FROM quest_progress WHERE quest_id = ? "
+            "AND discord_id = ? AND finished_at IS NOT NULL",
             (quest_id, member),
         )
         return int(row["n"] if row else 0)
@@ -430,57 +442,79 @@ class Quests:
             (server_id, member),
         )
 
-    async def join(self, ctx: ServerContext, quest_id: Any, member: str) -> dict[str, Any]:
-        quest = self.get(ctx.server_id, quest_id)
-        if not self.core.links.of_member(member):
+    def uuids(self, member: str) -> list[str]:
+        """The Minecraft accounts the member linked, oldest link first."""
+        return [str(link["uuid"]) for link in self.core.links.of_member(member)]
+
+    def linked(self, member: str) -> list[str]:
+        """Discord only: quests count the play of a linked account."""
+        uuids = self.uuids(member)
+        if not uuids:
             raise QuestError(
                 "Link your Minecraft account with /link first: quests count your play."
             )
+        return uuids
+
+    async def join(self, ctx: ServerContext, quest_id: Any, member: str) -> dict[str, Any]:
+        """/quest join: each of the member's linked accounts joins."""
+        quest = self.get(ctx.server_id, quest_id)
+        uuids = self.linked(member)
+        marks = ",".join("?" * len(uuids))
         if self.db.query_one(
-            "SELECT 1 FROM quest_progress WHERE quest_id = ? AND discord_id = ?",
-            (quest["id"], member),
+            f"SELECT 1 FROM quest_progress WHERE quest_id = ? AND uuid IN ({marks})",
+            (quest["id"], *uuids),
         ):
             raise QuestError(
                 f"You're on quest {quest['id']} already. /quest progress shows how far you are."
             )
         async with self._lock:
-            await self._row(quest, ctx, member, period_of(quest["repeat"]))
+            for uuid in uuids:
+                await self._row(quest, ctx, uuid, period_of(quest["repeat"]), member)
         return quest
 
     async def _row(
-        self, quest: dict[str, Any], ctx: ServerContext, member: str, period: str
+        self,
+        quest: dict[str, Any],
+        ctx: ServerContext,
+        uuid: str,
+        period: str,
+        member: str | None = None,
     ) -> dict[str, Any]:
-        """The member's progress row for a period, made (with today's
-        numbers as the start) when it isn't there yet."""
-        key = (quest["id"], member, period)
+        """The player's progress row for a period, made (with today's
+        numbers as the start) when it isn't there yet. ``member`` is the
+        Discord member who joined for them, if one did."""
+        key = (quest["id"], uuid, period)
         row = self.db.query_one(
-            "SELECT * FROM quest_progress WHERE quest_id = ? AND discord_id = ? AND period = ?",
-            key,
+            "SELECT * FROM quest_progress WHERE quest_id = ? AND uuid = ? AND period = ?", key
         )
         if row is None:
-            numbers, saved_at = await self._numbers(quest, ctx, member)
+            numbers, saved_at = await self._numbers(quest, ctx, uuid)
             self.db.execute(
-                "INSERT OR IGNORE INTO quest_progress (quest_id, discord_id, period, baseline, "
-                "saved_at) VALUES (?, ?, ?, ?, ?)",
-                (*key, json.dumps(numbers), saved_at),
+                "INSERT OR IGNORE INTO quest_progress (quest_id, uuid, period, discord_id, "
+                "baseline, saved_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (*key, member, json.dumps(numbers), saved_at),
             )
             row = self.db.query_one(
-                "SELECT * FROM quest_progress WHERE quest_id = ? AND discord_id = ? AND period = ?",
-                key,
+                "SELECT * FROM quest_progress WHERE quest_id = ? AND uuid = ? AND period = ?", key
             )
         assert row is not None
         return row
 
     # -- measuring ---------------------------------------------------------------------
     async def _numbers(
-        self, quest: dict[str, Any], ctx: ServerContext, member: str
+        self, quest: dict[str, Any], ctx: ServerContext, uuid: str
     ) -> tuple[dict[str, int], float | None]:
-        """Each linked account's number for the quest now (account id ->
-        number), and when the files they came from were saved."""
+        """The player's number for the quest now ({uuid: number}, empty
+        until they have played here), and when the files it came from were
+        saved."""
         out: dict[str, int] = {}
         saved: list[float] = []
         now = time.time()
-        for account in self.accounts(member, ctx.server_id):
+        for account in self.db.query(
+            "SELECT uuid, total_seconds, online, session_started, sessions FROM players "
+            "WHERE server_id = ? AND uuid = ?",
+            (ctx.server_id, uuid),
+        ):
             uuid = str(account["uuid"])
             kind = quest["kind"]
             if kind == "playtime":
@@ -542,36 +576,37 @@ class Quests:
                 if ctx is None:
                     continue
                 period = period_of(quest["repeat"])
-                members = [
-                    r["discord_id"]
-                    for r in self.db.query(
-                        "SELECT DISTINCT discord_id FROM quest_progress WHERE quest_id = ?",
-                        (quest["id"],),
-                    )
-                ]
-                for member in members:
-                    row = await self._row(quest, ctx, member, period)
+                players = self.db.query(
+                    "SELECT uuid, MAX(discord_id) AS discord_id FROM quest_progress "
+                    "WHERE quest_id = ? GROUP BY uuid",
+                    (quest["id"],),
+                )
+                for player in players:
+                    uuid = player["uuid"]
+                    if uuid.startswith(NO_ACCOUNT):
+                        continue
+                    row = await self._row(quest, ctx, uuid, period, player["discord_id"])
                     if quest["kind"] not in CHECKED or row["finished_at"]:
                         continue
-                    numbers, saved_at = await self._numbers(quest, ctx, member)
+                    numbers, saved_at = await self._numbers(quest, ctx, uuid)
                     start = json.loads(row["baseline"])
-                    if set(numbers) - set(start):  # an account linked since: counts from now
+                    if set(numbers) - set(start):  # first played here since: counts from now
                         start = {**numbers, **start}
                         self.db.execute(
                             "UPDATE quest_progress SET baseline = ? WHERE quest_id = ? AND "
-                            "discord_id = ? AND period = ?",
-                            (json.dumps(start), quest["id"], member, period),
+                            "uuid = ? AND period = ?",
+                            (json.dumps(start), quest["id"], uuid, period),
                         )
                     now = self.progress(quest, numbers, start)
                     if now != row["progress"] or saved_at != row["saved_at"]:
                         self.db.execute(
                             "UPDATE quest_progress SET progress = ?, saved_at = ? WHERE "
-                            "quest_id = ? AND discord_id = ? AND period = ?",
-                            (now, saved_at, quest["id"], member, period),
+                            "quest_id = ? AND uuid = ? AND period = ?",
+                            (now, saved_at, quest["id"], uuid, period),
                         )
                         changed = changed or now != row["progress"]
                     if now >= quest["count"]:
-                        changed = await self.finish(quest, ctx, member, period) or changed
+                        changed = await self.finish(quest, ctx, uuid, period) or changed
                 # Last period's unfinished rows say nothing any more.
                 self.db.execute(
                     "DELETE FROM quest_progress WHERE quest_id = ? AND period != ? "
@@ -584,17 +619,25 @@ class Quests:
         return changed
 
     async def finish(
-        self, quest: dict[str, Any], ctx: ServerContext, member: str, period: str
+        self, quest: dict[str, Any], ctx: ServerContext, uuid: str, period: str
     ) -> bool:
-        """The member finished: their rewards are owed, once. False when
-        they had finished this period already."""
+        """The player finished: the rewards are owed, once a period to the
+        Discord member who joined for them. False when they had finished
+        this period already."""
         done = self.db.execute(
             "UPDATE quest_progress SET finished_at = ?, progress = MAX(progress, ?) "
-            "WHERE quest_id = ? AND discord_id = ? AND period = ? AND finished_at IS NULL",
-            (time.time(), quest["count"], quest["id"], member, period),
+            "WHERE quest_id = ? AND uuid = ? AND period = ? AND finished_at IS NULL",
+            (time.time(), quest["count"], quest["id"], uuid, period),
         )
         if not done.rowcount:
             return False
+        row = self.db.query_one(
+            "SELECT discord_id FROM quest_progress WHERE quest_id = ? AND uuid = ? AND period = ?",
+            (quest["id"], uuid, period),
+        )
+        member = row["discord_id"] if row else None
+        if member is None:
+            return True
         now = time.time()
         for reward in json.loads(quest["rewards"]):
             state = "waiting"
@@ -622,7 +665,12 @@ class Quests:
                 type="quest_finished",
                 level="success",
                 message=f"{name} finished the quest {quest['title']}",
-                data={"quest_id": quest["id"], "title": quest["title"], "discord_id": member},
+                data={
+                    "quest_id": quest["id"],
+                    "title": quest["title"],
+                    "uuid": uuid,
+                    "discord_id": member,
+                },
             )
         )
         self.spawn(self.give_waiting(ctx, member))
@@ -647,22 +695,28 @@ class Quests:
                 "This quest checks itself when Minecraft saves your progress (every few "
                 "minutes, and when you leave). /quest progress shows how far you are."
             )
-        if not self.core.links.of_member(member):
-            raise QuestError(
-                "Link your Minecraft account with /link first: quests count your play."
-            )
+        uuids = self.linked(member)
         period = period_of(quest["repeat"])
         async with self._lock:
-            row = await self._row(quest, ctx, member, period)
-        if row["finished_at"]:
+            rows = [await self._row(quest, ctx, uuid, period, member) for uuid in uuids]
+        if any(row["finished_at"] for row in rows):
             raise QuestError(f"You've finished quest {quest['id']} already{self._again(quest)}.")
         if quest["kind"] == "items":
             return await self._count_items(quest, ctx, member, period)
         note = one_line(note, DETAILS_MAX, "note")
         made = self.db.execute(
-            "INSERT OR IGNORE INTO quest_claims (quest_id, discord_id, discord_name, period, "
-            "note, channel_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (quest["id"], member, member_name[:100], period, note, channel_id, time.time()),
+            "INSERT OR IGNORE INTO quest_claims (quest_id, discord_id, discord_name, uuid, "
+            "period, note, channel_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                quest["id"],
+                member,
+                member_name[:100],
+                uuids[0],
+                period,
+                note,
+                channel_id,
+                time.time(),
+            ),
         )
         if not made.rowcount:
             raise QuestError("Your claim is already waiting for the owner or a moderator.")
@@ -707,14 +761,15 @@ class Quests:
     ) -> str:
         """Ask the server how many of the item each online linked account
         holds (clear with a count of 0 takes nothing)."""
-        names = [a["username"] for a in self.accounts(member, ctx.server_id) if a["online"]]
-        if not names or ctx.server.state.value != "ONLINE":
+        online = [a for a in self.accounts(member, ctx.server_id) if a["online"]]
+        if not online or ctx.server.state.value != "ONLINE":
             raise QuestError(
                 f"Join {ctx.name} as one of your linked accounts, with the items on you, "
                 "then try again."
             )
-        best = None
-        for name in names:
+        best, holder = None, ""
+        for account in online:
+            name = account["username"]
             command = ITEM_CHECK.command.format(name=name, item=quest["goal"])
             pending = await ctx.player_actions.send_built("item_check", name, command, ITEM_CHECK)
             state = await self.answer(pending, 5.0)
@@ -725,19 +780,19 @@ class Quests:
                 count = 0
             else:
                 continue  # left, or no answer: never a guess
-            if count is not None:
-                best = max(best or 0, count)
+            if count is not None and (best is None or count > best):
+                best, holder = count, str(account["uuid"])
         if best is None:
             raise QuestError(f"{ctx.name} didn't answer. Try again in a moment.")
         self.db.execute(
             "UPDATE quest_progress SET progress = ?, saved_at = ? WHERE quest_id = ? AND "
-            "discord_id = ? AND period = ? AND finished_at IS NULL",
-            (min(best, quest["count"]), time.time(), quest["id"], member, period),
+            "uuid = ? AND period = ? AND finished_at IS NULL",
+            (min(best, quest["count"]), time.time(), quest["id"], holder, period),
         )
         item = quest["goal"].removeprefix("minecraft:")
         if best < quest["count"]:
             return f"You have {best} of the {quest['count']} {item} the quest asks for. Keep going!"
-        await self.finish(quest, ctx, member, period)
+        await self.finish(quest, ctx, holder, period)
         return f"You have {best} {item}: quest {quest['id']} done! Your items stay with you."
 
     @staticmethod
@@ -779,9 +834,10 @@ class Quests:
             raise QuestError("That claim isn't there any more.")
         quest = self.db.query_one("SELECT * FROM quests WHERE id = ?", (claim["quest_id"],))
         if approve and quest is not None:
+            uuid = claim["uuid"] or NO_ACCOUNT + claim["discord_id"]
             async with self._lock:
-                await self._row(quest, ctx, claim["discord_id"], claim["period"])
-            await self.finish(quest, ctx, claim["discord_id"], claim["period"])
+                await self._row(quest, ctx, uuid, claim["period"], claim["discord_id"])
+            await self.finish(quest, ctx, uuid, claim["period"])
         self.tell(
             claim,
             f'well done: "{claim["title"]}" is approved!'

@@ -2209,7 +2209,7 @@ async def quest_suggest(bot: Bot, call: Call) -> str:
 
 
 async def quest_create(bot: Bot, call: Call) -> str:
-    """/quest create, for Discord roles given "Quests and events": the same
+    """/quest create, for Discord roles given "Manage quests": the same
     checks as the apps, rewards only from the templates."""
     ctx = call.ctx
     assert ctx is not None

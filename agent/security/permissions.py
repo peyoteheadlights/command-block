@@ -79,7 +79,7 @@ WORLD_REPLACE = "world.replace"  # import a world over a server's own
 DATA_EXPORT = "data.export"  # "Export everything" for moving to a new PC
 HELP_BUNDLE = "help.bundle"  # the "Get help" file of logs and checks
 SUPPORT_ASK = "support.ask"  # the one Donate / No thanks card
-QUESTS_MANAGE = "quests.manage"  # "Quests and events": quests, events, Level roles
+QUESTS_MANAGE = "quests.manage"  # "Manage quests": quests, events, Level roles
 DISCORD_MANAGE = "discord.manage"  # the bot: token, setup, channels, Discord role grants
 APP_UPDATE = "app.update"  # check for, and install, a new version; remove the old copy
 # "Start the agent": wake the PC (Wake-on-LAN) so the agent runs again. The

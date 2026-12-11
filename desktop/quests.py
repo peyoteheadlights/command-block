@@ -1,8 +1,9 @@
-"""The Quests and events page: one server's quests (made here, joined in
+"""The Roleplay and Quests page, in three parts. Quests: a guide box on how
+quests work on this kind of server, one server's quests (made here, joined in
 Discord), "done" claims to approve with their screenshot, quest ideas from
-/quest suggest, the rewards not given yet (Technical), events and polls
-(desktop/events.py), and the Level roles of each Discord server it's set up
-in. For the owner and people with Quests and events; the agent checks that
+/quest suggest, the rewards not given yet (Technical) and the Level roles of
+each Discord server it's set up in. Community events: events and polls
+(desktop/events.py). Roleplay features: none yet. For the owner and people with Manage quests; the agent checks that
 too."""
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ from PySide6.QtWidgets import (
 from .discord import levels_box
 from .overview import card
 from .parts import Row
-from .ui import Page, clock, label, push, refill
+from .ui import Page, clock, label, notice, push, refill
 from .words import mode, text
 
 if TYPE_CHECKING:
@@ -130,8 +131,11 @@ class QuestsPage(Page):
         super().__init__(window)
         self.data: dict = {}
         self.suggestion: int | None = None  # the idea the form is making into a quest
+        self.guide = QVBoxLayout()
+        self.column.addLayout(self.guide)
         self.no_bot = label(text("quests.no_bot"), "sub")
         self.column.addWidget(self.no_bot)
+        self.column.addWidget(label(text("quests.part.quests"), name="title"))
         self.listed, layout = card(text("quests.list"), box=False)
         self.rows = QVBoxLayout()
         layout.addLayout(self.rows)
@@ -150,13 +154,16 @@ class QuestsPage(Page):
         self.reward_rows = QVBoxLayout()
         layout.addLayout(self.reward_rows)
         self.column.addWidget(self.waiting)
+        self.levels = QVBoxLayout()
+        self.column.addLayout(self.levels)
         from .events import EventsPart  # it uses this file's reward fields
 
+        self.column.addWidget(label(text("quests.part.events"), name="title"))
         self.events = EventsPart(self)
         for part in self.events.cards:
             self.column.addWidget(part)
-        self.levels = QVBoxLayout()
-        self.column.addLayout(self.levels)
+        self.column.addWidget(label(text("quests.part.roleplay"), name="title"))
+        self.column.addWidget(label(text("quests.roleplay_none"), "sub"))
         self.column.addStretch()
 
     def load(self) -> None:
@@ -166,6 +173,7 @@ class QuestsPage(Page):
     def show_quests(self, data: dict) -> None:
         self.data = data
         roles = self.role_names()
+        refill(self.guide, [self.guide_box(data)])
         self.no_bot.setVisible(not data.get("bot"))
         refill(
             self.rows,
@@ -189,6 +197,22 @@ class QuestsPage(Page):
             layout.addWidget(levels_box(guild, guild.get("roles") or [], self.save_levels(guild)))
             boxes.append(frame)
         refill(self.levels, boxes)
+
+    def guide_box(self, data: dict) -> QWidget:
+        """The guide box "How quests work on this server", by the server's type, with
+        Learn more (the longer help, shown in place) and Don't show again."""
+        words = text(f"quests.guide.{data.get('guide') or 'vanilla'}")
+        if data.get("crossplay"):
+            words += " " + text("quests.guide.crossplay")
+        box = notice("quests.guide.title", f"{text('quests.guide.title')}\n\n{words}")
+        more = label(text("quests.guide.more"), "sub")
+        more.hide()
+        learn = push(text("help.learn_more"), "plain")
+        learn.clicked.connect(lambda _=False: (more.show(), learn.hide()))
+        column = box.layout()
+        column.insertWidget(1, more)
+        column.itemAt(column.count() - 1).layout().insertWidget(0, learn)
+        return box
 
     def role_names(self) -> dict[str, str]:
         return {

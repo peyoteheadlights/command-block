@@ -1,6 +1,6 @@
 """One server's quests (agent/quests.py): make and end them, approve
 "done" claims, answer quest ideas, and see the rewards not given yet. All of
-it takes "Quests and events" (quests.manage)."""
+it takes "Manage quests" (quests.manage)."""
 
 from __future__ import annotations
 
@@ -51,6 +51,21 @@ def page_of(ctx) -> dict:
         "kinds": allowed_kinds(ctx),
         "bot": connected,
         "guilds": guilds,
+        **guide_of(ctx),
+    }
+
+
+def guide_of(ctx) -> dict:
+    """Which guide box the page shows: by what the server adds on, and
+    whether Bedrock players join through Geyser."""
+    server_type = ctx.config.server_type
+    if server_type.edition == "bedrock":
+        guide = "bedrock"
+    else:
+        guide = server_type.content or "vanilla"
+    return {
+        "guide": guide,
+        "crossplay": bool(server_type.crossplay and ctx.config.server.crossplay),
     }
 
 

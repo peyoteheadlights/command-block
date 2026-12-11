@@ -520,7 +520,7 @@ class Discord(Moderators):
 def levels_box(guild: dict, roles: list[dict], save: Callable[[dict], None]) -> QWidget:
     """Level-ups on or off, the weekly leaderboard's day, and which Discord
     role goes with which Level, saved together. On the owner's Discord page
-    and, for moderators with Quests and events, the Quests and events page."""
+    and, for moderators with Manage quests, the Roleplay and Quests page."""
     gid = guild["id"]
     saved = guild.get("levels") or {}
     box = QWidget()

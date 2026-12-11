@@ -33,7 +33,7 @@ import java.time.ZoneId
 private data class Ending(val kind: String, val id: Long, val title: String)
 
 /**
- * Quests and events for the owner and people with "Quests and events": the
+ * Roleplay and Quests for the owner and people with "Manage quests": the
  * quests going on (joined in Discord), claims to approve with their
  * screenshot, ideas from /quest suggest, a new quest, then the Community
  * events with who came, the polls, and a new Community event and poll.

@@ -54,7 +54,7 @@ PAGES = [
     ("Backups", "page.backups", "backups", False),
     ("Mods", "page.mods", "mods", False),
     ("Schedules", "page.schedules", "schedules", False),
-    ("Quests and events", "desktop.page.quests", "quests", False),
+    ("Roleplay and Quests", "desktop.page.quests", "quests", False),
     ("Performance", "page.performance", "performance", True),
     ("Store", "desktop.page.store", "store", True),
     ("Settings", "desktop.page.settings", "settings", False),
@@ -67,7 +67,7 @@ PAGE_CLASSES: dict[str, type[Page]] = {
     "Performance": PerformancePage,
     "Schedules": SchedulesPage,
     "Settings": SettingsPage,
-    "Quests and events": QuestsPage,
+    "Roleplay and Quests": QuestsPage,
     "Store": StorePage,
 }
 
@@ -446,7 +446,7 @@ class ServerScreen(QWidget):
 
     def build_tabs(self) -> None:
         """The page tabs for the mode: 7 in Simple, 9 in Technical (one fewer
-        without Quests and events, one more with the owner's Store)."""
+        without Roleplay and Quests, one more with the owner's Store)."""
         self.simple_overview.setVisible(not mode["technical"])
         self.technical_overview.setVisible(mode["technical"])
         content = content_page(self.row)
@@ -455,8 +455,8 @@ class ServerScreen(QWidget):
             for p in PAGES
             if (mode["technical"] or not p[3])
             and (p[0] != "Mods" or content is not None or self.row.get("edition") != "bedrock")
-            # Only for people who may run quests here (the owner, Quests and events).
-            and (p[0] != "Quests and events" or self.window_.may(self.row["id"], "quests.manage"))
+            # Only for people who may run quests here (the owner, Manage quests).
+            and (p[0] != "Roleplay and Quests" or self.window_.may(self.row["id"], "quests.manage"))
             # Only the owner, only on a community server (agent/store.py).
             and (p[0] != "Store" or (self.window_.role in (None, "owner") and store_tab(self.row)))
         ]

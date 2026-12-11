@@ -10,7 +10,7 @@ private struct Ending: Identifiable {
     let title: String
 }
 
-/// Quests and events for the owner and people with "Quests and events"
+/// Roleplay and Quests for the owner and people with "Manage quests"
 /// (mirrors Quests.kt): the quests going on (joined in Discord), claims to
 /// approve with their screenshot, ideas from /quest suggest, a new quest,
 /// then the Community events with who came, the polls, and a new Community

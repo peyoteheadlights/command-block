@@ -3430,12 +3430,13 @@ class WhitelistHelp(Open):
 
 
 class QuestsPage(Open):
-    """Everything the Quests and events page shows for one server."""
+    """Everything the Roleplay and Quests page shows for one server."""
 
     quests: list[dict[str, Any]] = Field(
         description="Quests going on: id, title, details, kind, goal, count, repeat, ends_at, "
-        "rewards, period, joined, saved_at (null unless from the stats files) and members "
-        "(discord_id, name, progress, finished_at)"
+        "rewards, period, joined (players), saved_at (null unless from the stats files) and "
+        "members (uuid, discord_id of the member who joined for them, name, progress, "
+        "finished_at)"
     )
     claims: list[dict[str, Any]] = Field(
         description="/quest done claims waiting: id, quest_id, title, discord_name, note, "
@@ -3454,6 +3455,11 @@ class QuestsPage(Open):
         description="The Discord servers set up for this server: id, name, roles (id, name) "
         "and levels (as GET /discord/guilds/{id}/levels)"
     )
+    guide: str = Field(
+        description='What the "How quests work on this server" box explains: vanilla, '
+        "plugins, mods or bedrock"
+    )
+    crossplay: bool = Field(description="Bedrock players join this Java server through Geyser")
 
 
 class QuestScreenshot(Open):
@@ -3462,7 +3468,7 @@ class QuestScreenshot(Open):
 
 
 class EventsPage(Open):
-    """The events and polls on the Quests and events page for one server."""
+    """The events and polls on the Roleplay and Quests page for one server."""
 
     events: list[dict[str, Any]] = Field(
         description="Events coming up or ended in the last 8 days: id, title, details, kind "

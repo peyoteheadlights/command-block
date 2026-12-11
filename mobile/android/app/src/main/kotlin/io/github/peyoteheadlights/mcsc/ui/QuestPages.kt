@@ -17,10 +17,10 @@ import kotlinx.serialization.json.JsonObject
 import java.time.ZoneId
 
 /**
- * One server's Quests and events: the quests and their board, "done"
+ * One server's Roleplay and Quests: the quests and their board, "done"
  * claims to approve, ideas from /quest suggest, a new quest, the events
  * with their attendance, and the polls. The agent checks every value and
- * the "Quests and events" permission again.
+ * the "Manage quests" permission again.
  */
 class QuestPages(
     val serverId: String,

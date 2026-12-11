@@ -69,7 +69,7 @@ command is checked on the agent like an API route (a sign-in of kind
 `discord`, see `agent/security/permissions.py`), limited to 8 a minute per
 member, and written to the audit log with the member's name.
 
-The "Quests and events" and "Diagnose server" permissions are in no level:
+The "Manage quests" and "Diagnose server" permissions are in no level:
 tick them for a moderator or a Discord role on purpose.
 
 ## Status, alerts and starting
@@ -199,7 +199,7 @@ messages. Level n needs 8 × n² XP: Level 5 after 20 hours, 10 after 80,
 25 after 500. `/level` shows yours and your next Level role.
 
 Level roles: "Set up this Discord server" makes Regular (5), Veteran (10)
-and Legend (25). The owner, and anyone with **Quests and events** on one of
+and Legend (25). The owner, and anyone with **Manage quests** on one of
 that Discord server's Minecraft servers, can change them under **Levels**
 on the Discord page. A member holds only the highest Level role they've
 reached; the one before is taken away. A role that gives power in Discord
@@ -220,10 +220,10 @@ Levels. It's remembered, so a restart doesn't post it twice.
 
 ## Quests
 
-The owner, and anyone with **Quests and events** on a server, makes quests
-on that server's **Quests and events** page in the desktop app or with
-`/quest create` in Discord. Players join with `/quest join <number>` (the
-number is on the board), see how far they are with `/quest progress`, and
+The owner, and anyone with **Manage quests** on a server, makes quests
+on that server's **Roleplay and Quests** page in the desktop app or with
+`/quest create` in Discord. Players link their Minecraft account with `/link`, then join with
+`/quest join <number>` (the number is on the board), see how far they are with `/quest progress`, and
 the quests channel has one board message that edits itself (at most once a
 minute, only when something changed).
 
@@ -238,11 +238,13 @@ What a quest can ask for, all from things Command Block can measure:
   never takes anything.
 - **Needs approval**: `/quest done` with a note and maybe a screenshot. It
   goes to the owner and moderators as an alert (with Approve / Refuse
-  buttons in the alerts channel) and on the Quests and events page.
+  buttons in the alerts channel) and on the Roleplay and Quests page.
 
-Progress counts from when a player joins the quest, added up over their
-linked accounts on that server, and stats-file progress says when the file
-was last saved. A quest can come back every day, week (Monday), month or
+Progress belongs to the Minecraft player on that server (by UUID), and
+counts from when they joined the quest. A Discord member with several
+linked accounts sees each one's progress, and finishes when one of them
+reaches the goal; rewards still come once per member. Stats-file progress
+says when the file was last saved. A quest can come back every day, week (Monday), month or
 year at 00:00 on the PC's clock, and can have a last day. Bedrock servers
 get hours played, joins and approval only, and the page says why.
 
@@ -258,15 +260,15 @@ give. Finishing a repeating quest again stacks the role: "Dragon Slayer ×2"
 up to ×10.
 
 Players can suggest a quest with `/quest suggest`; the owner and moderators
-see the idea on the Quests and events page, where **Make it a quest** fills
+see the idea on the Roleplay and Quests page, where **Make it a quest** fills
 the form and **No thanks** turns it down, and the player hears back in
-Discord. Moderators with Quests and events also change the Level roles
+Discord. Moderators with Manage quests also change the Level roles
 there.
 
 ## Events and polls
 
-Our own, not Discord's built-in ones. The owner, and anyone with **Quests
-and events** on a server, makes an event on the Quests and events page or
+Our own, not Discord's built-in ones. The owner, and anyone with **Manage
+quests** on a server, makes an event on the Roleplay and Quests page or
 with `/event create` (the start typed on the PC's clock, like
 `2026-10-30 20:00`; Discord shows it in each reader's own time). It's
 posted in the events channel with **Going**, **Maybe** and **Can't**
@@ -284,8 +286,8 @@ Who came is worked out from real data, by the event's kind:
   keeps when each part was earned; the agent asks Minecraft to save at the
   end and counts a minute later. Not on Bedrock (no advancement files).
 - **You decide**: a suggested list (who was online during it, ticked from
-  15 minutes, and who said Going, unticked) waits on the Quests and events
-  page for **Approve list**.
+  15 minutes, and who said Going, unticked) waits on the Roleplay and
+  Quests page for **Approve list**.
 
 Everyone who came gets 50 Level XP plus the event's rewards (the same
 templates as quests; items wait for the next join). For 7 days after the
@@ -389,8 +391,8 @@ in the desktop app.
 - **Players**: Linked accounts (with Remove and Bedrock link requests to
   approve), whitelist requests, and addresses the IP whitelist add-on
   turned away, for someone with Players.
-- **Quests and events** (a server's screen, for someone with Quests and
-  events): the quests, claims with their screenshot, ideas, a new quest
+- **Roleplay and Quests** (a server's screen, for someone with Manage
+  quests): the quests, claims with their screenshot, ideas, a new quest
   (with no end date; set one in the desktop app), events with who came, and
   polls. Events and polls are made in the desktop app or with `/event` and
   `/poll`.

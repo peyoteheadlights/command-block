@@ -775,6 +775,56 @@ MIGRATIONS: list[tuple[int, str]] = [
         ALTER TABLE players ADD COLUMN modpack_checked REAL;
         """,
     ),
+    (
+        28,
+        # Quest progress belongs to the Minecraft player (uuid) on the
+        # quest's server; discord_id is the Discord member who joined for
+        # them, if one did. A member's old row is copied to each account
+        # they have linked, and to each account in its baseline, with that
+        # account's own baseline number. A finished row of a member with no
+        # account left is kept as "discord:<member id>" so the finish still
+        # counts. A claim names the account it's for.
+        """
+        CREATE TABLE quest_progress_new (
+            quest_id INTEGER NOT NULL,
+            uuid TEXT NOT NULL,
+            period TEXT NOT NULL,
+            discord_id TEXT,
+            baseline TEXT NOT NULL DEFAULT '{}',
+            progress INTEGER NOT NULL DEFAULT 0,
+            saved_at REAL,
+            finished_at REAL,
+            PRIMARY KEY (quest_id, uuid, period)
+        );
+        INSERT OR IGNORE INTO quest_progress_new
+            SELECT p.quest_id, l.uuid, p.period, p.discord_id,
+                CASE WHEN json_type(p.baseline, '$."' || l.uuid || '"') IS NULL THEN '{}'
+                    ELSE json_object(l.uuid, json_extract(p.baseline, '$."' || l.uuid || '"'))
+                END,
+                p.progress, p.saved_at, p.finished_at
+            FROM quest_progress p JOIN discord_links l ON l.discord_id = p.discord_id;
+        INSERT OR IGNORE INTO quest_progress_new
+            SELECT p.quest_id, b.key, p.period, p.discord_id, json_object(b.key, b.value),
+                p.progress, p.saved_at, p.finished_at
+            FROM quest_progress p, json_each(p.baseline) b;
+        INSERT OR IGNORE INTO quest_progress_new
+            SELECT p.quest_id, 'discord:' || p.discord_id, p.period, p.discord_id, '{}',
+                p.progress, p.saved_at, p.finished_at
+            FROM quest_progress p
+            WHERE p.finished_at IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM quest_progress_new n WHERE n.quest_id = p.quest_id
+                AND n.period = p.period AND n.discord_id = p.discord_id
+            );
+        DROP TABLE quest_progress;
+        ALTER TABLE quest_progress_new RENAME TO quest_progress;
+        CREATE INDEX quest_progress_member ON quest_progress(discord_id);
+        ALTER TABLE quest_claims ADD COLUMN uuid TEXT;
+        UPDATE quest_claims SET uuid = (
+            SELECT l.uuid FROM discord_links l WHERE l.discord_id = quest_claims.discord_id
+            ORDER BY l.linked_at LIMIT 1
+        );
+        """,
+    ),
 ]
 
 

@@ -2,10 +2,10 @@ import Core
 import Foundation
 import Observation
 
-/// One server's Quests and Community events (mirrors QuestPages.kt): the quests and
+/// One server's Roleplay and Quests (mirrors QuestPages.kt): the quests and
 /// their board, "done" claims to approve, ideas from /quest suggest, a new
 /// quest, the Community events with their attendance, new ones, and the polls. The agent
-/// checks every value and the "Quests and events" permission again.
+/// checks every value and the "Manage quests" permission again.
 @MainActor
 @Observable
 final class QuestPages {

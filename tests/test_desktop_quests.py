@@ -1,4 +1,4 @@
-"""The Quests and events page, clicked through against the real agent with
+"""The Roleplay and Quests page, clicked through against the real agent with
 the fake Discord and the fake Minecraft servers."""
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ def quests_page(qapp, fake, discord_http):  # noqa: F811
     core = discord_http.agent.app.state.core
     wait_for(lambda: core.discord.reports.get(GUILD_ID, {}).get("roles"))
     window = signed_in_on(qapp, discord_http)
-    page = open_page(qapp, window, "Quests and events")
+    page = open_page(qapp, window, "Roleplay and Quests")
     wait_for_window(qapp, lambda: "No quests yet" in shown_text(page))
     return window, page, core
 
@@ -165,6 +165,60 @@ def test_the_page_paints_small_and_large_and_moderators_get_the_level_roles(qapp
     )
 
 
+def test_the_page_has_three_parts_and_a_guide_box_by_server_type(qapp, quests_page):
+    window, page, core = quests_page
+    shown = shown_text(page)
+    for part in ("Quests", "Community events", "Roleplay features"):
+        assert any(
+            w.text() == part and w.isVisibleTo(page) for w in page.findChildren(QtWidgets.QLabel)
+        ), part
+    assert "No roleplay features are on for this server yet." in shown
+    assert "How quests work on this server" in shown
+    assert "quests need no mod" in shown  # the fake server runs mods
+    # Learn more shows the longer help in place.
+    assert "gets a quest's rewards once" not in shown
+    button(page, "Learn more").click()
+    wait_for_window(qapp, lambda: "gets a quest's rewards once" in shown_text(page))
+    # A Paper server with Geyser gets its own words.
+    ctx = core.servers["survival"]
+    ctx.config.set("server.type", "paper")
+    ctx.config.set("server.crossplay", True)
+    page.load()
+    wait_for_window(qapp, lambda: "quests need no plugin" in shown_text(page))
+    assert "join through Geyser" in shown_text(page)
+    # Don't show again hides it, and the agent keeps that for this account.
+    box = next(
+        w
+        for w in page.findChildren(QtWidgets.QWidget)
+        if w.property("key") == "quests.guide.title" and w.isVisibleTo(page)
+    )
+    box.findChild(QtWidgets.QPushButton, "dontShowAgain").click()
+    wait_for(lambda: "quests.guide.title" in core.auth.hidden("admin"))
+    page.load()
+    wait_for_window(qapp, lambda: "How quests work" not in shown_text(page))
+    assert "Make quest" in [b.text() for b in page.findChildren(QtWidgets.QPushButton)]
+
+
+def test_the_tab_is_there_on_every_server_type(qapp, quests_page):
+    window, page, core = quests_page
+    screen = window.server_screen
+    row = dict(screen.row)
+    kinds = {
+        "Vanilla": {"edition": "java", "content": None, "capabilities": {}},
+        "Paper": {"edition": "java", "content": "plugins", "capabilities": {"mods": True}},
+        "Fabric": {"edition": "java", "content": "mods", "capabilities": {"mods": True}},
+        "Bedrock": {"edition": "bedrock", "content": None, "capabilities": {"addons": True}},
+        "Paper with Geyser": {"edition": "java", "content": "plugins", "crossplay": True},
+    }
+    for kind, changes in kinds.items():
+        screen.row = {**row, **changes}
+        screen.build_tabs()
+        tabs = [b.property("page") for b in screen.tabs.buttons()]
+        assert "Roleplay and Quests" in tabs, kind
+    screen.row = row
+    screen.build_tabs()
+
+
 def test_without_quests_and_events_there_is_no_tab(qapp, fake, discord_http):  # noqa: F811
     from .test_desktop_app import open_server, open_window, sign_in
 
@@ -184,4 +238,4 @@ def test_without_quests_and_events_there_is_no_tab(qapp, fake, discord_http):  #
     wait_for_window(qapp, lambda: window.role == "helper" and "Survival" in shown_text(window))
     open_server(qapp, window, "Survival")
     tabs = [b.property("page") for b in window.server_screen.tabs.buttons()]
-    assert "Players and chat" in tabs and "Quests and events" not in tabs
+    assert "Players and chat" in tabs and "Roleplay and Quests" not in tabs
