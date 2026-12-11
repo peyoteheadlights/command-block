@@ -95,9 +95,11 @@ def test_every_feature_is_off_on_a_new_server_and_listed(agent):
     found = page(agent)
     assert [f["key"] for f in found["features"]] == list(roleplay.FEATURES)
     assert not any(f["on"] for f in found["features"])
-    # The test server has no server.properties, so whether PvP is on is unknown.
+    # The test server has no server.properties, so whether PvP is on is unknown,
+    # and it isn't a Paper server, which Player shops and Towns need.
     states = {f["key"]: f["state"] for f in found["features"]}
-    assert states == {**dict.fromkeys(roleplay.FEATURES, "off"), "bounties": "greyed"}
+    greyed = dict.fromkeys(("bounties", "player_shops", "towns"), "greyed")
+    assert states == {**dict.fromkeys(roleplay.FEATURES, "off"), **greyed}
     feature = daily(found)
     assert feature["name"] == "Daily rewards"
     assert feature["sentence"]

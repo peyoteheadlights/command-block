@@ -361,3 +361,17 @@ def test_job_rewards_follow_the_jobs_feature_and_the_server_type(qapp):
     ]
     fields.fill_extras({"features": [], "jobs": ["miner"], "guide": "plugins"})
     assert fields.values() == []
+
+
+def test_claim_blocks_follow_land_claims_and_griefprevention(qapp):
+    from desktop.quests import RewardFields
+
+    fields = RewardFields(money=True)
+    on = {"features": [{"key": "land_claims", "state": "on"}]}
+    fields.fill_extras({**on, "guide": "mods"})
+    assert not fields.claim_blocks.isEnabled()  # Open Parties and Claims takes none
+    fields.fill_extras({**on, "guide": "plugins"})
+    fields.claim_blocks.setValue(300)
+    assert fields.values() == [{"kind": "claim_blocks", "amount": 300}]
+    fields.clear()
+    assert fields.values() == []

@@ -137,7 +137,10 @@ class RewardFields:
         self.boost_minutes = QSpinBox()
         self.boost_minutes.setRange(5, 120)
         self.boost_minutes.setValue(30)
-        jobs = (self.job, self.job_xp, self.boost, self.boost_minutes)
+        self.claim_blocks = QSpinBox()
+        self.claim_blocks.setRange(0, 10_000)
+        self.claim_blocks.setSingleStep(100)
+        jobs = (self.job, self.job_xp, self.boost, self.boost_minutes, self.claim_blocks)
         for extra in (self.title, self.trophy, self.entry, self.double, *jobs):
             extra.setEnabled(False)  # until its feature is on
         fields: list[tuple[str, QWidget]] = [
@@ -169,6 +172,7 @@ class RewardFields:
                     ("quests.reward_job_xp", self.job_xp),
                     ("quests.reward_job_boost", self.boost),
                     ("quests.reward_job_minutes", self.boost_minutes),
+                    ("quests.reward_claim_blocks", self.claim_blocks),
                 )
             ):
                 widget.setAccessibleName(text(key))
@@ -221,6 +225,8 @@ class RewardFields:
         boost = jobs and data.get("guide") == "plugins"
         self.boost.setEnabled(boost)
         self.boost_minutes.setEnabled(boost)
+        # Only GriefPrevention (plugins) takes bonus claim blocks from the console
+        self.claim_blocks.setEnabled("land_claims" in on and data.get("guide") == "plugins")
 
     def values(self) -> list[dict[str, Any]]:
         rewards: list[dict[str, Any]] = []
@@ -256,6 +262,8 @@ class RewardFields:
                     "minutes": self.boost_minutes.value(),
                 }
             )
+        if self.claim_blocks.isEnabled() and self.claim_blocks.value():
+            rewards.append({"kind": "claim_blocks", "amount": self.claim_blocks.value()})
         return rewards
 
     def clear(self) -> None:
@@ -264,7 +272,14 @@ class RewardFields:
         self.double.setChecked(False)
         for box in (self.trophy, self.entry):
             box.setCurrentIndex(0)
-        for spin in (self.xp, self.level_xp, self.money, self.job_xp, self.boost):
+        for spin in (
+            self.xp,
+            self.level_xp,
+            self.money,
+            self.job_xp,
+            self.boost,
+            self.claim_blocks,
+        ):
             spin.setValue(0)
 
 
@@ -577,7 +592,7 @@ class QuestsPage(Page):
     def kind_changed(self, _index: int = 0) -> None:
         kind = self.kind.currentData() or "playtime"
         self.goal.setEnabled(kind in NEEDS_GOAL)
-        self.count.setEnabled(kind not in ("advancement", "approval"))
+        self.count.setEnabled(kind not in ("advancement", "approval", "town"))
         hint = text(f"quests.goal_hint.{kind}")
         if kind == "job":
             hint += " " + ", ".join(self.data.get("jobs") or [])

@@ -1,5 +1,7 @@
 """Roleplay features that need a plugin or mod (Jobs needs Jobs Reborn on
-Paper, JobsAddon on Fabric and NeoForge).
+Paper, JobsAddon on Fabric and NeoForge; Land claims, Player shops and
+Towns need GriefPrevention or Open Parties and Claims, QuickShop-Hikari and
+KingdomsX).
 
 Turning one on first answers with a download card: one row per file to add,
 with its size, license and source, and whether players must install it
@@ -72,6 +74,44 @@ NEEDED: dict[str, dict[str, tuple[Needed, ...]]] = {
                 "JobsAddon",
                 "Gives players jobs that level up as they play.",
                 ("jobsaddon",),
+            ),
+        ),
+    },
+    "land_claims": {
+        "plugins": (
+            Needed(
+                "griefprevention",
+                "GriefPrevention",
+                "Lets players claim land with a golden shovel so others can't grief it.",
+                ("griefprevention",),
+            ),
+        ),
+        "mods": (
+            Needed(
+                "open-parties-and-claims",
+                "Open Parties and Claims",
+                "Lets players claim chunks and make parties to share them.",
+                ("openpartiesandclaims",),
+            ),
+        ),
+    },
+    "player_shops": {
+        "plugins": (
+            Needed(
+                "quickshop-hikari",
+                "QuickShop-Hikari",
+                "Lets players turn a chest into a shop that sells or buys items.",
+                ("quickshop-hikari",),
+            ),
+        ),
+    },
+    "towns": {
+        "plugins": (
+            Needed(
+                "kingdomsx",
+                "KingdomsX",
+                "Lets players found towns (kingdoms), invite others and claim land for them.",
+                ("kingdoms", "kingdomsx"),
             ),
         ),
     },

@@ -797,6 +797,7 @@ class QuestReward(BaseModel):
         "double_hour",
         "job_xp",
         "job_pay_boost",
+        "claim_blocks",
     ]
     role_id: str | None = Field(None, pattern=r"^\d{5,25}$")
     item: str | None = Field(None, max_length=100)
@@ -835,6 +836,9 @@ class NewQuest(BaseModel):
         "event",
         "card",
         "job",
+        "claims",
+        "sales",
+        "town",
     ]
     goal: str = Field("", max_length=100)
     count: int = Field(1, ge=1, le=100_000)

@@ -168,6 +168,40 @@ FEATURES: dict[str, Feature] = {
                 "(JobsAddon)."
             },
         ),
+        Feature(
+            key="land_claims",
+            name="Land claims",
+            sentence=(
+                "Players claim land so nobody else can break or take things there, with a "
+                "goal to claim land and rewards of claim blocks."
+            ),
+            goals=("claims",),
+            rewards=("claim_blocks",),
+            mods=("GriefPrevention", "Open Parties and Claims"),
+            loaders=("paper", "bukkit", "fabric", "neoforge", "forge"),
+            reasons={
+                "loaders": "Land claims needs a Paper server (GriefPrevention), or Fabric, "
+                "NeoForge or Forge (Open Parties and Claims)."
+            },
+        ),
+        Feature(
+            key="player_shops",
+            name="Player shops",
+            sentence="Players sell items from chests to each other, with a goal to sell items.",
+            goals=("sales",),
+            mods=("QuickShop-Hikari",),
+            loaders=("paper", "bukkit"),
+            reasons={"loaders": "Player shops needs a Paper server (QuickShop-Hikari)."},
+        ),
+        Feature(
+            key="towns",
+            name="Towns",
+            sentence="Players found towns or join one, with a goal to be in a town.",
+            goals=("town",),
+            mods=("KingdomsX",),
+            loaders=("paper", "bukkit"),
+            reasons={"loaders": "Towns needs a Paper server (KingdomsX)."},
+        ),
     )
 }
 

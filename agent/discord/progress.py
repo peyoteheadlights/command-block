@@ -126,6 +126,9 @@ def task(quest: dict[str, Any]) -> str:
         "event": f"come to {count:,} events",
         "card": "fill in their character card",
         "job": f"reach level {count:,} as a {short_id(goal)}",
+        "claims": f"claim land {count:,} times",
+        "sales": f"sell {count:,} items in their shop",
+        "town": "join or found a town",
     }[quest["kind"]]
 
 
@@ -144,6 +147,7 @@ def rewards(given: list[dict[str, Any]]) -> str:
         "job_pay_boost": lambda r: (
             f"{r['percent']}% more {short_id(r['job'])} pay for {r['minutes']} min"
         ),
+        "claim_blocks": lambda r: f"{r['amount']:,} claim blocks",
     }
     return ", ".join(words[r["kind"]](r) for r in given) or "bragging rights"
 
