@@ -250,6 +250,8 @@ GET /api/servers/{server_id}/quests/claims/{claim_id}/screenshot
 DELETE /api/servers/{server_id}/quests/suggestions/{suggestion_id}
 PUT /api/servers/{server_id}/quests/ideas
 POST /api/servers/{server_id}/quests/suggested/dismiss
+PUT /api/servers/{server_id}/quests/guide
+PUT /api/servers/{server_id}/quests/guide/sections/{key}
 POST /api/servers/{server_id}/quests/money/source
 GET /api/servers/{server_id}/quests/events
 POST /api/servers/{server_id}/quests/events

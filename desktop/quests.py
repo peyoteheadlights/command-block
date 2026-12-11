@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLineEdit,
+    QPlainTextEdit,
     QPushButton,
     QSpinBox,
     QVBoxLayout,
@@ -367,6 +368,16 @@ class QuestsPage(Page):
         self.suggested_rows = QVBoxLayout()
         layout.addLayout(self.suggested_rows)
         self.column.addWidget(self.suggested)
+        self.book, layout = card(text("quests.book.title"), box=False)
+        layout.addWidget(label(text("quests.book.intro"), "sub"))
+        self.book_on = QCheckBox(text("quests.book.on"))
+        self.book_on.clicked.connect(self.give_guide)
+        layout.addWidget(self.book_on)
+        self.book_why = label(kind="muted")
+        layout.addWidget(self.book_why)
+        self.book_rows = QVBoxLayout()
+        layout.addLayout(self.book_rows)
+        self.column.addWidget(self.book)
         self.form = self.new_quest_form()
         self.column.addWidget(self.form)
         self.waiting, layout = card(text("quests.rewards_waiting"))
@@ -416,6 +427,62 @@ class QuestsPage(Page):
 
         self.ask("PUT", "/quests/ideas", self.show_quests, failed, body={"on": on})
 
+    def give_guide(self, on: bool) -> None:
+        def failed(exc: Exception) -> None:
+            self.book_on.setChecked(not on)
+            self.window_.page_problem(exc)
+
+        self.ask("PUT", "/quests/guide", self.show_quests, failed, body={"on": on})
+
+    def show_book(self, data: dict) -> None:
+        book = data.get("player_guide") or {}
+        why = book.get("why_not")
+        self.book_on.setChecked(bool(book.get("on")))
+        self.book_on.setEnabled(not why or bool(book.get("on")))
+        self.book_why.setText(why or "")
+        self.book_why.setVisible(bool(why))
+        rows = [self.book_section(s) for s in book.get("sections") or []]
+        refill(self.book_rows, rows if book.get("on") else [])
+
+    def book_section(self, s: dict) -> QWidget:
+        """One section of the player guide: its words to edit, and a mark when a new
+        or changed feature's words wait for the owner to look at them."""
+        box = QWidget()
+        column = QVBoxLayout(box)
+        column.setContentsMargins(0, 8, 0, 0)
+        column.addWidget(label(s["title"], "step"))
+        if s.get("review"):
+            column.addWidget(label(text("quests.book.review"), "sub"))
+        words = QPlainTextEdit(s["text"])
+        words.setAccessibleName(text("quests.book.words", title=s["title"]))
+        words.setMinimumHeight(90)
+        column.addWidget(words)
+        line = QHBoxLayout()
+        path = f"/quests/guide/sections/{s['key']}"
+        save = push(text("quests.book.save"))
+        save.setAccessibleName(f"{text('quests.book.save')}: {s['title']}")
+        save.clicked.connect(
+            lambda: self.ask("PUT", path, self.show_quests, body={"text": words.toPlainText()})
+        )
+        line.addWidget(save)
+        if s.get("review"):
+            fine = push(text("quests.book.fine"))
+            fine.setAccessibleName(f"{text('quests.book.fine')}: {s['title']}")
+            fine.clicked.connect(
+                lambda: self.ask("PUT", path, self.show_quests, body={"text": None})
+            )
+            line.addWidget(fine)
+        if s.get("edited"):
+            reset = push(text("quests.book.reset"), "plain")
+            reset.setAccessibleName(f"{text('quests.book.reset')}: {s['title']}")
+            reset.clicked.connect(
+                lambda: self.ask("PUT", path, self.show_quests, body={"text": ""})
+            )
+            line.addWidget(reset)
+        line.addStretch()
+        column.addLayout(line)
+        return box
+
     def show_quests(self, data: dict) -> None:
         self.data = data
         roles = self.role_names()
@@ -436,6 +503,7 @@ class QuestsPage(Page):
         offered = data.get("suggested") or []
         self.suggested.setVisible(bool(offered))
         refill(self.suggested_rows, [self.suggested_row(s) for s in offered])
+        self.show_book(data)
         owed = data.get("rewards") or []
         self.waiting.setVisible(bool(owed) and mode["technical"])
         refill(self.reward_rows, [self.reward_row(r, roles) for r in owed])

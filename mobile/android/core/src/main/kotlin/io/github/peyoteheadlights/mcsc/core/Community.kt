@@ -215,6 +215,29 @@ data class SuggestedQuest(
     val from: String = "",
 )
 
+/** One part of the player guide book: the words players read, and whether they wait for review. */
+@Serializable
+data class GuideSection(
+    val key: String,
+    val title: String,
+    val text: String = "",
+    /** Command Block's own words for it, which a reset goes back to. */
+    val generated: String = "",
+    /** The owner or a moderator changed the words. */
+    val edited: Boolean = false,
+    /** New since the guide was turned on; left out of the book until someone looks at it. */
+    val review: Boolean = false,
+)
+
+/** The written book players get on first join and with !guide or /quests guide. */
+@Serializable
+data class PlayerGuide(
+    val on: Boolean = false,
+    /** Why this server can't give the book, or null when it can. */
+    @SerialName("why_not") val whyNot: String? = null,
+    val sections: List<GuideSection> = emptyList(),
+)
+
 @Serializable
 data class RoleName(val id: String, val name: String)
 
@@ -234,6 +257,7 @@ data class QuestsPage(
     /** "Let players suggest quests" is on. */
     @SerialName("player_ideas") val playerIdeas: Boolean = false,
     val suggested: List<SuggestedQuest> = emptyList(),
+    @SerialName("player_guide") val playerGuide: PlayerGuide = PlayerGuide(),
 ) {
     /** Every Discord role's name, by id, from every Discord server set up for this server. */
     val roleNames: Map<String, String> get() = guilds.flatMap { it.roles }.associate { it.id to it.name }

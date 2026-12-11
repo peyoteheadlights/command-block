@@ -3460,6 +3460,13 @@ class QuestsPage(Open):
         "Roleplay features that are on, only with goals this server can count: key (send it "
         "to dismiss), title, details, kind, goal, count, repeat, from (the mod or feature)",
     )
+    player_guide: dict[str, Any] = Field(
+        default_factory=dict,
+        description='"Give players a guide": on, why_not (why this server can\'t get the '
+        "written book, or null) and sections: key, title, text (what players read), generated "
+        "(Command Block's text), edited, review (new since the guide was turned on: kept out "
+        "of the book until someone saves it or marks it read)",
+    )
     rewards: list[dict[str, Any]] = Field(
         description="Rewards not given yet, or sent without the server confirming: id, title, "
         "kind, value, state (waiting, sending, sent, failed), answer"

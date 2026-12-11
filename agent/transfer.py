@@ -84,6 +84,8 @@ DATA_TABLES = (
     "quest_rewards",
     "quest_settings",
     "quest_dismissed",
+    "player_guides",
+    "player_guide_copies",
     "roleplay_features",
     "money_settings",
     "goal_counts",

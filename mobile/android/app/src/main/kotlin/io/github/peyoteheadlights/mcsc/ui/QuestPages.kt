@@ -83,6 +83,11 @@ class QuestPages(
 
     fun dismissSuggested(key: String) = quests("suggested:$key") { it.dismissSuggested(serverId, key) }
 
+    fun giveGuide(on: Boolean) = quests("guide") { it.giveGuide(serverId, on) }
+
+    /** [text] null marks the section looked at; "" goes back to Command Block's words. */
+    fun editGuide(key: String, text: String?) = quests("guide:$key") { it.editGuide(serverId, key, text) }
+
     fun letPlayersSuggest(on: Boolean) = quests("ideas") { it.letPlayersSuggest(serverId, on) }
 
     fun showScreenshot(claimId: Long) = work("shot:$claimId") { c ->

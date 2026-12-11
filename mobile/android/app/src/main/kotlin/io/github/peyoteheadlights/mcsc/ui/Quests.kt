@@ -164,6 +164,45 @@ private fun LazyListScope.questsPart(
             )
         }
     }
+    playerGuide(quests, page.playerGuide)
+}
+
+private fun LazyListScope.playerGuide(quests: QuestPages, guide: io.github.peyoteheadlights.mcsc.core.PlayerGuide) {
+    item { SectionTitle(t("quests.book.title")) }
+    item {
+        Card {
+            Note(t("quests.book.intro"), color = LocalColors.current.text3)
+            Item(t("quests.book.on"), trailing = {
+                Switch(
+                    checked = guide.on,
+                    enabled = quests.busy == null && (guide.whyNot == null || guide.on),
+                    onCheckedChange = quests::giveGuide,
+                )
+            })
+            guide.whyNot?.let { Note(it, color = LocalColors.current.text3) }
+        }
+    }
+    if (!guide.on) return
+    items(guide.sections, key = { "g${it.key}" }) { s ->
+        var words by rememberSaveable(s.key, s.text) { mutableStateOf(s.text) }
+        Card {
+            Item(s.title, subtitle = if (s.review) t("quests.book.review") else null)
+            OutlinedTextField(
+                value = words,
+                onValueChange = { words = it.take(1000) },
+                label = { Text(t("quests.book.words", "title" to s.title)) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Buttons(
+                listOfNotNull(
+                    Press(t("quests.book.save"), { quests.editGuide(s.key, words) }),
+                    if (s.review) Press(t("quests.book.fine"), { quests.editGuide(s.key, null) }) else null,
+                    if (s.edited) Press(t("quests.book.reset"), { quests.editGuide(s.key, "") }) else null,
+                ),
+                quests.busy != null,
+            )
+        }
+    }
 }
 
 /** A claim's screenshot, made smaller than the phone's screen before it is drawn. */

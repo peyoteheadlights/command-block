@@ -46,6 +46,7 @@ from . import (
     landclaims,
     levels,
     modswap,
+    playerguide,
     roleplay,
     roleplay_extras,
     skillsmagic,
@@ -120,15 +121,20 @@ CHECK_EVERY = 60.0  # seconds between progress checks, with or without the bot
 # Said in the game's chat by a player with no Discord: "!quests" lists the
 # quests, "!claim <number>" joins one or says it's done, and "!shop" and
 # "!buy <number>" are the coin shop (agent/coins.py), "!suggest <idea>"
-# sends a quest idea, and "!race", "!card", "!roll" and "!me" are for
+# sends a quest idea, "!guide" gives the player guide (agent/playerguide.py), and "!race", "!card", "!roll" and "!me" are for
 # roleplay (agent/characters.py). Anything else starting with "!" is left
 # alone (other add-ons use "!" too).
 ROLEPLAY_COMMANDS = ("!race", "!card", "!roll", "!me")
-CHAT_COMMANDS = ("!quests", "!claim", "!suggest", "!shop", "!buy", *ROLEPLAY_COMMANDS)
+CHAT_COMMANDS = ("!quests", "!claim", "!suggest", "!guide", "!shop", "!buy", *ROLEPLAY_COMMANDS)
 CHAT_EVERY = 2.0  # seconds between one player's chat commands
 # How the answers name the commands: chat, or the Companion mod's /quests.
-CHAT_SAY = {"list": "!quests", "claim": "!claim", "suggest": "!suggest"}
-SLASH_SAY = {"list": "/quests", "claim": "/quests claim", "suggest": "/quests suggest"}
+CHAT_SAY = {"list": "!quests", "claim": "!claim", "suggest": "!suggest", "guide": "!guide"}
+SLASH_SAY = {
+    "list": "/quests",
+    "claim": "/quests claim",
+    "suggest": "/quests suggest",
+    "guide": "/quests guide",
+}
 # Characters a console command can't carry; a private message drops them.
 NOT_SENDABLE_RE = re.compile(r"[`;&|<>$\r\n\0]")
 
@@ -1359,7 +1365,8 @@ class Quests:
 
     async def asked(self, ctx: ServerContext, uuid: str, text: str) -> None:
         """/quests from the Companion mod: "/quests" lists, "/quests claim
-        <number>" claims and "/quests suggest <idea>" sends an idea. The
+        <number>" claims, "/quests suggest <idea>" sends an idea and
+        "/quests guide" gives the player guide. The
         server names the player by id, so nobody can ask for someone else."""
         player = self.db.query_one(
             "SELECT username, uuid, online FROM players WHERE server_id = ? AND uuid = ? "
@@ -1368,7 +1375,7 @@ class Quests:
         )
         words = text.split()
         asked = words[0].lower() if words else "list"
-        command = {"list": "!quests", "claim": "!claim", "suggest": "!suggest"}.get(asked, "")
+        command = CHAT_SAY.get(asked, "")
         await self._answer(ctx, player, [command, *words[1:]], SLASH_SAY)
 
     async def _answer(
@@ -1394,11 +1401,15 @@ class Quests:
                 lines = [await self._chat_claim(ctx, player, number, say)]
             elif words[0].lower() == "!suggest":
                 lines = [await self._chat_suggest(ctx, player, " ".join(words[1:]), say)]
+            elif words[0].lower() == "!guide":
+                lines = [await playerguide.give(ctx, str(player["uuid"]), player["username"])]
             else:
                 lines = [f"{say['list']} lists the quests here. {say['claim']} 1 claims quest 1."]
                 if self.ideas_on(ctx.server_id):
                     lines.append(f"{say['suggest']} and your idea sends a quest idea.")
-        except (QuestError, PlayerActionError, CommandError) as exc:
+                if playerguide.is_on(ctx):
+                    lines.append(f"{say['guide']} gives you the player guide.")
+        except (QuestError, playerguide.GuideError, PlayerActionError, CommandError) as exc:
             lines = [str(exc)]
         for line in lines:
             await self.whisper(ctx, player["username"], line)
@@ -1546,7 +1557,7 @@ class Quests:
 
     async def handle(self, event: Event) -> None:
         """A player who joins gets the items, Minecraft XP and coins waiting
-        for them, and their race's stats. A server that starts gets its coin
+        for them, their race's stats and the player guide. A server that starts gets its coin
         scoreboard checked again."""
         if event.type == "server_started" and event.server_id:
             self.coins.forget(event.server_id)
@@ -1558,6 +1569,9 @@ class Quests:
                 self.spawn(economy.joined(ctx, str(event.data["username"])))
             if event.data.get("uuid"):  # their race's stats, set again
                 self.spawn(self.characters.sync(ctx, str(event.data["uuid"])))
+            if event.data.get("uuid") and event.data.get("username"):
+                uuid, name = str(event.data["uuid"]), str(event.data["username"])
+                self.spawn(playerguide.joined(ctx, uuid, name))
             if event.data.get("uuid") and event.data.get("username"):  # a mod swap's data
                 self.spawn(
                     modswap.joined(ctx, str(event.data["uuid"]), str(event.data["username"]))

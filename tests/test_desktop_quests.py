@@ -441,3 +441,41 @@ def test_suggested_quests_fill_the_form_or_are_dismissed(qapp, quests_page):
     assert "Add: Earn Gem King" not in [
         b.accessibleName() for b in page.findChildren(QtWidgets.QPushButton)
     ]
+
+
+def test_the_player_guide_is_turned_on_edited_and_reviewed(qapp, quests_page):
+    window, page, core = quests_page
+    ctx = core.servers["survival"]
+    ctx.server.mc_version = None
+    page.load()
+    reason = f"Start {ctx.name} once so Command Block can read its Minecraft version."
+    wait_for_window(qapp, lambda: reason in shown_text(page))
+    ticks = page.findChildren(QtWidgets.QCheckBox)
+    tick = next(b for b in ticks if b.text() == "Give players a guide")
+    assert not tick.isEnabled()
+
+    ctx.server.mc_version = "1.21.1"
+    page.load()
+    wait_for_window(qapp, tick.isEnabled)
+    tick.click()
+
+    def words():
+        boxes = page.findChildren(QtWidgets.QPlainTextEdit)
+        return next((b for b in boxes if b.accessibleName() == "Words for Quests"), None)
+
+    wait_for_window(qapp, words)
+    assert words().toPlainText().startswith("Welcome to ")
+    words().setPlainText("Be kind, and say !quests.")
+    named(page, QtWidgets.QPushButton, "Save: Quests").click()
+    wait_for_window(
+        qapp,
+        lambda: any(
+            b.accessibleName() == "Use Command Block's text: Quests"
+            for b in page.findChildren(QtWidgets.QPushButton)
+        ),
+    )
+    from agent import playerguide
+
+    assert playerguide.sections(ctx)[0]["text"] == "Be kind, and say !quests."
+    named(page, QtWidgets.QPushButton, "Use Command Block's text: Quests").click()
+    wait_for_window(qapp, lambda: words().toPlainText().startswith("Welcome to "))

@@ -1685,6 +1685,17 @@ class AgentClient(
     suspend fun dismissSuggested(serverId: String, key: String): QuestsPage =
         call(post("${server(serverId)}/quests/suggested/dismiss", buildJsonObject { put("key", key) }), QuestsPage.serializer())
 
+    suspend fun giveGuide(serverId: String, on: Boolean): QuestsPage = call(
+        request("${server(serverId)}/quests/guide").put(buildJsonObject { put("on", on) }.toBody()).build(),
+        QuestsPage.serializer(),
+    )
+
+    /** New words for a guide section; null only marks it looked at, "" goes back to Command Block's words. */
+    suspend fun editGuide(serverId: String, key: String, text: String?): QuestsPage = call(
+        request("${server(serverId)}/quests/guide/sections/${path(key)}").put(buildJsonObject { put("text", text) }.toBody()).build(),
+        QuestsPage.serializer(),
+    )
+
     suspend fun letPlayersSuggest(serverId: String, on: Boolean): QuestsPage = call(
         request("${server(serverId)}/quests/ideas").put(buildJsonObject { put("on", on) }.toBody()).build(),
         QuestsPage.serializer(),

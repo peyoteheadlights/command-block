@@ -1018,6 +1018,30 @@ MIGRATIONS: list[tuple[int, str]] = [
         );
         """,
     ),
+    (
+        36,
+        """
+        -- The player guide: on or off, people's text for each section
+        -- (JSON {section: text}) and the sections someone has read (JSON list).
+        CREATE TABLE player_guides (
+            server_id TEXT PRIMARY KEY,
+            turned_on INTEGER NOT NULL DEFAULT 0,
+            edits TEXT NOT NULL DEFAULT '{}',
+            reviewed TEXT NOT NULL DEFAULT '[]',
+            changed_at REAL NOT NULL,
+            changed_by TEXT
+        );
+        -- Which book each player got, and the newest one they were told about.
+        CREATE TABLE player_guide_copies (
+            server_id TEXT NOT NULL,
+            uuid TEXT NOT NULL,
+            version TEXT NOT NULL,
+            offered TEXT NOT NULL,
+            given_at REAL NOT NULL,
+            PRIMARY KEY (server_id, uuid)
+        );
+        """,
+    ),
 ]
 
 

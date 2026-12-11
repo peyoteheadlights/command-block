@@ -94,6 +94,19 @@ final class QuestPages {
         }
     }
 
+    func giveGuide(_ on: Bool, _ strings: Strings) async {
+        await work("guide", strings) { [weak self] client, id in
+            self?.page = PageRead(value: try await client.giveGuide(serverId: id, on: on))
+        }
+    }
+
+    /// `text` nil marks the section looked at; "" goes back to Command Block's words.
+    func editGuide(_ key: String, _ text: String?, _ strings: Strings) async {
+        await work("guide:\(key)", strings) { [weak self] client, id in
+            self?.page = PageRead(value: try await client.editGuide(serverId: id, key: key, text: text))
+        }
+    }
+
     func letPlayersSuggest(_ on: Bool, _ strings: Strings) async {
         await work("ideas", strings) { [weak self] client, id in
             self?.page = PageRead(value: try await client.letPlayersSuggest(serverId: id, on: on))

@@ -861,6 +861,16 @@ class PlayerIdeas(BaseModel):
     on: bool
 
 
+class GuideTurn(BaseModel):
+    on: bool
+
+
+class GuideSection(BaseModel):
+    # None: mark the section read as it is. Empty: Command Block's text again.
+    # Checked again in agent/playerguide.py (SECTION_MAX).
+    text: str | None = Field(None, max_length=2000)
+
+
 class SuggestedDismiss(BaseModel):
     # A suggested quest's key ("kind|goal") from the quests page.
     key: str = Field(max_length=300)

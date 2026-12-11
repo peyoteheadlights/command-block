@@ -204,6 +204,22 @@ final class CommunityTests: XCTestCase {
         XCTAssertEqual([s.kind, s.goal, s.from, s.repeatEvery], ["advancement", "gems:king", "Gems", "once"])
     }
 
+    func testThePlayerGuideReadsWithItsSectionsAndWhyItCantBeGiven() throws {
+        XCTAssertFalse(try quests().playerGuide.on)
+        let page = try decode(QuestsPage.self, #"""
+            {"player_guide": {"on": true, "why_not": null, "sections": [
+             {"key": "quests", "title": "Quests", "text": "Be kind", "generated": "Welcome", "edited": true, "review": false},
+             {"key": "money", "title": "Money", "text": "Coins", "generated": "Coins", "edited": false, "review": true}]}}
+            """#)
+        let guide = page.playerGuide
+        XCTAssertTrue(guide.on)
+        XCTAssertNil(guide.whyNot)
+        XCTAssertEqual(guide.sections.map(\.key), ["quests", "money"])
+        XCTAssertTrue(guide.sections[0].edited && guide.sections[1].review)
+        let bedrock = try decode(QuestsPage.self, #"{"player_guide": {"on": false, "why_not": "No book"}}"#)
+        XCTAssertEqual(bedrock.playerGuide.whyNot, "No book")
+    }
+
     func testPlayerQuestIdeasReadAsOffUnlessTheAgentSaysOn() throws {
         XCTAssertFalse(try quests().playerIdeas)
         XCTAssertTrue(try decode(QuestsPage.self, #"{"player_ideas": true}"#).playerIdeas)

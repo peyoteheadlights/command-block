@@ -184,6 +184,24 @@ class CommunityTest {
     }
 
     @Test
+    fun `the player guide reads with its sections and why it can't be given`() {
+        assertFalse(quests.playerGuide.on)
+        val page = json.decodeFromString(
+            QuestsPage.serializer(),
+            """{"player_guide": {"on": true, "why_not": null, "sections": [{"key": "quests", "title": "Quests",
+               "text": "Be kind", "generated": "Welcome", "edited": true, "review": false},
+               {"key": "money", "title": "Money", "text": "Coins", "generated": "Coins", "edited": false, "review": true}]}}""",
+        )
+        val guide = page.playerGuide
+        assertTrue(guide.on)
+        assertEquals(null, guide.whyNot)
+        assertEquals(listOf("quests", "money"), guide.sections.map { it.key })
+        assertTrue(guide.sections[0].edited && guide.sections[1].review)
+        val bedrock = json.decodeFromString(QuestsPage.serializer(), """{"player_guide": {"on": false, "why_not": "No book"}}""")
+        assertEquals("No book", bedrock.playerGuide.whyNot)
+    }
+
+    @Test
     fun `a server that can't check every kind says so`() {
         val hint = Community.goalHint(strings, "playtime", quests.kinds)
         assertTrue(hint.endsWith(strings.t("quests.limited_kinds")))

@@ -163,6 +163,30 @@ struct QuestsView: View {
                 ], palette: palette)
             }
         }
+        playerGuide(quests, page.playerGuide, palette)
+    }
+
+    @ViewBuilder
+    private func playerGuide(_ quests: QuestPages, _ guide: PlayerGuide, _ palette: Palette) -> some View {
+        SectionTitle(text: model.t("quests.book.title"), palette: palette)
+        CardBox(palette: palette) {
+            Hint(text: model.t("quests.book.intro"), palette: palette)
+            Toggle(model.t("quests.book.on"), isOn: Binding(
+                get: { guide.on },
+                set: { on in Task { await quests.giveGuide(on, model.strings) } }
+            ))
+            .disabled(quests.busy != nil || (guide.whyNot != nil && !guide.on))
+            if let why = guide.whyNot {
+                Hint(text: why, palette: palette)
+            }
+        }
+        if guide.on {
+            ForEach(guide.sections) { section in
+                GuideSectionCard(section: section, busy: quests.busy != nil, palette: palette) { text in
+                    run { await $0.editGuide(section.key, text, $1) }
+                }
+            }
+        }
     }
 
     private func claimPresses(_ quests: QuestPages, _ claim: QuestClaim) -> [Press] {
@@ -251,6 +275,43 @@ struct QuestsView: View {
         let quests = self.quests
         let strings = model.strings
         Task { await call(quests, strings) }
+    }
+}
+
+/// One section of the player guide, with its words to edit.
+private struct GuideSectionCard: View {
+    let section: GuideSection
+    let busy: Bool
+    let palette: Palette
+    /// New words; nil marks it looked at, "" goes back to Command Block's words.
+    let send: (String?) -> Void
+
+    @Environment(AppModel.self) private var model
+    @State private var words = ""
+
+    var body: some View {
+        CardBox(palette: palette) {
+            Text(hiding: section.title).foregroundStyle(palette.textPrimary)
+            if section.review {
+                Hint(text: model.t("quests.book.review"), palette: palette)
+            }
+            TextEditor(text: Binding(get: { words }, set: { words = String($0.prefix(1000)) }))
+                .frame(minHeight: 90)
+                .accessibilityLabel(model.t("quests.book.words", ["title": section.title]))
+            Presses(presses: presses, palette: palette)
+        }
+        .task(id: section.text) { words = section.text }
+    }
+
+    private var presses: [Press] {
+        var list = [Press(title: model.t("quests.book.save"), enabled: !busy) { send(words) }]
+        if section.review {
+            list.append(Press(title: model.t("quests.book.fine"), enabled: !busy) { send(nil) })
+        }
+        if section.edited {
+            list.append(Press(title: model.t("quests.book.reset"), enabled: !busy) { send("") })
+        }
+        return list
     }
 }
 

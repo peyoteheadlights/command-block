@@ -410,6 +410,60 @@ public struct SuggestedQuest: Decodable, Equatable, Sendable, Identifiable {
     }
 }
 
+/// One part of the player guide book: the words players read, and whether they wait for review.
+public struct GuideSection: Decodable, Equatable, Sendable, Identifiable {
+    public var key: String
+    public var title: String
+    public var text: String
+    /// Command Block's own words for it, which a reset goes back to.
+    public var generated: String
+    /// The owner or a moderator changed the words.
+    public var edited: Bool
+    /// New since the guide was turned on; left out of the book until someone looks at it.
+    public var review: Bool
+    public var id: String { key }
+
+    enum CodingKeys: String, CodingKey {
+        case key, title, text, generated, edited, review
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = try c.decode(String.self, forKey: .key)
+        title = try c.decode(String.self, forKey: .title)
+        text = c.value(.text, "")
+        generated = c.value(.generated, "")
+        edited = c.value(.edited, false)
+        review = c.value(.review, false)
+    }
+}
+
+/// The written book players get on first join and with !guide or /quests guide.
+public struct PlayerGuide: Decodable, Equatable, Sendable {
+    public var on: Bool
+    /// Why this server can't give the book, or nil when it can.
+    public var whyNot: String?
+    public var sections: [GuideSection]
+
+    enum CodingKeys: String, CodingKey {
+        case on, sections
+        case whyNot = "why_not"
+    }
+
+    public init() {
+        on = false
+        whyNot = nil
+        sections = []
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        on = c.value(.on, false)
+        whyNot = try c.decodeIfPresent(String.self, forKey: .whyNot)
+        sections = c.each(.sections)
+    }
+}
+
 public struct RoleName: Decodable, Equatable, Sendable {
     public var id: String
     public var name: String
@@ -442,10 +496,12 @@ public struct QuestsPage: Decodable, Equatable, Sendable {
     /// "Let players suggest quests" is on.
     public var playerIdeas: Bool
     public var suggested: [SuggestedQuest]
+    public var playerGuide: PlayerGuide
 
     enum CodingKeys: String, CodingKey {
         case quests, claims, suggestions, kinds, bot, guilds, suggested
         case playerIdeas = "player_ideas"
+        case playerGuide = "player_guide"
     }
 
     public init(from decoder: Decoder) throws {
@@ -458,6 +514,7 @@ public struct QuestsPage: Decodable, Equatable, Sendable {
         guilds = c.each(.guilds)
         playerIdeas = c.value(.playerIdeas, false)
         suggested = c.each(.suggested)
+        playerGuide = try c.decodeIfPresent(PlayerGuide.self, forKey: .playerGuide) ?? PlayerGuide()
     }
 
     /// Every Discord role's name, by id, from every Discord server set up for this server.

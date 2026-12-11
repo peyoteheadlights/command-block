@@ -119,6 +119,16 @@ extension AgentClient {
         try await call("POST", room(serverId) + "/quests/suggested/dismiss", body: try AgentClient.encode(["key": key]), as: QuestsPage.self)
     }
 
+    public func giveGuide(serverId: String, on: Bool) async throws -> QuestsPage {
+        try await call("PUT", room(serverId) + "/quests/guide", body: try AgentClient.encode(["on": on]), as: QuestsPage.self)
+    }
+
+    /// New words for a guide section; nil only marks it looked at, "" goes back to Command Block's words.
+    public func editGuide(serverId: String, key: String, text: String?) async throws -> QuestsPage {
+        let path = room(serverId) + "/quests/guide/sections/" + AgentClient.pathSegment(key)
+        return try await call("PUT", path, body: try AgentClient.encode(["text": text]), as: QuestsPage.self)
+    }
+
     public func letPlayersSuggest(serverId: String, on: Bool) async throws -> QuestsPage {
         try await call("PUT", room(serverId) + "/quests/ideas", body: try AgentClient.encode(["on": on]), as: QuestsPage.self)
     }

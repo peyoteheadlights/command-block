@@ -18,6 +18,7 @@ from ... import (
     joblevels,
     modquests,
     modswap,
+    playerguide,
     roleplay,
     roleplay_extras,
     roleplay_mods,
@@ -35,6 +36,8 @@ from .models import (
     FeatureInstall,
     FeatureSwap,
     FeatureTurn,
+    GuideSection,
+    GuideTurn,
     MoneySettings,
     MoneySource,
     NewQuest,
@@ -85,6 +88,11 @@ def page_of(ctx, principal: Principal) -> dict:
         ],
         "player_ideas": quests.ideas_on(ctx.server_id),
         "suggested": suggested_of(ctx),
+        "player_guide": {
+            "on": playerguide.is_on(ctx),
+            "why_not": playerguide.why_not(ctx),
+            "sections": playerguide.sections(ctx),
+        },
         "rewards": quests.rewards(ctx.server_id),
         "kinds": allowed_kinds(ctx),
         "features": [
@@ -277,6 +285,41 @@ async def player_ideas(
     in the list."""
     ctx.core.quests.let_players_suggest(ctx.server_id, payload.on, principal.user)
     audit(ctx, request, "quest_ideas_on" if payload.on else "quest_ideas_off")
+    return page_of(ctx, principal)
+
+
+@router.put("/guide", response_model=QuestsPage)
+async def player_guide(
+    payload: GuideTurn,
+    request: Request,
+    principal: Principal = Depends(require(QUESTS_MANAGE)),
+    ctx=Depends(get_server),
+):
+    """Turns "Give players a guide" on or off. The sections in it now count
+    as read; ones that come later wait for review."""
+    playerguide.turn(ctx, payload.on, principal.user)
+    audit(ctx, request, "player_guide_on" if payload.on else "player_guide_off")
+    await playerguide.offer_online(ctx)
+    return page_of(ctx, principal)
+
+
+@router.put("/guide/sections/{key}", response_model=QuestsPage)
+async def player_guide_section(
+    key: str,
+    payload: GuideSection,
+    request: Request,
+    principal: Principal = Depends(require(QUESTS_MANAGE)),
+    ctx=Depends(get_server),
+):
+    """Saves a section's text (empty: Command Block's text again), or with
+    no text marks it read as it is. Either way it goes into the book, and
+    players online with an old copy are told."""
+    try:
+        playerguide.edit(ctx, key, payload.text, principal.user)
+    except playerguide.GuideError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    audit(ctx, request, "player_guide_section", target=key)
+    await playerguide.offer_online(ctx)
     return page_of(ctx, principal)
 
 
