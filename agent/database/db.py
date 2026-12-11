@@ -881,6 +881,21 @@ MIGRATIONS: list[tuple[int, str]] = [
             WHERE discord_id IS NULL;
         """,
     ),
+    (
+        30,
+        """
+        -- Which roleplay features are turned on, per server. A feature with
+        -- no row is off.
+        CREATE TABLE roleplay_features (
+            server_id TEXT NOT NULL,
+            feature TEXT NOT NULL,
+            turned_on INTEGER NOT NULL DEFAULT 0,
+            changed_at REAL,
+            changed_by TEXT,
+            PRIMARY KEY (server_id, feature)
+        );
+        """,
+    ),
 ]
 
 

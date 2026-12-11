@@ -3434,7 +3434,8 @@ class QuestsPage(Open):
 
     quests: list[dict[str, Any]] = Field(
         description="Quests going on: id, title, details, kind, goal, count, repeat, ends_at, "
-        "rewards, period, joined (players), saved_at (null unless from the stats files) and "
+        "paused (why nothing is counted now, or null), rewards, period, joined (players), "
+        "saved_at (null unless from the stats files) and "
         "members (uuid, discord_id of the member who joined for them, name, progress, "
         "finished_at)"
     )
@@ -3450,6 +3451,11 @@ class QuestsPage(Open):
         "kind, value, state (waiting, sending, sent, failed), answer"
     )
     kinds: list[str] = Field(description="The quest kinds this server can check")
+    features: list[dict[str, Any]] = Field(
+        description="Every roleplay feature: key, name, sentence, built_in, mods, goals, "
+        "rewards, on, state (off, on or greyed), reason (why it's greyed, or null) and locked "
+        "(why this account can't turn it on or off, or null)"
+    )
     bot: bool = Field(description="The Discord bot is connected (needed for Discord roles)")
     guilds: list[dict[str, Any]] = Field(
         description="The Discord servers set up for this server: id, name, roles (id, name) "

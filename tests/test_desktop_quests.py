@@ -172,7 +172,11 @@ def test_the_page_has_three_parts_and_a_guide_box_by_server_type(qapp, quests_pa
         assert any(
             w.text() == part and w.isVisibleTo(page) for w in page.findChildren(QtWidgets.QLabel)
         ), part
-    assert "No roleplay features are on for this server yet." in shown
+    # Every roleplay feature is listed, off on a new server, with a Turn on button.
+    assert "Every roleplay feature is off until you turn it on" in shown
+    assert "Daily rewards  ·  Off" in shown
+    assert "logging in a number of days in a row" in shown
+    assert button(page, "Turn on").isEnabled()
     assert "How quests work on this server" in shown
     assert "quests need no mod" in shown  # the fake server runs mods
     # Learn more shows the longer help in place.

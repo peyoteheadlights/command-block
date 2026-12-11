@@ -796,7 +796,7 @@ class QuestReward(BaseModel):
 class NewQuest(BaseModel):
     title: str = Field(max_length=200)
     details: str = Field("", max_length=600)
-    kind: Literal["stat", "advancement", "playtime", "joins", "items", "approval"]
+    kind: Literal["stat", "advancement", "playtime", "joins", "items", "approval", "streak"]
     goal: str = Field("", max_length=100)
     count: int = Field(1, ge=1, le=100_000)
     repeat: Literal["once", "daily", "weekly", "monthly", "yearly"] = "once"
@@ -804,6 +804,10 @@ class NewQuest(BaseModel):
     rewards: list[QuestReward] = Field(default_factory=list, max_length=4)
     # Made from a member's /quest suggest: that idea is answered and removed.
     suggestion_id: int | None = None
+
+
+class FeatureTurn(BaseModel):
+    on: bool
 
 
 class QuestAnswer(BaseModel):

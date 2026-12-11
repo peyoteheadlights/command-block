@@ -1,0 +1,187 @@
+"""Roleplay features: the one list of what Command Block can add to a server
+on top of quests, where each one can run, and which are turned on.
+
+Every feature is off on a new server. A feature that can't run here is
+shown greyed with the true reason, and when Command Block can't read a fact
+it needs (like the Minecraft version before the first start), that is the
+reason: it never guesses.
+
+A feature adds goal kinds and reward kinds to the quest editor. While it is
+off (or can't run), those kinds are hidden and the quests that use them are
+paused: nothing is counted or ended, and what players earned stays.
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .core import ServerContext
+
+# What a server adds on, as the quests guide box names it.
+SERVER_TYPES = ("vanilla", "plugins", "mods", "bedrock")
+RULES = ("server_types", "dialects", "versions", "pvp")
+
+
+class RoleplayError(ValueError):
+    """A feature that doesn't exist or can't be turned on here."""
+
+
+@dataclass(frozen=True)
+class Feature:
+    key: str
+    name: str
+    sentence: str  # what it does, in one plain sentence
+    goals: tuple[str, ...] = ()  # goal kinds it adds to the quest editor
+    rewards: tuple[str, ...] = ()  # reward kinds it adds
+    mods: tuple[str, ...] = ()  # empty: built in, vanilla commands only
+    # Where it can run; None is anywhere.
+    server_types: tuple[str, ...] | None = None
+    dialects: tuple[str, ...] | None = None
+    versions: tuple[str, ...] | None = None
+    pvp: bool | None = None  # True: needs PvP on, False: needs it off
+    # The reason shown when a rule above isn't met, by the rule's name.
+    reasons: dict[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        for rule in RULES:
+            if getattr(self, rule) is not None and not self.reasons.get(rule):
+                raise ValueError(f"{self.key}: say why it can't run when {rule} isn't met")
+
+
+FEATURES: dict[str, Feature] = {
+    f.key: f
+    for f in (
+        Feature(
+            key="daily_rewards",
+            name="Daily rewards",
+            sentence="Quests that reward players for logging in a number of days in a row.",
+            goals=("streak",),
+        ),
+    )
+}
+
+
+def server_type_of(ctx: ServerContext) -> str:
+    server_type = ctx.config.server_type
+    if server_type.edition == "bedrock":
+        return "bedrock"
+    return server_type.content or "vanilla"
+
+
+def pvp_of(ctx: ServerContext) -> bool | None:
+    """PvP from server.properties, or None when the file doesn't say."""
+    value = ctx.server._read_properties().get("pvp")
+    return {"true": True, "false": False}.get(str(value).strip().lower())
+
+
+def why_not(ctx: ServerContext, feature: Feature) -> str | None:
+    """Why the feature can't run on this server, or None when it can."""
+    if feature.server_types is not None and server_type_of(ctx) not in feature.server_types:
+        return feature.reasons["server_types"]
+    if feature.dialects is not None and ctx.config.server_type.dialect not in feature.dialects:
+        return feature.reasons["dialects"]
+    if feature.versions is not None:
+        version = ctx.server.mc_version
+        if not version:
+            return f"Start {ctx.name} once so Command Block can read its Minecraft version."
+        if version not in feature.versions:
+            return feature.reasons["versions"]
+    if feature.pvp is not None:
+        pvp = pvp_of(ctx)
+        if pvp is None:
+            return f"Command Block can't read whether PvP is on for {ctx.name}."
+        if pvp != feature.pvp:
+            return feature.reasons["pvp"]
+    return None
+
+
+def turned_on(ctx: ServerContext) -> set[str]:
+    rows = ctx.db.db.query(
+        "SELECT feature FROM roleplay_features WHERE server_id = ? AND turned_on = 1",
+        (ctx.server_id,),
+    )
+    return {r["feature"] for r in rows if r["feature"] in FEATURES}
+
+
+def working(ctx: ServerContext) -> list[Feature]:
+    """The features that are on and can run here."""
+    on = turned_on(ctx)
+    return [f for f in FEATURES.values() if f.key in on and why_not(ctx, f) is None]
+
+
+def goal_kinds(ctx: ServerContext) -> list[str]:
+    return [kind for f in working(ctx) for kind in f.goals]
+
+
+def feature_of(kind: str) -> Feature | None:
+    """The feature that adds this goal kind, or None for the quests' own kinds."""
+    return next((f for f in FEATURES.values() if kind in f.goals), None)
+
+
+def unmeasurable(ctx: ServerContext, kind: str) -> str | None:
+    """Why a quest of this goal kind can't be counted here, or None: its
+    feature is off, or can't run on this server."""
+    feature = feature_of(kind)
+    if feature is None:
+        return None
+    reason = why_not(ctx, feature)
+    if reason is not None:
+        return f"{feature.name} can't run on {ctx.name}: {reason}"
+    if feature.key not in turned_on(ctx):
+        return f"Turn on {feature.name} in Roleplay features first."
+    return None
+
+
+def paused(ctx: ServerContext, quest: dict[str, Any]) -> str | None:
+    """The note on a quest whose feature is off, or None when it's going."""
+    feature = feature_of(quest["kind"])
+    if feature is None or unmeasurable(ctx, quest["kind"]) is None:
+        return None
+    return f"Paused while {feature.name} is off. Progress is kept."
+
+
+def listed(ctx: ServerContext, locked: str | None) -> list[dict[str, Any]]:
+    """Every feature as the Roleplay features part shows it. ``locked`` is
+    why this account can't turn features on or off, or None."""
+    on = turned_on(ctx)
+    out = []
+    for f in FEATURES.values():
+        reason = why_not(ctx, f)
+        out.append(
+            {
+                "key": f.key,
+                "name": f.name,
+                "sentence": f.sentence,
+                "built_in": not f.mods,
+                "mods": list(f.mods),
+                "goals": list(f.goals),
+                "rewards": list(f.rewards),
+                "on": f.key in on,
+                "state": "greyed" if reason else "on" if f.key in on else "off",
+                "reason": reason,
+                "locked": locked,
+            }
+        )
+    return out
+
+
+def turn(ctx: ServerContext, key: str, on: bool, by: str) -> Feature:
+    """Turns a feature on or off. Off always works; on only where it can run."""
+    feature = FEATURES.get(key)
+    if feature is None:
+        raise RoleplayError("There's no roleplay feature with that name.")
+    if on:
+        reason = why_not(ctx, feature)
+        if reason is not None:
+            raise RoleplayError(f"{feature.name} can't run on {ctx.name}: {reason}")
+    ctx.db.db.execute(
+        "INSERT INTO roleplay_features (server_id, feature, turned_on, changed_at, changed_by) "
+        "VALUES (?, ?, ?, ?, ?) ON CONFLICT(server_id, feature) DO UPDATE SET "
+        "turned_on = excluded.turned_on, changed_at = excluded.changed_at, "
+        "changed_by = excluded.changed_by",
+        (ctx.server_id, key, int(on), time.time(), by),
+    )
+    return feature

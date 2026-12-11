@@ -31,7 +31,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import levels
+from . import levels, roleplay
 from .events import Event
 from .minecraft.commands import CommandError
 from .minecraft.playeractions import (
@@ -52,8 +52,10 @@ log = logging.getLogger("msc.quests")
 
 KINDS = ("stat", "advancement", "playtime", "joins", "items", "approval")
 FROM_FILES = ("stat", "advancement")  # need the world's stats files
-CHECKED = (*FROM_FILES, "playtime", "joins")  # progress checked every minute
+CHECKED = (*FROM_FILES, "playtime", "joins", "streak")  # progress checked every minute
 REPEATS = ("once", "daily", "weekly", "monthly", "yearly")
+# Days in a row a login streak can ask for: no more than its period holds.
+STREAK_MOST = {"once": 365, "yearly": 365, "monthly": 28, "weekly": 7}
 TITLE_MAX = 80
 DETAILS_MAX = 300
 MAX_COUNT = 100_000
@@ -154,14 +156,15 @@ def parse_stat(value: Any) -> str:
 
 def allowed_kinds(ctx: ServerContext) -> list[str]:
     """Bedrock has no stats files and no clear command that counts, so its
-    quests are the ones from our own player sessions, and approval."""
+    quests are the ones from our own player sessions, and approval. Roleplay
+    features that are on add their own kinds."""
     server_type = ctx.config.server_type
     return [
         k
         for k in KINDS
         if (k not in FROM_FILES or server_type.stats_files)
         and (k != "items" or server_type.dialect == "java")
-    ]
+    ] + roleplay.goal_kinds(ctx)
 
 
 def check_rewards(rewards: Any) -> list[dict[str, Any]]:
@@ -239,11 +242,12 @@ def check_quest(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:
     if not title:
         raise QuestError("Give the quest a title.")
     kind = wanted.get("kind")
-    if kind not in KINDS:
+    if kind not in KINDS and roleplay.feature_of(str(kind)) is None:
         raise QuestError("Pick what the quest asks for.")
     if kind not in allowed_kinds(ctx):
         raise QuestError(
-            f"{ctx.name} doesn't keep stats files or count items, so its quests are about "
+            roleplay.unmeasurable(ctx, kind)
+            or f"{ctx.name} doesn't keep stats files or count items, so its quests are about "
             "playtime, joins or a moderator's approval."
         )
     repeat = wanted.get("repeat") or "once"
@@ -251,6 +255,8 @@ def check_quest(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:
         raise QuestError("Pick how often the quest comes back.")
     if kind == "advancement" and repeat != "once":
         raise QuestError("An advancement is earned once, so that quest can't come back.")
+    if kind == "streak" and repeat == "daily":
+        raise QuestError("A day holds only one login day, so a streak quest can't come back daily.")
     goal = ""
     if kind == "stat":
         goal = parse_stat(wanted.get("goal"))
@@ -262,7 +268,7 @@ def check_quest(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:
         count = int(wanted["count"]) if wanted.get("count") is not None else 1
     except (TypeError, ValueError):
         count = 0
-    top = MAX_ITEMS_HELD if kind == "items" else MAX_COUNT
+    top = {"items": MAX_ITEMS_HELD, "streak": STREAK_MOST.get(repeat)}.get(kind) or MAX_COUNT
     if kind in ("advancement", "approval"):
         count = 1
     elif not 1 <= count <= top:
@@ -355,8 +361,10 @@ class Quests:
             (quest["id"],),
         )
         saved = [r["saved_at"] for r in rows if r["saved_at"]]
+        ctx = self.core.servers.get(quest["server_id"])
         return {
             **quest,
+            "paused": roleplay.paused(ctx, quest) if ctx else None,
             "rewards": json.loads(quest["rewards"]),
             "period": period,
             "joined": int(joined["n"] if joined else 0),
@@ -487,6 +495,9 @@ class Quests:
     async def join(self, ctx: ServerContext, quest_id: Any, member: str) -> dict[str, Any]:
         """/quest join: each of the member's linked accounts joins."""
         quest = self.get(ctx.server_id, quest_id)
+        note = roleplay.paused(ctx, quest)
+        if note:
+            raise QuestError(note)
         uuids = self.linked(member)
         marks = ",".join("?" * len(uuids))
         if self.db.query_one(
@@ -551,6 +562,8 @@ class Quests:
                 out[uuid] = int(float(account["total_seconds"] or 0) + max(live or 0, 0))
             elif kind == "joins":
                 out[uuid] = int(account["sessions"] or 0)
+            elif kind == "streak":  # the day counting starts from
+                out[uuid] = datetime.date.today().toordinal()
             elif kind in FROM_FILES:
                 sections, earned, saved_at = await self._read(ctx, uuid)
                 if saved_at:
@@ -586,6 +599,31 @@ class Quests:
             self._files[key] = cached
         return cached[1], cached[2], cached[3]
 
+    def _streak(self, ctx: ServerContext, uuid: str, since: int) -> int:
+        """Days in a row the player was on the server, up to today (or
+        yesterday, when they haven't logged in yet today), counting no day
+        before ``since``."""
+        first = datetime.datetime.combine(datetime.date.fromordinal(since), datetime.time())
+        player = self.player(ctx, uuid) or {}
+        days: set[int] = set()
+        for s in self.db.query(
+            "SELECT joined_at, left_at FROM player_sessions WHERE server_id = ? "
+            "AND (uuid = ? OR username = ?) AND COALESCE(left_at, joined_at) >= ?",
+            (ctx.server_id, uuid, player.get("username") or "", first.timestamp()),
+        ):
+            day = datetime.date.fromtimestamp(s["joined_at"]).toordinal()
+            last = datetime.date.fromtimestamp(s["left_at"] or s["joined_at"]).toordinal()
+            days.update(range(max(day, since), last + 1))
+        today = datetime.date.today().toordinal()
+        if player.get("online"):
+            days.add(today)
+        day = today if today in days else today - 1
+        count = 0
+        while day in days:
+            count += 1
+            day -= 1
+        return count
+
     @staticmethod
     def progress(quest: dict[str, Any], numbers: dict[str, int], start: dict[str, int]) -> int:
         if quest["kind"] == "advancement":
@@ -602,8 +640,8 @@ class Quests:
             self._read_since = set()
             for quest in self.active():
                 ctx = self.core.servers.get(quest["server_id"])
-                if ctx is None:
-                    continue
+                if ctx is None or roleplay.paused(ctx, quest):
+                    continue  # paused: nothing counted, ended or dropped
                 period = period_of(quest["repeat"])
                 players = self.db.query(
                     "SELECT uuid, MAX(discord_id) AS discord_id FROM quest_progress "
@@ -626,7 +664,10 @@ class Quests:
                             "uuid = ? AND period = ?",
                             (json.dumps(start), quest["id"], uuid, period),
                         )
-                    now = self.progress(quest, numbers, start)
+                    if quest["kind"] == "streak":
+                        now = self._streak(ctx, uuid, start[uuid]) if uuid in start else 0
+                    else:
+                        now = self.progress(quest, numbers, start)
                     if now != row["progress"] or saved_at != row["saved_at"]:
                         self.db.execute(
                             "UPDATE quest_progress SET progress = ?, saved_at = ? WHERE "
@@ -1032,7 +1073,9 @@ class Quests:
                 (quest["id"], uuid, period_of(quest["repeat"])),
             )
             current = row is not None and row["period"] == period_of(quest["repeat"])
-            if row is None:
+            if roleplay.paused(ctx, quest):
+                where = "paused"
+            elif row is None:
                 where = "not joined"
             elif current and row["finished_at"]:
                 where = "done"
@@ -1051,6 +1094,9 @@ class Quests:
         quest = next((q for q in self.active(ctx.server_id) if str(q["id"]) == number), None)
         if quest is None:
             return f"There's no quest {number} going on here. !quests lists them."
+        note = roleplay.paused(ctx, quest)
+        if note:
+            return note
         uuid, name = str(player["uuid"]), player["username"]
         period = period_of(quest["repeat"])
         joined = self.db.query_one(

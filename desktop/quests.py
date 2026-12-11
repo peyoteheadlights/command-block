@@ -3,8 +3,10 @@ quests work on this kind of server, one server's quests (made here, joined in
 Discord), "done" claims to approve with their screenshot, quest ideas from
 /quest suggest, the rewards not given yet (Technical) and the Level roles of
 each Discord server it's set up in. Community events: events and polls
-(desktop/events.py). Roleplay features: none yet. For the owner and people with Manage quests; the agent checks that
-too."""
+(desktop/events.py). Roleplay features: each feature with what it does,
+turned on or off here (Manage mods too), greyed with the reason where it
+can't run. For the owner and people with Manage quests; the agent checks
+that too."""
 
 from __future__ import annotations
 
@@ -36,7 +38,6 @@ from .words import mode, text
 if TYPE_CHECKING:
     from .window import MainWindow
 
-KINDS = ("stat", "advancement", "playtime", "joins", "items", "approval")
 REPEATS = ("once", "daily", "weekly", "monthly", "yearly")
 NEEDS_GOAL = ("stat", "advancement", "items")
 SHOT_WIDTH = 320  # the screenshot as shown; the full picture stays on the PC
@@ -163,7 +164,10 @@ class QuestsPage(Page):
         for part in self.events.cards:
             self.column.addWidget(part)
         self.column.addWidget(label(text("quests.part.roleplay"), name="title"))
-        self.column.addWidget(label(text("quests.roleplay_none"), "sub"))
+        self.features, layout = card(text("quests.features"), box=False)
+        self.feature_rows = QVBoxLayout()
+        layout.addLayout(self.feature_rows)
+        self.column.addWidget(self.features)
         self.column.addStretch()
 
     def load(self) -> None:
@@ -197,6 +201,7 @@ class QuestsPage(Page):
             layout.addWidget(levels_box(guild, guild.get("roles") or [], self.save_levels(guild)))
             boxes.append(frame)
         refill(self.levels, boxes)
+        refill(self.feature_rows, [self.feature_row(f) for f in data.get("features") or []])
 
     def guide_box(self, data: dict) -> QWidget:
         """The guide box "How quests work on this server", by the server's type, with
@@ -251,11 +256,35 @@ class QuestsPage(Page):
         if q.get("saved_at"):
             line += "  ·  " + text("quests.saved", time=clock(q["saved_at"]))
         words.addWidget(label(line, "muted"))
+        if q.get("paused"):
+            words.addWidget(label(q["paused"], "warn"))
         h.addLayout(words, 1)
         end = push(text("quests.end"))
         end.setAccessibleName(f"{text('quests.end')}: {q['title']}")
         end.clicked.connect(lambda _=False: self.end(q))
         h.addWidget(end, 0, Qt.AlignmentFlag.AlignTop)
+        return row
+
+    def feature_row(self, f: dict) -> QFrame:
+        """A roleplay feature: what it does, then why it's greyed or locked."""
+        row = Row()
+        words = QVBoxLayout()
+        state = text(f"quests.feature.{f['state']}")
+        words.addWidget(label(f"{f['name']}  ·  {state}", "step"))
+        words.addWidget(label(f["sentence"], "sub"))
+        if mode["technical"]:
+            made = text("quests.feature.built_in") if f["built_in"] else ", ".join(f["mods"])
+            words.addWidget(label(made, "muted"))
+        for why in (f.get("reason"), f.get("locked")):
+            if why:
+                words.addWidget(label(why, "muted"))
+        row.line.addLayout(words, 1)
+        key = "quests.feature.turn_off" if f["on"] else "quests.feature.turn_on"
+        turn = push(text(key))
+        turn.setAccessibleName(f"{text(key)}: {f['name']}")
+        turn.setEnabled(not f.get("locked") and (f["on"] or f["state"] != "greyed"))
+        turn.clicked.connect(lambda _=False: self.turn_feature(f))
+        row.line.addWidget(turn, 0, Qt.AlignmentFlag.AlignTop)
         return row
 
     def claim_row(self, c: dict) -> QFrame:
@@ -392,7 +421,7 @@ class QuestsPage(Page):
         self.goal.setEnabled(kind in NEEDS_GOAL)
         self.count.setEnabled(kind not in ("advancement", "approval"))
         hint = text(f"quests.goal_hint.{kind}")
-        if len(self.data.get("kinds") or KINDS) < len(KINDS):
+        if "stat" not in (self.data.get("kinds") or ["stat"]):
             hint += " " + text("quests.limited_kinds")
         self.goal_hint.setText(hint)
 
@@ -438,6 +467,16 @@ class QuestsPage(Page):
             text("quests.end_title", title=q["title"]), text("quests.end_body"), text("quests.end")
         ):
             self.ask("DELETE", f"/quests/{q['id']}", self.show_quests)
+
+    def turn_feature(self, f: dict) -> None:
+        """Off pauses its quests, so that one asks first."""
+        if f["on"] and not self.window_.confirm(
+            text("quests.feature.off_title", name=f["name"]),
+            text("quests.feature.off_body"),
+            text("quests.feature.turn_off"),
+        ):
+            return
+        self.ask("PUT", f"/quests/features/{f['key']}", self.show_quests, body={"on": not f["on"]})
 
     def answer(self, c: dict, answer: str) -> None:
         self.ask("POST", f"/quests/claims/{c['id']}", self.show_quests, body={"answer": answer})

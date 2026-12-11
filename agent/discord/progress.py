@@ -118,6 +118,7 @@ def task(quest: dict[str, Any]) -> str:
         "advancement": f"earn the advancement {short_id(goal)}",
         "playtime": f"play {count:,} h",
         "joins": f"join {count:,} times",
+        "streak": f"log in {count:,} days in a row",
         "items": f"bring {count:,} {short_id(goal)} (/quest done)",
         "approval": "show the owner or a moderator (/quest done)",
     }[quest["kind"]]
@@ -134,7 +135,7 @@ def rewards(given: list[dict[str, Any]]) -> str:
 
 
 def needed(quest: dict[str, Any], progress: int) -> str:
-    unit = " h" if quest["kind"] == "playtime" else ""
+    unit = {"playtime": " h", "streak": " days"}.get(quest["kind"], "")
     return f"{min(progress, quest['count']):,}/{quest['count']:,}{unit}"
 
 
@@ -145,6 +146,8 @@ def quest_line(quest: dict[str, Any]) -> str:
     if quest.get("ends_at"):
         parts.append(f"until <t:{int(quest['ends_at']) - 1}:f>")
     parts.append(f"reward: {rewards(quest['rewards'])}")
+    if quest.get("paused"):
+        parts.append(f"*{escape(quest['paused'])}*")
     return f"**{quest['id']}. {escape(quest['title'])}**: " + " · ".join(parts)
 
 

@@ -1,6 +1,7 @@
 """One server's quests (agent/quests.py): make and end them, approve
 "done" claims, answer quest ideas, and see the rewards not given yet. All of
-it takes "Manage quests" (quests.manage)."""
+it takes "Manage quests" (quests.manage); turning a roleplay feature on or
+off takes "Manage mods" (mods.manage) too."""
 
 from __future__ import annotations
 
@@ -8,17 +9,18 @@ import base64
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from ... import roleplay
 from ...quests import QuestError, allowed_kinds
-from ...security.auth import Principal
-from ...security.permissions import QUESTS_MANAGE, require
+from ...security.auth import AuthError, Principal
+from ...security.permissions import MODS_MANAGE, QUESTS_MANAGE, check, require
 from ..deps import audit, get_server
 from ..responses import QuestScreenshot, QuestsPage
-from .models import NewQuest, QuestAnswer
+from .models import FeatureTurn, NewQuest, QuestAnswer
 
 router = APIRouter(prefix="/quests")
 
 
-def page_of(ctx) -> dict:
+def page_of(ctx, principal: Principal) -> dict:
     from ...discord import layout
 
     quests, bot = ctx.core.quests, ctx.core.discord
@@ -49,10 +51,20 @@ def page_of(ctx) -> dict:
         ],
         "rewards": quests.rewards(ctx.server_id),
         "kinds": allowed_kinds(ctx),
+        "features": roleplay.listed(ctx, locked_reason(ctx, principal)),
         "bot": connected,
         "guilds": guilds,
         **guide_of(ctx),
     }
+
+
+def locked_reason(ctx, principal: Principal) -> str | None:
+    """Why this account can't turn roleplay features on or off, or None."""
+    try:
+        check(principal, MODS_MANAGE, ctx.server_id)
+    except AuthError:
+        return "Turning roleplay features on or off needs Manage mods too."
+    return None
 
 
 def guide_of(ctx) -> dict:
@@ -99,7 +111,7 @@ async def run(work):
 async def list_quests(
     principal: Principal = Depends(require(QUESTS_MANAGE)), ctx=Depends(get_server)
 ):
-    return page_of(ctx)
+    return page_of(ctx, principal)
 
 
 @router.post("", response_model=QuestsPage)
@@ -115,7 +127,7 @@ async def make_quest(
         ctx.core.quests.make(ctx, {**payload.model_dump(), "rewards": rewards}, principal.user)
     )
     audit(ctx, request, "quest_make", target=made["title"])
-    return page_of(ctx)
+    return page_of(ctx, principal)
 
 
 @router.delete("/{quest_id}", response_model=QuestsPage)
@@ -131,7 +143,7 @@ async def end_quest(
     except QuestError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from None
     audit(ctx, request, "quest_end", target=quest["title"])
-    return page_of(ctx)
+    return page_of(ctx, principal)
 
 
 @router.post("/claims/{claim_id}", response_model=QuestsPage)
@@ -144,7 +156,7 @@ async def answer_claim(
     await run(
         ctx.core.quests.answer_claim(ctx, claim_id, payload.answer == "approve", principal.user)
     )
-    return page_of(ctx)
+    return page_of(ctx, principal)
 
 
 @router.get("/claims/{claim_id}/screenshot", response_model=QuestScreenshot)
@@ -177,4 +189,29 @@ async def turn_down(
         asked, f'thanks for the idea "{asked["title"]}". It isn\'t a quest this time.'
     )
     audit(ctx, request, "quest_idea_no", target=asked["title"])
-    return page_of(ctx)
+    return page_of(ctx, principal)
+
+
+@router.put("/features/{key}", response_model=QuestsPage)
+async def turn_feature(
+    key: str,
+    payload: FeatureTurn,
+    request: Request,
+    principal: Principal = Depends(require(QUESTS_MANAGE)),
+    ctx=Depends(get_server),
+):
+    """Off pauses the feature's quests (progress and rewards are kept); on
+    again resumes them."""
+    check(principal, MODS_MANAGE, ctx.server_id)
+    try:
+        feature = roleplay.turn(ctx, key, payload.on, principal.user)
+    except roleplay.RoleplayError as exc:
+        status = 404 if key not in roleplay.FEATURES else 400
+        raise HTTPException(status_code=status, detail=str(exc)) from None
+    audit(
+        ctx,
+        request,
+        "roleplay_feature_on" if payload.on else "roleplay_feature_off",
+        target=feature.name,
+    )
+    return page_of(ctx, principal)
