@@ -68,10 +68,11 @@ def reward_words(r: dict, roles: dict[str, str]) -> str:
 
 class RewardFields:
     """The reward templates' fields (a Discord role, an item, Minecraft XP,
-    Level XP), shared by the quest and event forms. ``form`` tells the two
-    apart for screen readers."""
+    Level XP, and Coins when ``money``), shared by the quest and event forms.
+    ``form`` tells the two apart for screen readers. Coins are quest rewards
+    only, so the event form leaves ``money`` off."""
 
-    def __init__(self, form: str = "") -> None:
+    def __init__(self, form: str = "", money: bool = False) -> None:
         self.role = QComboBox()
         self.item = QLineEdit()
         self.item.setPlaceholderText("diamond")
@@ -83,16 +84,20 @@ class RewardFields:
         self.level_xp = QSpinBox()
         self.level_xp.setRange(0, 500)
         self.level_xp.setSingleStep(10)
+        self.money = QSpinBox()
+        self.money.setSingleStep(10)
+        self.money.setEnabled(False)  # until Money is on in Roleplay features
+        fields: list[tuple[str, QWidget]] = [
+            ("quests.reward_role", self.role),
+            ("quests.reward_item", self.item),
+            ("quests.reward_item_count", self.item_count),
+            ("quests.reward_xp", self.xp),
+            ("quests.reward_level_xp", self.level_xp),
+        ]
+        if money:
+            fields.append(("quests.reward_money", self.money))
         self.grid = QGridLayout()
-        for i, (key, widget) in enumerate(
-            (
-                ("quests.reward_role", self.role),
-                ("quests.reward_item", self.item),
-                ("quests.reward_item_count", self.item_count),
-                ("quests.reward_xp", self.xp),
-                ("quests.reward_level_xp", self.level_xp),
-            )
-        ):
+        for i, (key, widget) in enumerate(fields):
             widget.setAccessibleName(f"{text(key)}, {form}" if form else text(key))
             self.grid.addWidget(label(text(key), "sub"), 0, i)
             self.grid.addWidget(widget, 1, i)
@@ -107,6 +112,13 @@ class RewardFields:
         self.role.setCurrentIndex(max(self.role.findData(role), 0))
         self.role.setEnabled(bot)
 
+    def fill_money(self, on: bool, top: int) -> None:
+        """Coins can be picked only while Money is on; the agent checks it too."""
+        self.money.setRange(0, top)
+        self.money.setEnabled(on)
+        if not on:
+            self.money.setValue(0)
+
     def values(self) -> list[dict[str, Any]]:
         rewards: list[dict[str, Any]] = []
         if self.role.currentData():
@@ -119,11 +131,13 @@ class RewardFields:
             rewards.append({"kind": "xp", "levels": self.xp.value()})
         if self.level_xp.value():
             rewards.append({"kind": "level_xp", "amount": self.level_xp.value()})
+        if self.money.isEnabled() and self.money.value():
+            rewards.append({"kind": "money", "amount": self.money.value()})
         return rewards
 
     def clear(self) -> None:
         self.item.clear()
-        for spin in (self.xp, self.level_xp):
+        for spin in (self.xp, self.level_xp, self.money):
             spin.setValue(0)
 
 
@@ -168,6 +182,8 @@ class QuestsPage(Page):
         self.feature_rows = QVBoxLayout()
         layout.addLayout(self.feature_rows)
         self.column.addWidget(self.features)
+        self.money_card = self.money_form()
+        self.column.addWidget(self.money_card)
         self.column.addStretch()
 
     def load(self) -> None:
@@ -202,6 +218,7 @@ class QuestsPage(Page):
             boxes.append(frame)
         refill(self.levels, boxes)
         refill(self.feature_rows, [self.feature_row(f) for f in data.get("features") or []])
+        self.show_money(data)
 
     def guide_box(self, data: dict) -> QWidget:
         """The guide box "How quests work on this server", by the server's type, with
@@ -391,7 +408,7 @@ class QuestsPage(Page):
 
         layout.addWidget(label(text("quests.rewards_title"), "step"))
         layout.addWidget(label(text("quests.rewards_hint"), "muted"))
-        self.rewards = RewardFields()
+        self.rewards = RewardFields(money=True)
         layout.addLayout(self.rewards.grid)
         self.problem = label(kind="problem")
         self.problem.hide()
@@ -477,6 +494,88 @@ class QuestsPage(Page):
         ):
             return
         self.ask("PUT", f"/quests/features/{f['key']}", self.show_quests, body={"on": not f["on"]})
+
+    # ------------------------------------------------------------ Money
+    def money_form(self) -> QFrame:
+        """Money's settings: the coins' name, the daily cap on coins from
+        quests, and the coin shop. Shown while Money is on."""
+        frame, layout = card(text("quests.money.title"))
+        grid = QGridLayout()
+        self.money_name = QLineEdit()
+        self.money_name.setMaxLength(16)
+        self.money_name.setPlaceholderText("Gold")
+        self.money_cap = QSpinBox()
+        self.money_cap.setSingleStep(50)
+        for i, (key, widget) in enumerate(
+            (("quests.money.name", self.money_name), ("quests.money.daily_cap", self.money_cap))
+        ):
+            widget.setAccessibleName(text(key))
+            grid.addWidget(label(text(key), "sub"), 0, i)
+            grid.addWidget(widget, 1, i)
+            grid.setColumnStretch(i, 1)
+        layout.addLayout(grid)
+        self.money_notes = QVBoxLayout()
+        layout.addLayout(self.money_notes)
+        self.money_shop = QCheckBox(text("quests.money.shop"))
+        layout.addWidget(self.money_shop)
+        self.money_items = label(kind="muted")
+        layout.addWidget(self.money_items)
+        self.money_problem = label(kind="problem")
+        self.money_problem.hide()
+        layout.addWidget(self.money_problem)
+        save = push(text("quests.money.save"), "primary")
+        save.clicked.connect(self.save_money)
+        row = QHBoxLayout()
+        row.addWidget(save)
+        row.addStretch()
+        layout.addLayout(row)
+        frame.hide()
+        return frame
+
+    def show_money(self, data: dict) -> None:
+        money = data.get("money") or {}
+        on = any(f["key"] == "money" and f["state"] == "on" for f in data.get("features") or [])
+        self.rewards.fill_money(on, money.get("max_reward", 0))
+        self.money_card.setVisible(on and bool(money))
+        if not money:
+            return
+        self.money_name.setText(money["name"])
+        self.money_name.setEnabled(not money.get("rename_locked"))
+        self.money_cap.setRange(1, money.get("max_cap", 100_000))
+        self.money_cap.setValue(money["daily_cap"])
+        self.money_shop.setChecked(money["shop"])
+        self.money_shop.setEnabled(not money.get("shop_reason"))
+        refill(
+            self.money_notes,
+            [
+                label(why, "muted")
+                for why in (money.get("rename_locked"), money.get("shop_reason"))
+                if why
+            ],
+        )
+        items = ", ".join(
+            text("quests.money.item", count=i["count"], item=short(i["item"]), price=i["price"])
+            for i in money.get("shop_items") or []
+        )
+        self.money_items.setText(text("quests.money.items", items=items, name=money["name"]))
+
+    def save_money(self) -> None:
+        body = {
+            "name": self.money_name.text(),
+            "daily_cap": self.money_cap.value(),
+            "shop": self.money_shop.isChecked(),
+        }
+
+        def done(data: dict) -> None:
+            self.money_problem.hide()
+            self.say(text("quests.money.saved"))
+            self.show_quests(data)
+
+        def failed(exc: Exception) -> None:
+            self.money_problem.setText(str(exc))
+            self.money_problem.show()
+
+        self.ask("PUT", "/quests/money", done, failed, body=body)
 
     def answer(self, c: dict, answer: str) -> None:
         self.ask("POST", f"/quests/claims/{c['id']}", self.show_quests, body={"answer": answer})

@@ -82,6 +82,55 @@ INVENTORY: dict[tuple[str, str], int] = {}  # (player, item id) -> count, from "
 # Game rules, answered like Minecraft's /gamerule: a few of each kind.
 GAME_RULES: dict[str, str] = {"keepInventory": "false", "mobGriefing": "true", "spawnRadius": "10"}
 IPS: set[tuple[str, str]] = set()  # (player or "", address): an IP whitelist add-on's list
+# The scoreboard: objective -> its display name, and (objective, holder) -> score.
+OBJECTIVES: dict[str, str] = {}
+SCORES: dict[tuple[str, str], int] = {}
+LIST_SLOT: list[str] = []  # the objective shown in the player list
+
+
+def scoreboard(parts: list[str]) -> str | None:
+    """The lines vanilla 1.13+ prints for the scoreboard commands coins use."""
+    if parts[:2] == ["objectives", "add"] and len(parts) >= 4:
+        if parts[2] in OBJECTIVES:
+            return "An objective already exists by that name"
+        OBJECTIVES[parts[2]] = json.loads(" ".join(parts[4:])) if len(parts) > 4 else parts[2]
+        return f"Created new objective [{OBJECTIVES[parts[2]]}]"
+    if parts[:2] == ["objectives", "modify"] and len(parts) >= 5 and parts[3] == "displayname":
+        if parts[2] not in OBJECTIVES:
+            return f"Unknown scoreboard objective '{parts[2]}'"
+        OBJECTIVES[parts[2]] = json.loads(" ".join(parts[4:]))
+        return f"Changed the display name of [{parts[2]}] to [{OBJECTIVES[parts[2]]}]"
+    if parts[:3] == ["objectives", "setdisplay", "list"] and len(parts) == 4:
+        if parts[3] not in OBJECTIVES:
+            return f"Unknown scoreboard objective '{parts[3]}'"
+        if LIST_SLOT == [parts[3]]:
+            return "Nothing changed. That display slot is already showing that objective"
+        LIST_SLOT[:] = [parts[3]]
+        return f"Set display slot list to show objective [{OBJECTIVES[parts[3]]}]"
+    if parts[:2] == ["objectives", "remove"] and len(parts) == 3:
+        if parts[2] not in OBJECTIVES:
+            return f"Unknown scoreboard objective '{parts[2]}'"
+        shown = OBJECTIVES.pop(parts[2])
+        for key in [k for k in SCORES if k[0] == parts[2]]:
+            del SCORES[key]
+        if LIST_SLOT == [parts[2]]:
+            LIST_SLOT.clear()
+        return f"Removed objective [{shown}]"
+    if parts[0] == "players" and len(parts) >= 4 and parts[1] in ("get", "add", "remove"):
+        holder, objective = parts[2], parts[3]
+        if objective not in OBJECTIVES:
+            return f"Unknown scoreboard objective '{objective}'"
+        shown = OBJECTIVES[objective]
+        if parts[1] == "get":
+            if (objective, holder) not in SCORES:
+                return f"Can't get value of {objective} for {holder}; none is set"
+            return f"{holder} has {SCORES[(objective, holder)]} [{shown}]"
+        amount = int(parts[4])
+        now = SCORES.get((objective, holder), 0) + (amount if parts[1] == "add" else -amount)
+        SCORES[(objective, holder)] = now
+        way = "Added {} to" if parts[1] == "add" else "Removed {} from"
+        return f"{way.format(amount)} [{shown}] for {holder} (now {now})"
+    return None
 
 
 def read_list(which: str) -> list[dict]:
@@ -191,6 +240,8 @@ def player_command(cmd: str, players: list[str]) -> str | None:
         if name in players:
             players.remove(name)
         return f"Banned {name}: {reason}"
+    if word == "scoreboard" and len(parts) >= 3:
+        return scoreboard(parts[1:])
     # Quest rewards and the "bring items" count (clear with 0 takes nothing).
     if word == "give" and len(parts) == 4:
         if parts[1] not in players:

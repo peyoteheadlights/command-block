@@ -481,11 +481,30 @@ def test_quests_only_send_commands_built_from_their_templates():
     for forbidden in ("send_command", "subprocess", "os.system", "eval(", "exec("):
         assert forbidden not in source, forbidden
     templates = [*quests.JAVA_REWARDS.values(), *quests.BEDROCK_REWARDS.values(), quests.ITEM_CHECK]
-    assert {t.command.split(" ")[0] for t in templates} == {"give", "xp", "clear"}
+    assert {t.command.split(" ")[0] for t in templates} == {"give", "xp", "clear", "scoreboard"}
     assert quests.ITEM_CHECK.command.endswith(" 0")  # counts, never takes
+    for t in templates:
+        if t.command.startswith("scoreboard"):  # coins: only ever added
+            assert t.command.split(" ")[1:3] == ["players", "add"]
     for wrong in ("diamond 1\nop me", "diamond;op", "op me", "diamond 64"):
         with pytest.raises(quests.QuestError):
             quests.check_rewards([{"kind": "item", "item": wrong, "count": 1}])
+
+
+def test_coins_only_send_their_scoreboard_templates():
+    """Coins and the coin shop send fixed scoreboard templates on their own
+    objective (and the quests' item give), filled with checked values and
+    sent through the player actions' validation, never straight to the
+    console."""
+    from agent import coins
+
+    source = Path(coins.__file__).read_text(encoding="utf-8")
+    for forbidden in ("send_command", "subprocess", "os.system", "eval(", "exec("):
+        assert forbidden not in source, forbidden
+    for action in [*coins.JAVA.values(), *coins.BEDROCK.values()]:
+        words = action.command.split(" ")
+        assert words[0] == "scoreboard" and coins.OBJECTIVE in words, action.command
+    assert coins.NAME_RE.match("Gold") and not coins.NAME_RE.match('Gold"}\nop me')
 
 
 def test_events_only_ask_minecraft_to_save():

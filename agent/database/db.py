@@ -896,6 +896,24 @@ MIGRATIONS: list[tuple[int, str]] = [
         );
         """,
     ),
+    (
+        31,
+        """
+        -- The Money feature's settings, per server: the owner's word for the
+        -- coins, the most a player gets from rewards in a day, and whether
+        -- the coin shop is open. "shown" is the name the scoreboard was last
+        -- made or renamed with (NULL: not made yet).
+        CREATE TABLE money_settings (
+            server_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            daily_cap INTEGER NOT NULL,
+            shop INTEGER NOT NULL DEFAULT 1,
+            shown TEXT,
+            changed_at REAL,
+            changed_by TEXT
+        );
+        """,
+    ),
 ]
 
 

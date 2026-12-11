@@ -1,7 +1,8 @@
 """One server's quests (agent/quests.py): make and end them, approve
 "done" claims, answer quest ideas, and see the rewards not given yet. All of
 it takes "Manage quests" (quests.manage); turning a roleplay feature on or
-off takes "Manage mods" (mods.manage) too."""
+off takes "Manage mods" (mods.manage) too. The Money settings (the coins'
+name, the daily cap, the coin shop) take "Manage quests"."""
 
 from __future__ import annotations
 
@@ -9,13 +10,13 @@ import base64
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from ... import roleplay
+from ... import coins, roleplay
 from ...quests import QuestError, allowed_kinds
 from ...security.auth import AuthError, Principal
 from ...security.permissions import MODS_MANAGE, QUESTS_MANAGE, check, require
 from ..deps import audit, get_server
 from ..responses import QuestScreenshot, QuestsPage
-from .models import FeatureTurn, NewQuest, QuestAnswer
+from .models import FeatureTurn, MoneySettings, NewQuest, QuestAnswer
 
 router = APIRouter(prefix="/quests")
 
@@ -52,6 +53,7 @@ def page_of(ctx, principal: Principal) -> dict:
         "rewards": quests.rewards(ctx.server_id),
         "kinds": allowed_kinds(ctx),
         "features": roleplay.listed(ctx, locked_reason(ctx, principal)),
+        "money": coins.page(ctx),
         "bot": connected,
         "guilds": guilds,
         **guide_of(ctx),
@@ -214,4 +216,21 @@ async def turn_feature(
         "roleplay_feature_on" if payload.on else "roleplay_feature_off",
         target=feature.name,
     )
+    return page_of(ctx, principal)
+
+
+@router.put("/money", response_model=QuestsPage)
+async def change_money(
+    payload: MoneySettings,
+    request: Request,
+    principal: Principal = Depends(require(QUESTS_MANAGE)),
+    ctx=Depends(get_server),
+):
+    """A new name for the coins takes effect at the next payment (Java
+    renames the scoreboard; Bedrock keeps the first name)."""
+    try:
+        now = coins.change(ctx, payload.model_dump(), principal.user)
+    except coins.CoinsError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    audit(ctx, request, "money_settings", target=now["name"])
     return page_of(ctx, principal)

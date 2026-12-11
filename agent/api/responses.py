@@ -3456,6 +3456,13 @@ class QuestsPage(Open):
         "rewards, on, state (off, on or greyed), reason (why it's greyed, or null) and locked "
         "(why this account can't turn it on or off, or null)"
     )
+    money: dict[str, Any] = Field(
+        description="The Money settings: name (the owner's word for the coins), daily_cap (the "
+        "most coins one player gets from rewards in a day), shop (the coin shop is open), "
+        "shop_items (item, count, price), max_reward (the most coins one reward pays), "
+        "max_cap (the highest daily_cap allowed), rename_locked (why the name can't change, "
+        "or null) and shop_reason (why there's no coin shop on this server, or null)"
+    )
     bot: bool = Field(description="The Discord bot is connected (needed for Discord roles)")
     guilds: list[dict[str, Any]] = Field(
         description="The Discord servers set up for this server: id, name, roles (id, name) "

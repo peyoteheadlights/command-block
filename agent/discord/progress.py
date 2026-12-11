@@ -130,6 +130,7 @@ def rewards(given: list[dict[str, Any]]) -> str:
         "item": lambda r: f"{r['count']} {short_id(r['item'])}",
         "xp": lambda r: f"{r['levels']} Minecraft XP levels",
         "level_xp": lambda r: f"{r['amount']} Level XP",
+        "money": lambda r: f"{r['amount']:,} Coins",
     }
     return ", ".join(words[r["kind"]](r) for r in given) or "bragging rights"
 

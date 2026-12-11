@@ -11,7 +11,8 @@ player joined (from the start of the day, week, month or year for a quest
 that repeats).
 
 Rewards only come from fixed templates (ADR 0004): a Discord role, an item,
-Minecraft XP or Level XP. A quest never holds a command; the item and XP
+Minecraft XP, Level XP, or coins while the Money roleplay feature is on
+(agent/coins.py). A quest never holds a command; the item, XP and coin
 commands are built here from validated values and pass the console's own
 validation. A player who is offline gets them on their next join.
 
@@ -28,10 +29,11 @@ import logging
 import os
 import re
 import time
+from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import levels, roleplay
+from . import coins, levels, roleplay
 from .events import Event
 from .minecraft.commands import CommandError
 from .minecraft.playeractions import (
@@ -81,9 +83,10 @@ WAIT = 20.0  # seconds a command waits for the console's answer
 CHECK_EVERY = 60.0  # seconds between progress checks, with or without the bot
 
 # Said in the game's chat by a player with no Discord: "!quests" lists the
-# quests, "!claim <number>" joins one or says it's done. Anything else
-# starting with "!" is left alone (other add-ons use "!" too).
-CHAT_COMMANDS = ("!quests", "!claim")
+# quests, "!claim <number>" joins one or says it's done, and "!shop" and
+# "!buy <number>" are the coin shop (agent/coins.py). Anything else starting
+# with "!" is left alone (other add-ons use "!" too).
+CHAT_COMMANDS = ("!quests", "!claim", "!shop", "!buy")
 CHAT_EVERY = 2.0  # seconds between one player's chat commands
 # Characters a console command can't carry; a private message drops them.
 NOT_SENDABLE_RE = re.compile(r"[`;&|<>$\r\n\0]")
@@ -100,12 +103,18 @@ JAVA_REWARDS = {
         done=(r"Gave \d+ experience levels to {name}\b",),
         failed=(r"No player was found",),
     ),
+    "money": Action(
+        f"scoreboard players add {{name}} {coins.OBJECTIVE} {{amount}}",
+        done=(r"Added \d+ to \[.+\] for {name}\b",),
+        failed=(r"Unknown scoreboard objective",),
+    ),
 }
 # Bedrock Dedicated Server: its own syntax, and answers nobody has checked
 # yet, so these stay "sent" rather than claiming they worked.
 BEDROCK_REWARDS = {
     "item": Action('give "{name}" {item} {count}', done=()),
     "xp": Action('xp {levels}L "{name}"', done=()),
+    "money": Action(f'scoreboard players add "{{name}}" {coins.OBJECTIVE} {{amount}}', done=()),
 }
 # Count only: with a count of 0, clear takes nothing.
 ITEM_CHECK = Action(
@@ -167,9 +176,10 @@ def allowed_kinds(ctx: ServerContext) -> list[str]:
     ] + roleplay.goal_kinds(ctx)
 
 
-def check_rewards(rewards: Any) -> list[dict[str, Any]]:
+def check_rewards(rewards: Any, extra: Iterable[str] = ()) -> list[dict[str, Any]]:
     """Each reward is one of the templates, with its values in range. A
-    reward can't hold anything else (no command, no text)."""
+    reward can't hold anything else (no command, no text). ``extra`` are the
+    reward kinds the working roleplay features add (like "money")."""
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
     for given in rewards or []:
@@ -184,7 +194,7 @@ def check_rewards(rewards: Any) -> list[dict[str, Any]]:
             except (TypeError, ValueError):
                 value = 0
             if not 1 <= value <= top:
-                raise QuestError(f"{what} goes from 1 to {top}.")
+                raise QuestError(f"{what} goes from 1 to {top:,}.")
             return value
 
         if kind == "role":
@@ -204,6 +214,12 @@ def check_rewards(rewards: Any) -> list[dict[str, Any]]:
             out.append({"kind": "xp", "levels": number("levels", MAX_XP_LEVELS, "Minecraft XP")})
         elif kind == "level_xp":
             out.append({"kind": "level_xp", "amount": number("amount", MAX_LEVEL_XP, "Level XP")})
+        elif kind == "money":
+            if "money" not in extra:
+                raise QuestError("Turn on Money in Roleplay features first.")
+            out.append(
+                {"kind": "money", "amount": number("amount", coins.MAX_REWARD, "A coin reward")}
+            )
         else:
             raise QuestError("A reward is a Discord role, an item, Minecraft XP or Level XP.")
     return out
@@ -281,7 +297,7 @@ def check_quest(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:
         "count": count,
         "repeat": repeat,
         "ends_at": end_of(wanted.get("ends")),
-        "rewards": check_rewards(wanted.get("rewards")),
+        "rewards": check_rewards(wanted.get("rewards"), roleplay.reward_kinds(ctx)),
     }
 
 
@@ -296,6 +312,7 @@ class Quests:
         self._read_since: set[tuple[str, str]] = set()  # kept at the next check
         self._jobs: set[asyncio.Task] = set()
         self._heard: dict[tuple[str, str], float] = {}  # (server, uuid) -> last chat command
+        self.coins = coins.Coins(self)
         # A reward still "sending" was cut off by a stop: maybe given, maybe
         # not, so it is never sent again (same as no answer below).
         self.db.execute(
@@ -693,8 +710,9 @@ class Quests:
     ) -> bool:
         """The player finished: the rewards are owed, once a period to the
         Discord member who joined for them, or to the player when no member
-        did (items and Minecraft XP only: Discord roles and Level XP need
-        Discord). False when they had finished this period already."""
+        did (items, Minecraft XP and coins only: Discord roles and Level XP
+        need Discord). Coins are cut to what's left of the player's daily
+        cap. False when they had finished this period already."""
         done = self.db.execute(
             "UPDATE quest_progress SET finished_at = ?, progress = MAX(progress, ?) "
             "WHERE quest_id = ? AND uuid = ? AND period = ? AND finished_at IS NULL",
@@ -710,10 +728,16 @@ class Quests:
         if member is None and uuid.startswith(NO_ACCOUNT):
             return True
         now = time.time()
+        notes = []
         for reward in json.loads(quest["rewards"]):
             state = "waiting"
             if member is None and reward["kind"] not in JAVA_REWARDS:
                 continue
+            if reward["kind"] == "money":
+                reward, note = coins.capped(ctx, uuid, reward)
+                notes += [note] if note else []
+                if reward is None:
+                    continue
             if reward["kind"] == "level_xp":
                 levels.award(self.db, member, reward["amount"], "quest", f"{quest['id']}:{period}")
                 state = "done"
@@ -740,11 +764,8 @@ class Quests:
             player["username"] if player else "Someone",
         )
         if player and player["online"]:
-            self.spawn(
-                self.whisper(
-                    ctx, player["username"], f"You finished quest {quest['id']}: {quest['title']}!"
-                )
-            )
+            for words in [f"You finished quest {quest['id']}: {quest['title']}!", *notes]:
+                self.spawn(self.whisper(ctx, player["username"], words))
         await ctx.bus.publish(
             Event(
                 type="quest_finished",
@@ -1052,7 +1073,9 @@ class Quests:
             return
         self._heard[key] = now
         try:
-            if words[0].lower() == "!quests":
+            if words[0].lower() in ("!shop", "!buy"):
+                lines = await self.coins.heard(ctx, player, words)
+            elif words[0].lower() == "!quests":
                 lines = self._chat_list(ctx, player["uuid"])
             else:
                 lines = [await self._chat_claim(ctx, player, words[1] if len(words) > 1 else "")]
@@ -1166,18 +1189,23 @@ class Quests:
         )
 
     async def handle(self, event: Event) -> None:
-        """A player who joins gets the items and Minecraft XP waiting for them."""
+        """A player who joins gets the items, Minecraft XP and coins waiting
+        for them. A server that starts gets its coin scoreboard checked again."""
+        if event.type == "server_started" and event.server_id:
+            self.coins.forget(event.server_id)
         if event.type == "player_joined" and event.server_id in self.core.servers:
             self.spawn(self.give_waiting(self.core.servers[event.server_id]))
 
     async def give_waiting(self, ctx: ServerContext, member: str | None = None) -> None:
-        """Items and Minecraft XP owed on this server, to whichever linked
-        account of each member is online (or the player, for a reward with
-        no member). "waiting" -> "sending" happens in one UPDATE, so a
+        """Items, Minecraft XP and coins owed on this server, to whichever
+        linked account of each member is online (or the player, for a reward
+        with no member). Coins wait while Money is off or its scoreboard
+        isn't ready. "waiting" -> "sending" happens in one UPDATE, so a
         reward is never sent twice."""
         if ctx.server.state.value != "ONLINE":
             return
         templates = BEDROCK_REWARDS if ctx.config.server_type.dialect == "bedrock" else JAVA_REWARDS
+        coins_ready: bool | None = None  # asked once, at the first coin reward
         for reward in self.rewards(ctx.server_id, ("waiting",)):
             if reward["kind"] not in templates or member not in (None, reward["discord_id"]):
                 continue
@@ -1188,6 +1216,11 @@ class Quests:
             online = [a for a in online if a and a["online"]]
             if not online:
                 continue
+            if reward["kind"] == "money":
+                if coins_ready is None:
+                    coins_ready = await self.coins.ready(ctx)
+                if not coins_ready:
+                    continue
             if not self.db.execute(
                 "UPDATE quest_rewards SET state = 'sending' WHERE id = ? AND state = 'waiting'",
                 (reward["id"],),
@@ -1210,6 +1243,10 @@ class Quests:
                 self.set_reward(reward["id"], "done", pending.message)
             elif state == FAILED and "No player" in (pending.message or ""):
                 self.set_reward(reward["id"], "waiting")  # left just then
+            elif state == FAILED and "Unknown scoreboard objective" in (pending.message or ""):
+                # The scoreboard was removed in game: made again next time.
+                self.coins.forget(ctx.server_id)
+                self.set_reward(reward["id"], "waiting")
             elif state == FAILED:
                 self.set_reward(reward["id"], "failed", pending.message)
             else:

@@ -17,12 +17,14 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from .servertypes.versions import version_key
+
 if TYPE_CHECKING:
     from .core import ServerContext
 
 # What a server adds on, as the quests guide box names it.
 SERVER_TYPES = ("vanilla", "plugins", "mods", "bedrock")
-RULES = ("server_types", "dialects", "versions", "pvp")
+RULES = ("server_types", "dialects", "versions", "oldest_java", "pvp")
 
 
 class RoleplayError(ValueError):
@@ -41,6 +43,7 @@ class Feature:
     server_types: tuple[str, ...] | None = None
     dialects: tuple[str, ...] | None = None
     versions: tuple[str, ...] | None = None
+    oldest_java: str | None = None  # Java older than this can't run it (Bedrock can)
     pvp: bool | None = None  # True: needs PvP on, False: needs it off
     # The reason shown when a rule above isn't met, by the rule's name.
     reasons: dict[str, str] = field(default_factory=dict)
@@ -59,6 +62,19 @@ FEATURES: dict[str, Feature] = {
             name="Daily rewards",
             sentence="Quests that reward players for logging in a number of days in a row.",
             goals=("streak",),
+        ),
+        Feature(
+            key="money",
+            name="Money",
+            sentence=(
+                "Coins players earn from quests and spend in a small coin shop, "
+                "kept on a scoreboard in the world."
+            ),
+            rewards=("money",),
+            oldest_java="1.13",
+            reasons={
+                "oldest_java": "Coins need Minecraft 1.13 or newer on Java servers.",
+            },
         ),
     )
 }
@@ -89,6 +105,11 @@ def why_not(ctx: ServerContext, feature: Feature) -> str | None:
             return f"Start {ctx.name} once so Command Block can read its Minecraft version."
         if version not in feature.versions:
             return feature.reasons["versions"]
+    if feature.oldest_java is not None and ctx.config.server_type.dialect != "bedrock":
+        version = ctx.server.mc_version
+        # Unknown before the first start: shown as it is, never guessed old.
+        if version and version_key(version) < version_key(feature.oldest_java):
+            return feature.reasons["oldest_java"]
     if feature.pvp is not None:
         pvp = pvp_of(ctx)
         if pvp is None:
@@ -114,6 +135,10 @@ def working(ctx: ServerContext) -> list[Feature]:
 
 def goal_kinds(ctx: ServerContext) -> list[str]:
     return [kind for f in working(ctx) for kind in f.goals]
+
+
+def reward_kinds(ctx: ServerContext) -> list[str]:
+    return [kind for f in working(ctx) for kind in f.rewards]
 
 
 def feature_of(kind: str) -> Feature | None:

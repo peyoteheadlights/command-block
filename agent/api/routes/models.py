@@ -785,12 +785,13 @@ class DiscordLinkAnswer(BaseModel):
 
 
 class QuestReward(BaseModel):
-    kind: Literal["role", "item", "xp", "level_xp"]
+    kind: Literal["role", "item", "xp", "level_xp", "money"]
     role_id: str | None = Field(None, pattern=r"^\d{5,25}$")
     item: str | None = Field(None, max_length=100)
     count: int | None = Field(None, ge=1, le=64)
     levels: int | None = Field(None, ge=1, le=30)
-    amount: int | None = Field(None, ge=1, le=500)
+    # Level XP up to 500 and coins up to 10,000: agent/quests.py checks each.
+    amount: int | None = Field(None, ge=1, le=10_000)
 
 
 class NewQuest(BaseModel):
@@ -801,13 +802,20 @@ class NewQuest(BaseModel):
     count: int = Field(1, ge=1, le=100_000)
     repeat: Literal["once", "daily", "weekly", "monthly", "yearly"] = "once"
     ends: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
-    rewards: list[QuestReward] = Field(default_factory=list, max_length=4)
+    rewards: list[QuestReward] = Field(default_factory=list, max_length=5)
     # Made from a member's /quest suggest: that idea is answered and removed.
     suggestion_id: int | None = None
 
 
 class FeatureTurn(BaseModel):
     on: bool
+
+
+class MoneySettings(BaseModel):
+    # Left out: stays as it is. agent/coins.py checks each value.
+    name: str | None = Field(None, max_length=40)
+    daily_cap: int | None = None
+    shop: bool | None = None
 
 
 class QuestAnswer(BaseModel):
