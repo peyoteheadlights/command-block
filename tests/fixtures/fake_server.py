@@ -82,6 +82,7 @@ INVENTORY: dict[tuple[str, str], int] = {}  # (player, item id) -> count, from "
 # Game rules, answered like Minecraft's /gamerule: a few of each kind.
 GAME_RULES: dict[str, str] = {"keepInventory": "false", "mobGriefing": "true", "spawnRadius": "10"}
 IPS: set[tuple[str, str]] = set()  # (player or "", address): an IP whitelist add-on's list
+TEAMS: set[str] = set()  # teams made with "team add"
 # The scoreboard: objective -> its display name, and (objective, holder) -> score.
 OBJECTIVES: dict[str, str] = {}
 SCORES: dict[tuple[str, str], int] = {}
@@ -261,6 +262,30 @@ def player_command(cmd: str, players: list[str]) -> str | None:
         if not held:
             return f"No items were found on player {parts[1]}"
         return f"Found {held} matching item(s) on player {parts[1]}"
+    # Titles (a team with a prefix) and Boss events (a summon next to a player).
+    if word == "team" and len(parts) >= 3 and parts[1] == "add":
+        if parts[2] in TEAMS:
+            return "A team already exists by that name"
+        TEAMS.add(parts[2])
+        return f"Created team [{' '.join(parts[3:]).strip(chr(34))}]"
+    if word == "team" and len(parts) == 3 and parts[1] == "remove":
+        if parts[2] not in TEAMS:
+            return f"Unknown team '{parts[2]}'"
+        TEAMS.discard(parts[2])
+        return f"Removed team [{parts[2]}]"
+    if word == "team" and len(parts) >= 5 and parts[1] == "modify":
+        if parts[2] not in TEAMS:
+            return f"Unknown team '{parts[2]}'"
+        return f"Team prefix set to {' '.join(parts[4:])}"
+    if word == "team" and len(parts) == 4 and parts[1] == "join":
+        if parts[2] not in TEAMS:
+            return f"Unknown team '{parts[2]}'"
+        return f"Added {parts[3]} to team [{parts[2]}]"
+    if word == "execute" and parts[1] == "at" and parts[3:5] == ["run", "summon"]:
+        if parts[2] not in players:
+            return "No entity was found"
+        name = parts[5].split(":")[-1].replace("_", " ").title()
+        return f"Summoned new {name}"
     if word == "pardon" and len(parts) == 2:
         name = parts[1]
         entries = read_list("banned")

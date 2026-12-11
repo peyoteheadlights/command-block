@@ -243,3 +243,36 @@ def test_without_quests_and_events_there_is_no_tab(qapp, fake, discord_http):  #
     open_server(qapp, window, "Survival")
     tabs = [b.property("page") for b in window.server_screen.tabs.buttons()]
     assert "Players and chat" in tabs and "Roleplay and Quests" not in tabs
+
+
+def test_roleplay_rewards_and_the_boss_box_follow_their_features(
+    qapp,
+    quests_page,
+    discord_http,  # noqa: F811
+):
+    window, page, core = quests_page
+    title = named(page, QtWidgets.QLineEdit, "Title to give")
+    assert not title.isEnabled()  # Titles is off
+    assert not page.boss_card.isVisibleTo(page)
+    for key in ("titles", "boss_events"):
+        turned = discord_http.put(
+            f"/api/servers/survival/quests/features/{key}",
+            json={"on": True},
+            headers=owner(discord_http),
+        )
+        assert turned.status_code == 200, turned.text
+    page.load()
+    wait_for_window(qapp, lambda: title.isEnabled())
+    assert page.boss_card.isVisibleTo(page)
+    assert named(page, QtWidgets.QComboBox, "Boss").findData("bone_king") >= 0
+    named(page, QtWidgets.QLineEdit, "Title").setText("Hero hunt")
+    kind = named(page, QtWidgets.QComboBox, "What players do")
+    kind.setCurrentIndex(kind.findData("joins"))
+    title.setText("Hero")
+    button(page, "Make quest").click()
+    wait_for_window(qapp, lambda: "The title Hero" in shown_text(page))
+    # A summon the agent refuses shows its words in the box.
+    named(page, QtWidgets.QLineEdit, "Next to player").setText("Nobody")
+    button(page, "Summon").click()
+    wait_for_window(qapp, lambda: page.boss_said.text())
+    assert page.boss_said.text() in shown_text(page)

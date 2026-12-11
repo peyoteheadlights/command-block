@@ -3463,6 +3463,19 @@ class QuestsPage(Open):
         "max_cap (the highest daily_cap allowed), rename_locked (why the name can't change, "
         "or null) and shop_reason (why there's no coin shop on this server, or null)"
     )
+    titles: list[dict[str, Any]] = Field(
+        description="Titles players earned on this server: title, player, given_at"
+    )
+    bosses: list[dict[str, Any]] = Field(
+        description="The bosses Boss events can summon: key, name, trophy (the item id)"
+    )
+    entry_events: list[dict[str, Any]] = Field(
+        description="Entry-only events still coming up, for an event entry reward: id, title, "
+        "starts_at"
+    )
+    said: str | None = Field(
+        None, description="After summoning a boss: what happened (POST /quests/bosses only)"
+    )
     bot: bool = Field(description="The Discord bot is connected (needed for Discord roles)")
     guilds: list[dict[str, Any]] = Field(
         description="The Discord servers set up for this server: id, name, roles (id, name) "
@@ -3485,7 +3498,8 @@ class EventsPage(Open):
 
     events: list[dict[str, Any]] = Field(
         description="Events coming up or ended in the last 8 days: id, title, details, kind "
-        "(advancement, online, approval), goal, starts_at, ends_at, start_server, rewards, "
+        "(advancement, online, approval), goal, starts_at, ends_at, start_server, entry_only (only players with an entry "
+        "can come), rewards, "
         "state (coming, on, counting, approving, ended, cancelled), answers (going, maybe, no "
         "counts), going (discord_id, discord_name, answer), attendance (discord_id, "
         "discord_name, minutes, attended, how: measured, suggested or fixed, fixed_by) and "

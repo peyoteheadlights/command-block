@@ -94,7 +94,10 @@ def progress(core, quest, uuid):
 def test_every_feature_is_off_on_a_new_server_and_listed(agent):
     found = page(agent)
     assert [f["key"] for f in found["features"]] == list(roleplay.FEATURES)
-    assert all(f["state"] == "off" and not f["on"] for f in found["features"])
+    assert not any(f["on"] for f in found["features"])
+    # The test server has no server.properties, so whether PvP is on is unknown.
+    states = {f["key"]: f["state"] for f in found["features"]}
+    assert states == {**dict.fromkeys(roleplay.FEATURES, "off"), "bounties": "greyed"}
     feature = daily(found)
     assert feature["name"] == "Daily rewards"
     assert feature["sentence"]

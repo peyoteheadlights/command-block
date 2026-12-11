@@ -39,7 +39,7 @@ if TYPE_CHECKING:
     from .window import MainWindow
 
 REPEATS = ("once", "daily", "weekly", "monthly", "yearly")
-NEEDS_GOAL = ("stat", "advancement", "items")
+NEEDS_GOAL = ("stat", "advancement", "items", "bounty", "boss")
 SHOT_WIDTH = 320  # the screenshot as shown; the full picture stays on the PC
 
 
@@ -63,14 +63,16 @@ def reward_words(r: dict, roles: dict[str, str]) -> str:
         count=r.get("count", ""),
         levels=r.get("levels", ""),
         amount=r.get("amount", ""),
+        title=r.get("title", ""),
     )
 
 
 class RewardFields:
     """The reward templates' fields (a Discord role, an item, Minecraft XP,
-    Level XP, and Coins when ``money``), shared by the quest and event forms.
-    ``form`` tells the two apart for screen readers. Coins are quest rewards
-    only, so the event form leaves ``money`` off."""
+    Level XP, and with ``money`` the Roleplay features' rewards), shared by
+    the quest and event forms. ``form`` tells the two apart for screen
+    readers. Roleplay rewards are quest rewards only, so the event form
+    leaves ``money`` off."""
 
     def __init__(self, form: str = "", money: bool = False) -> None:
         self.role = QComboBox()
@@ -87,6 +89,14 @@ class RewardFields:
         self.money = QSpinBox()
         self.money.setSingleStep(10)
         self.money.setEnabled(False)  # until Money is on in Roleplay features
+        self.title = QLineEdit()
+        self.title.setMaxLength(24)
+        self.title.setPlaceholderText("Dragon Slayer")
+        self.trophy = QComboBox()
+        self.entry = QComboBox()
+        self.double = QCheckBox(text("quests.reward_double"))
+        for extra in (self.title, self.trophy, self.entry, self.double):
+            extra.setEnabled(False)  # until its feature is on
         fields: list[tuple[str, QWidget]] = [
             ("quests.reward_role", self.role),
             ("quests.reward_item", self.item),
@@ -95,13 +105,21 @@ class RewardFields:
             ("quests.reward_level_xp", self.level_xp),
         ]
         if money:
-            fields.append(("quests.reward_money", self.money))
+            fields += [
+                ("quests.reward_money", self.money),
+                ("quests.reward_title", self.title),
+                ("quests.reward_trophy", self.trophy),
+                ("quests.reward_entry", self.entry),
+            ]
         self.grid = QGridLayout()
         for i, (key, widget) in enumerate(fields):
             widget.setAccessibleName(f"{text(key)}, {form}" if form else text(key))
             self.grid.addWidget(label(text(key), "sub"), 0, i)
             self.grid.addWidget(widget, 1, i)
             self.grid.setColumnStretch(i, 1)
+        if money:
+            self.double.setAccessibleName(text("quests.reward_double"))
+            self.grid.addWidget(self.double, 2, 0, 1, len(fields))
 
     def fill_roles(self, roles: dict[str, str], bot: bool) -> None:
         role = self.role.currentData()
@@ -119,6 +137,25 @@ class RewardFields:
         if not on:
             self.money.setValue(0)
 
+    def fill_extras(self, data: dict) -> None:
+        """Titles, boss trophies and event rewards can be picked only while
+        their feature is on; the agent checks it too."""
+        on = {f["key"] for f in data.get("features") or [] if f["state"] == "on"}
+        for box, rows, key in (
+            (self.trophy, data.get("bosses") or [], "key"),
+            (self.entry, data.get("entry_events") or [], "id"),
+        ):
+            picked = box.currentData()
+            box.clear()
+            box.addItem(text("quests.reward_none"), None)
+            for row in rows:
+                box.addItem(row.get("name") or row["title"], row[key])
+            box.setCurrentIndex(max(box.findData(picked), 0))
+        self.title.setEnabled("titles" in on)
+        self.trophy.setEnabled("boss_events" in on)
+        self.entry.setEnabled("events" in on)
+        self.double.setEnabled("events" in on)
+
     def values(self) -> list[dict[str, Any]]:
         rewards: list[dict[str, Any]] = []
         if self.role.currentData():
@@ -133,10 +170,22 @@ class RewardFields:
             rewards.append({"kind": "level_xp", "amount": self.level_xp.value()})
         if self.money.isEnabled() and self.money.value():
             rewards.append({"kind": "money", "amount": self.money.value()})
+        if self.title.isEnabled() and self.title.text().strip():
+            rewards.append({"kind": "title", "title": self.title.text().strip()})
+        if self.trophy.isEnabled() and self.trophy.currentData():
+            rewards.append({"kind": "trophy", "boss": self.trophy.currentData()})
+        if self.entry.isEnabled() and self.entry.currentData():
+            rewards.append({"kind": "event_entry", "event_id": self.entry.currentData()})
+        if self.double.isEnabled() and self.double.isChecked():
+            rewards.append({"kind": "double_hour"})
         return rewards
 
     def clear(self) -> None:
         self.item.clear()
+        self.title.clear()
+        self.double.setChecked(False)
+        for box in (self.trophy, self.entry):
+            box.setCurrentIndex(0)
         for spin in (self.xp, self.level_xp, self.money):
             spin.setValue(0)
 
@@ -184,6 +233,12 @@ class QuestsPage(Page):
         self.column.addWidget(self.features)
         self.money_card = self.money_form()
         self.column.addWidget(self.money_card)
+        self.boss_card = self.boss_form()
+        self.column.addWidget(self.boss_card)
+        self.titles, layout = card(text("quests.titles_held"), box=False)
+        self.title_rows = label(kind="muted")
+        layout.addWidget(self.title_rows)
+        self.column.addWidget(self.titles)
         self.column.addStretch()
 
     def load(self) -> None:
@@ -219,6 +274,7 @@ class QuestsPage(Page):
         refill(self.levels, boxes)
         refill(self.feature_rows, [self.feature_row(f) for f in data.get("features") or []])
         self.show_money(data)
+        self.show_bosses(data)
 
     def guide_box(self, data: dict) -> QWidget:
         """The guide box "How quests work on this server", by the server's type, with
@@ -536,6 +592,7 @@ class QuestsPage(Page):
         money = data.get("money") or {}
         on = any(f["key"] == "money" and f["state"] == "on" for f in data.get("features") or [])
         self.rewards.fill_money(on, money.get("max_reward", 0))
+        self.rewards.fill_extras(data)
         self.money_card.setVisible(on and bool(money))
         if not money:
             return
@@ -576,6 +633,53 @@ class QuestsPage(Page):
             self.money_problem.show()
 
         self.ask("PUT", "/quests/money", done, failed, body=body)
+
+    # ------------------------------------------------------------ Boss events and titles
+    def boss_form(self) -> QFrame:
+        """Summons a boss from the fixed list next to an online player.
+        Shown while Boss events is on."""
+        frame, layout = card(text("quests.boss.title"))
+        row = QHBoxLayout()
+        self.boss = QComboBox()
+        self.boss.setAccessibleName(text("quests.boss.pick"))
+        self.boss_player = QLineEdit()
+        self.boss_player.setMaxLength(16)
+        self.boss_player.setPlaceholderText("Steve")
+        self.boss_player.setAccessibleName(text("quests.boss.player"))
+        summon = push(text("quests.boss.summon"), "primary")
+        summon.clicked.connect(self.summon_boss)
+        for widget in (self.boss, self.boss_player, summon):
+            row.addWidget(widget)
+        layout.addLayout(row)
+        self.boss_said = label(kind="muted")
+        layout.addWidget(self.boss_said)
+        frame.hide()
+        return frame
+
+    def show_bosses(self, data: dict) -> None:
+        on = {f["key"] for f in data.get("features") or [] if f["state"] == "on"}
+        self.boss_card.setVisible("boss_events" in on)
+        picked = self.boss.currentData()
+        self.boss.clear()
+        for boss in data.get("bosses") or []:
+            self.boss.addItem(boss["name"], boss["key"])
+        self.boss.setCurrentIndex(max(self.boss.findData(picked), 0))
+        held = data.get("titles") or []
+        self.titles.setVisible(bool(held))
+        self.title_rows.setText(
+            "\n".join(text("quests.title_held", title=t["title"], player=t["player"]) for t in held)
+        )
+
+    def summon_boss(self) -> None:
+        def done(data: dict) -> None:
+            self.boss_said.setText(data.get("said") or "")
+            self.show_quests(data)
+
+        def failed(exc: Exception) -> None:
+            self.boss_said.setText(str(exc))
+
+        body = {"boss": self.boss.currentData(), "player": self.boss_player.text()}
+        self.ask("POST", "/quests/bosses", done, failed, body=body)
 
     def answer(self, c: dict, answer: str) -> None:
         self.ask("POST", f"/quests/claims/{c['id']}", self.show_quests, body={"answer": answer})

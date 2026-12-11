@@ -76,6 +76,57 @@ FEATURES: dict[str, Feature] = {
                 "oldest_java": "Coins need Minecraft 1.13 or newer on Java servers.",
             },
         ),
+        Feature(
+            key="titles",
+            name="Titles",
+            sentence=(
+                "Titles players earn from quests, shown before their name in chat and the "
+                "player list on Java (kept as a tag on Bedrock)."
+            ),
+            rewards=("title",),
+            oldest_java="1.13",
+            reasons={
+                "oldest_java": "Titles need Minecraft 1.13 or newer on Java servers.",
+            },
+        ),
+        Feature(
+            key="bounties",
+            name="Bounties",
+            sentence="Quests to defeat a named player, paid in coins.",
+            goals=("bounty",),
+            dialects=("java",),
+            pvp=True,
+            reasons={
+                "dialects": "Bedrock servers don't show who defeated whom, so a bounty can't be counted.",
+                "pvp": "Bounties need PvP turned on in server.properties.",
+            },
+        ),
+        Feature(
+            key="events",
+            name="Events",
+            sentence=(
+                "Quests tied to Community events: a goal to join events, and rewards that "
+                "let players into an event or double their quest rewards for an hour."
+            ),
+            goals=("event",),
+            rewards=("event_entry", "double_hour"),
+        ),
+        Feature(
+            key="boss_events",
+            name="Boss events",
+            sentence=(
+                "Summon a named boss next to a player, a goal to defeat it and a boss "
+                "trophy reward."
+            ),
+            goals=("boss",),
+            rewards=("trophy",),
+            dialects=("java",),
+            oldest_java="1.13",
+            reasons={
+                "dialects": "Bedrock servers don't show when a boss is defeated, so it can't be counted.",
+                "oldest_java": "Boss events need Minecraft 1.13 or newer on Java servers.",
+            },
+        ),
     )
 }
 
@@ -144,6 +195,11 @@ def reward_kinds(ctx: ServerContext) -> list[str]:
 def feature_of(kind: str) -> Feature | None:
     """The feature that adds this goal kind, or None for the quests' own kinds."""
     return next((f for f in FEATURES.values() if kind in f.goals), None)
+
+
+def reward_feature(kind: str) -> Feature | None:
+    """The feature that adds this reward kind, or None for the quests' own kinds."""
+    return next((f for f in FEATURES.values() if kind in f.rewards), None)
 
 
 def unmeasurable(ctx: ServerContext, kind: str) -> str | None:

@@ -914,6 +914,49 @@ MIGRATIONS: list[tuple[int, str]] = [
         );
         """,
     ),
+    (
+        32,
+        """
+        -- Titles, Bounties, Events and Boss events (agent/roleplay_extras.py).
+        -- goal_counts: what a player did that the console shows, counted
+        -- up (kind "bounty": players defeated, goal the defeated name in
+        -- lower case; kind "boss": bosses defeated, goal the boss key).
+        CREATE TABLE goal_counts (
+            server_id TEXT NOT NULL,
+            uuid TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            goal TEXT NOT NULL,
+            count INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (server_id, uuid, kind, goal)
+        );
+        -- Titles a player earned from quests: kept when Titles is off.
+        CREATE TABLE titles_held (
+            server_id TEXT NOT NULL,
+            uuid TEXT NOT NULL,
+            title TEXT NOT NULL,
+            quest_id INTEGER,
+            given_at REAL NOT NULL,
+            PRIMARY KEY (server_id, uuid, title)
+        );
+        -- Entries into an entry-only event, earned from quests.
+        CREATE TABLE event_entries (
+            event_id INTEGER NOT NULL,
+            discord_id TEXT NOT NULL,
+            quest_id INTEGER,
+            given_at REAL NOT NULL,
+            PRIMARY KEY (event_id, discord_id)
+        );
+        -- A double-reward hour: quest rewards count twice until "until".
+        CREATE TABLE boosts (
+            server_id TEXT NOT NULL,
+            uuid TEXT NOT NULL,
+            until REAL NOT NULL,
+            PRIMARY KEY (server_id, uuid)
+        );
+        -- Only players with an entry from a quest can come.
+        ALTER TABLE game_events ADD COLUMN entry_only INTEGER NOT NULL DEFAULT 0;
+        """,
+    ),
 ]
 
 

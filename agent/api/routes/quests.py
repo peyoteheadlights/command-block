@@ -10,13 +10,13 @@ import base64
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from ... import coins, roleplay
+from ... import coins, roleplay, roleplay_extras
 from ...quests import QuestError, allowed_kinds
 from ...security.auth import AuthError, Principal
 from ...security.permissions import MODS_MANAGE, QUESTS_MANAGE, check, require
 from ..deps import audit, get_server
 from ..responses import QuestScreenshot, QuestsPage
-from .models import FeatureTurn, MoneySettings, NewQuest, QuestAnswer
+from .models import BossSummon, FeatureTurn, MoneySettings, NewQuest, QuestAnswer
 
 router = APIRouter(prefix="/quests")
 
@@ -54,6 +54,7 @@ def page_of(ctx, principal: Principal) -> dict:
         "kinds": allowed_kinds(ctx),
         "features": roleplay.listed(ctx, locked_reason(ctx, principal)),
         "money": coins.page(ctx),
+        **roleplay_extras.page(ctx),
         "bot": connected,
         "guilds": guilds,
         **guide_of(ctx),
@@ -216,6 +217,8 @@ async def turn_feature(
         "roleplay_feature_on" if payload.on else "roleplay_feature_off",
         target=feature.name,
     )
+    if payload.on:  # rewards that waited while it was off
+        ctx.core.quests.spawn(ctx.core.quests.give_waiting(ctx))
     return page_of(ctx, principal)
 
 
@@ -234,3 +237,20 @@ async def change_money(
         raise HTTPException(status_code=400, detail=str(exc)) from None
     audit(ctx, request, "money_settings", target=now["name"])
     return page_of(ctx, principal)
+
+
+@router.post("/bosses", response_model=QuestsPage)
+async def summon_boss(
+    payload: BossSummon,
+    request: Request,
+    principal: Principal = Depends(require(QUESTS_MANAGE)),
+    ctx=Depends(get_server),
+):
+    """Summons a boss from the fixed list next to an online player (Boss
+    events roleplay feature, Java)."""
+    try:
+        said = await ctx.core.quests.extras.summon(ctx, payload.boss, payload.player)
+    except roleplay_extras.ExtrasError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    audit(ctx, request, "boss_summoned", target=f"{payload.boss} next to {payload.player}")
+    return {**page_of(ctx, principal), "said": said}

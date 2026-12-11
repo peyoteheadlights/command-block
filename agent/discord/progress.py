@@ -121,6 +121,9 @@ def task(quest: dict[str, Any]) -> str:
         "streak": f"log in {count:,} days in a row",
         "items": f"bring {count:,} {short_id(goal)} (/quest done)",
         "approval": "show the owner or a moderator (/quest done)",
+        "bounty": f"defeat {escape(goal)} {count:,} times",
+        "boss": f"defeat the boss {short_id(goal)} {count:,} times",
+        "event": f"come to {count:,} events",
     }[quest["kind"]]
 
 
@@ -131,6 +134,10 @@ def rewards(given: list[dict[str, Any]]) -> str:
         "xp": lambda r: f"{r['levels']} Minecraft XP levels",
         "level_xp": lambda r: f"{r['amount']} Level XP",
         "money": lambda r: f"{r['amount']:,} Coins",
+        "title": lambda r: f"the title {escape(r['title'])}",
+        "trophy": lambda r: f"a {short_id(r['item'])} trophy",
+        "event_entry": lambda r: "entry to an event",
+        "double_hour": lambda r: "an hour of double rewards",
     }
     return ", ".join(words[r["kind"]](r) for r in given) or "bragging rights"
 

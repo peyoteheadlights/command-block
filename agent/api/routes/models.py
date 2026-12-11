@@ -785,19 +785,35 @@ class DiscordLinkAnswer(BaseModel):
 
 
 class QuestReward(BaseModel):
-    kind: Literal["role", "item", "xp", "level_xp", "money"]
+    kind: Literal[
+        "role", "item", "xp", "level_xp", "money", "title", "trophy", "event_entry", "double_hour"
+    ]
     role_id: str | None = Field(None, pattern=r"^\d{5,25}$")
     item: str | None = Field(None, max_length=100)
     count: int | None = Field(None, ge=1, le=64)
     levels: int | None = Field(None, ge=1, le=30)
     # Level XP up to 500 and coins up to 10,000: agent/quests.py checks each.
     amount: int | None = Field(None, ge=1, le=10_000)
+    title: str | None = Field(None, max_length=40)
+    boss: str | None = Field(None, max_length=40)
+    event_id: int | None = Field(None, ge=1)
 
 
 class NewQuest(BaseModel):
     title: str = Field(max_length=200)
     details: str = Field("", max_length=600)
-    kind: Literal["stat", "advancement", "playtime", "joins", "items", "approval", "streak"]
+    kind: Literal[
+        "stat",
+        "advancement",
+        "playtime",
+        "joins",
+        "items",
+        "approval",
+        "streak",
+        "bounty",
+        "boss",
+        "event",
+    ]
     goal: str = Field("", max_length=100)
     count: int = Field(1, ge=1, le=100_000)
     repeat: Literal["once", "daily", "weekly", "monthly", "yearly"] = "once"
@@ -818,6 +834,11 @@ class MoneySettings(BaseModel):
     shop: bool | None = None
 
 
+class BossSummon(BaseModel):
+    boss: str = Field(max_length=40)
+    player: str = Field(max_length=17)
+
+
 class QuestAnswer(BaseModel):
     answer: Literal["approve", "refuse"]
 
@@ -830,6 +851,8 @@ class NewEvent(BaseModel):
     starts_at: float
     ends_at: float
     start_server: bool = False
+    # Only players with an entry from a quest reward can come (Events roleplay feature).
+    entry_only: bool = False
     rewards: list[QuestReward] = Field(default_factory=list, max_length=4)
 
 

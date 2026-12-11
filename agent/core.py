@@ -28,6 +28,7 @@ from . import (
     linkedpack,
     memory,
     protection,
+    roleplay_extras,
     safechange,
     supportask,
     watchers,
@@ -206,6 +207,8 @@ class ServerContext:
     async def _console_signals(self, sig, line) -> None:
         await self.players.handle_signals(sig, line)
         await self.player_actions.handle(sig, line)
+        if sig.named_death:
+            roleplay_extras.boss_died(self, sig.named_death)
         await self.core.whitelist.heard(self, line)
         await watchers.heard(self, line)
         consolefriends.heard(self, line)

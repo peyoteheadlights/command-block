@@ -481,14 +481,43 @@ def test_quests_only_send_commands_built_from_their_templates():
     for forbidden in ("send_command", "subprocess", "os.system", "eval(", "exec("):
         assert forbidden not in source, forbidden
     templates = [*quests.JAVA_REWARDS.values(), *quests.BEDROCK_REWARDS.values(), quests.ITEM_CHECK]
-    assert {t.command.split(" ")[0] for t in templates} == {"give", "xp", "clear", "scoreboard"}
+    assert {t.command.split(" ")[0] for t in templates} == {
+        "give",
+        "xp",
+        "clear",
+        "scoreboard",
+        "team",
+        "tag",
+    }
     assert quests.ITEM_CHECK.command.endswith(" 0")  # counts, never takes
     for t in templates:
         if t.command.startswith("scoreboard"):  # coins: only ever added
             assert t.command.split(" ")[1:3] == ["players", "add"]
+        if t.command.startswith("team"):  # a title: only ever joined
+            assert t.command.split(" ")[1] == "join"
+        if t.command.startswith("tag"):
+            assert t.command.split(" ")[2] == "add"
     for wrong in ("diamond 1\nop me", "diamond;op", "op me", "diamond 64"):
         with pytest.raises(quests.QuestError):
             quests.check_rewards([{"kind": "item", "item": wrong, "count": 1}])
+
+
+def test_roleplay_extras_only_send_their_templates():
+    """Titles and Boss events send fixed team and summon templates, filled
+    with checked values and sent through the player actions' validation,
+    never straight to the console."""
+    from agent import roleplay_extras
+
+    source = Path(roleplay_extras.__file__).read_text(encoding="utf-8")
+    for forbidden in ("send_command", "subprocess", "os.system", "eval(", "exec("):
+        assert forbidden not in source, forbidden
+    words = [a.command.split(" ") for a in roleplay_extras.JAVA.values()]
+    assert [w[:2] for w in words] == [["team", "add"], ["team", "modify"], ["execute", "at"]]
+    assert words[2][3:5] == ["run", "summon"]  # only ever a summon
+    assert all(b.entity.startswith("minecraft:") for b in roleplay_extras.BOSSES.values())
+    for wrong in ('Slayer"}\nop me', "a;op", "", "x" * 25):
+        with pytest.raises(roleplay_extras.ExtrasError):
+            roleplay_extras.check_title(wrong)
 
 
 def test_coins_only_send_their_scoreboard_templates():

@@ -110,7 +110,10 @@ DEATH_RE = re.compile(
     r"|hit the ground too hard|experienced kinetic energy|tried to swim in lava"
     r"|discovered the floor was lava|suffocated in a wall|left the confines of this world"
     r"|didn't want to live in the same world as ).*$"
-)
+)  # A mob with a name tag died: "Named entity Skeleton['Bone King'/12, ...] died:
+# Bone King was slain by Steve". Only the death message after "died: " is kept.
+NAMED_DEATH_RE = re.compile(r"^Named entity .+? died: (?P<said>.+)$")
+
 ADVANCEMENT_RE = re.compile(
     rf"^(?P<name>{PLAYER}) has (?:made the advancement|completed the challenge|reached the goal)"
     r" \[[^\]]+\]$"
@@ -285,6 +288,7 @@ class ParsedSignals:
     # (name, the whole line) for a death or an advancement.
     player_died: tuple[str, str] | None = None
     advancement: tuple[str, str] | None = None
+    named_death: str | None = None  # a named mob's death message
     stopping: bool = False
     tps: float | None = None
     mspt: float | None = None
@@ -368,6 +372,8 @@ def extract_signals(line: ConsoleLine, dialect: str = "java") -> ParsedSignals:
         sig.advancement = (m.group("name"), said)
     elif line.source == "stdout" and (m := DEATH_RE.match(said)):
         sig.player_died = (m.group("name"), said)
+    elif line.source == "stdout" and (m := NAMED_DEATH_RE.match(said)):
+        sig.named_death = m.group("said")
     if STOPPING_RE.search(text):
         sig.stopping = True
     if m := MODS_LOADED_RE.search(text):

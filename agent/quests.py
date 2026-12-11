@@ -11,8 +11,9 @@ player joined (from the start of the day, week, month or year for a quest
 that repeats).
 
 Rewards only come from fixed templates (ADR 0004): a Discord role, an item,
-Minecraft XP, Level XP, or coins while the Money roleplay feature is on
-(agent/coins.py). A quest never holds a command; the item, XP and coin
+Minecraft XP, Level XP, or what a roleplay feature that is on adds: coins
+(agent/coins.py), a title, a boss trophy, an event entry or a double-reward
+hour (agent/roleplay_extras.py). A quest never holds a command; the item, XP and coin
 commands are built here from validated values and pass the console's own
 validation. A player who is offline gets them on their next join.
 
@@ -29,11 +30,11 @@ import logging
 import os
 import re
 import time
-from collections.abc import Iterable
+from collections.abc import Collection
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import coins, levels, roleplay
+from . import coins, levels, roleplay, roleplay_extras
 from .events import Event
 from .minecraft.commands import CommandError
 from .minecraft.playeractions import (
@@ -54,7 +55,15 @@ log = logging.getLogger("msc.quests")
 
 KINDS = ("stat", "advancement", "playtime", "joins", "items", "approval")
 FROM_FILES = ("stat", "advancement")  # need the world's stats files
-CHECKED = (*FROM_FILES, "playtime", "joins", "streak")  # progress checked every minute
+CHECKED = (
+    *FROM_FILES,
+    "playtime",
+    "joins",
+    "streak",
+    "bounty",
+    "boss",
+    "event",
+)  # progress checked every minute
 REPEATS = ("once", "daily", "weekly", "monthly", "yearly")
 # Days in a row a login streak can ask for: no more than its period holds.
 STREAK_MOST = {"once": 365, "yearly": 365, "monthly": 28, "weekly": 7}
@@ -108,6 +117,16 @@ JAVA_REWARDS = {
         done=(r"Added \d+ to \[.+\] for {name}\b",),
         failed=(r"Unknown scoreboard objective",),
     ),
+    "title": Action(
+        "team join {team} {name}",
+        done=(r"Added {name} to team\b",),
+        failed=(r"Unknown team",),
+    ),
+    "trophy": Action(
+        "give {name} {item} 1",
+        done=(r"Gave 1 \[.+\] to {name}\b",),
+        failed=(r"No player was found",),
+    ),
 }
 # Bedrock Dedicated Server: its own syntax, and answers nobody has checked
 # yet, so these stay "sent" rather than claiming they worked.
@@ -115,7 +134,10 @@ BEDROCK_REWARDS = {
     "item": Action('give "{name}" {item} {count}', done=()),
     "xp": Action('xp {levels}L "{name}"', done=()),
     "money": Action(f'scoreboard players add "{{name}}" {coins.OBJECTIVE} {{amount}}', done=()),
+    "title": Action('tag "{name}" add {team}', done=()),
 }
+# Rewards a player with no Discord member can be owed.
+PLAYER_REWARDS = (*JAVA_REWARDS, "double_hour")
 # Count only: with a count of 0, clear takes nothing.
 ITEM_CHECK = Action(
     "clear {name} {item} 0",
@@ -176,7 +198,7 @@ def allowed_kinds(ctx: ServerContext) -> list[str]:
     ] + roleplay.goal_kinds(ctx)
 
 
-def check_rewards(rewards: Any, extra: Iterable[str] = ()) -> list[dict[str, Any]]:
+def check_rewards(rewards: Any, extra: Collection[str] = ()) -> list[dict[str, Any]]:
     """Each reward is one of the templates, with its values in range. A
     reward can't hold anything else (no command, no text). ``extra`` are the
     reward kinds the working roleplay features add (like "money")."""
@@ -187,6 +209,9 @@ def check_rewards(rewards: Any, extra: Iterable[str] = ()) -> list[dict[str, Any
             raise QuestError("Each kind of reward can only be given once.")
         kind = given.get("kind")
         seen.add(str(kind))
+        feature = roleplay.reward_feature(str(kind))
+        if feature and kind not in extra:
+            raise QuestError(f"Turn on {feature.name} in Roleplay features first.")
 
         def number(key: str, top: int, what: str, given: dict = given) -> int:
             try:
@@ -215,13 +240,29 @@ def check_rewards(rewards: Any, extra: Iterable[str] = ()) -> list[dict[str, Any
         elif kind == "level_xp":
             out.append({"kind": "level_xp", "amount": number("amount", MAX_LEVEL_XP, "Level XP")})
         elif kind == "money":
-            if "money" not in extra:
-                raise QuestError("Turn on Money in Roleplay features first.")
             out.append(
                 {"kind": "money", "amount": number("amount", coins.MAX_REWARD, "A coin reward")}
             )
+        elif kind == "title":
+            try:
+                out.append(roleplay_extras.check_title(given.get("title")))
+            except roleplay_extras.ExtrasError as exc:
+                raise QuestError(str(exc)) from None
+        elif kind == "trophy":
+            try:
+                boss = roleplay_extras.find_boss(given.get("boss"))
+            except roleplay_extras.ExtrasError as exc:
+                raise QuestError(str(exc)) from None
+            out.append({"kind": "trophy", "boss": boss.key, "item": boss.trophy})
+        elif kind == "event_entry":
+            out.append({"kind": "event_entry", "event_id": number("event_id", 2**62, "The event")})
+        elif kind == "double_hour":
+            out.append({"kind": "double_hour"})
         else:
-            raise QuestError("A reward is a Discord role, an item, Minecraft XP or Level XP.")
+            raise QuestError(
+                "A reward is a Discord role, an item, Minecraft XP, Level XP or one a "
+                "Roleplay feature adds."
+            )
     return out
 
 
@@ -280,6 +321,16 @@ def check_quest(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:
         goal = parse_id(
             wanted.get("goal"), "an advancement" if kind == "advancement" else "an item"
         )
+    elif kind == "bounty":
+        try:
+            goal = check_name(str(wanted.get("goal") or ""), "java").lower()
+        except PlayerActionError:
+            raise QuestError("Write the Minecraft name of the player to defeat.") from None
+    elif kind == "boss":
+        try:
+            goal = roleplay_extras.find_boss(wanted.get("goal")).key
+        except roleplay_extras.ExtrasError as exc:
+            raise QuestError(str(exc)) from None
     try:
         count = int(wanted["count"]) if wanted.get("count") is not None else 1
     except (TypeError, ValueError):
@@ -289,6 +340,15 @@ def check_quest(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:
         count = 1
     elif not 1 <= count <= top:
         raise QuestError(f"The number to reach goes from 1 to {top:,}.")
+    rewards = check_rewards(wanted.get("rewards"), roleplay.reward_kinds(ctx))
+    if kind == "bounty" and not any(r["kind"] == "money" for r in rewards):
+        raise QuestError("A bounty is paid in coins: add a coin reward.")
+    for reward in rewards:
+        if reward["kind"] == "event_entry":
+            try:
+                roleplay_extras.entry_event(ctx, reward["event_id"])
+            except roleplay_extras.ExtrasError as exc:
+                raise QuestError(str(exc)) from None
     return {
         "title": title,
         "details": one_line(wanted.get("details"), DETAILS_MAX, "details"),
@@ -297,7 +357,7 @@ def check_quest(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:
         "count": count,
         "repeat": repeat,
         "ends_at": end_of(wanted.get("ends")),
-        "rewards": check_rewards(wanted.get("rewards"), roleplay.reward_kinds(ctx)),
+        "rewards": rewards,
     }
 
 
@@ -313,6 +373,7 @@ class Quests:
         self._jobs: set[asyncio.Task] = set()
         self._heard: dict[tuple[str, str], float] = {}  # (server, uuid) -> last chat command
         self.coins = coins.Coins(self)
+        self.extras = roleplay_extras.Extras(self)
         # A reward still "sending" was cut off by a stop: maybe given, maybe
         # not, so it is never sent again (same as no answer below).
         self.db.execute(
@@ -581,6 +642,12 @@ class Quests:
                 out[uuid] = int(account["sessions"] or 0)
             elif kind == "streak":  # the day counting starts from
                 out[uuid] = datetime.date.today().toordinal()
+            elif kind in ("bounty", "boss"):
+                out[uuid] = roleplay_extras.counted(
+                    self.db, ctx.server_id, uuid, kind, quest["goal"]
+                )
+            elif kind == "event":
+                out[uuid] = roleplay_extras.events_joined(self.db, ctx.server_id, uuid)
             elif kind in FROM_FILES:
                 sections, earned, saved_at = await self._read(ctx, uuid)
                 if saved_at:
@@ -729,10 +796,17 @@ class Quests:
             return True
         now = time.time()
         notes = []
+        boost = roleplay_extras.boosted(ctx, uuid)
+        if boost:
+            notes.append("Double-reward hour: your rewards count twice.")
         for reward in json.loads(quest["rewards"]):
             state = "waiting"
-            if member is None and reward["kind"] not in JAVA_REWARDS:
+            if member is None and reward["kind"] not in PLAYER_REWARDS:
                 continue
+            if boost:
+                reward = roleplay_extras.doubled(reward)
+            if reward["kind"] == "title":
+                roleplay_extras.keep_title(ctx, uuid, reward["title"], quest["id"])
             if reward["kind"] == "money":
                 reward, note = coins.capped(ctx, uuid, reward)
                 notes += [note] if note else []
@@ -1193,21 +1267,36 @@ class Quests:
         for them. A server that starts gets its coin scoreboard checked again."""
         if event.type == "server_started" and event.server_id:
             self.coins.forget(event.server_id)
+            self.extras.forget(event.server_id)
         if event.type == "player_joined" and event.server_id in self.core.servers:
             self.spawn(self.give_waiting(self.core.servers[event.server_id]))
+        if event.type == "player_died" and event.server_id in self.core.servers:
+            roleplay_extras.player_died(self.core.servers[event.server_id], event)
 
     async def give_waiting(self, ctx: ServerContext, member: str | None = None) -> None:
         """Items, Minecraft XP and coins owed on this server, to whichever
         linked account of each member is online (or the player, for a reward
-        with no member). Coins wait while Money is off or its scoreboard
-        isn't ready. "waiting" -> "sending" happens in one UPDATE, so a
-        reward is never sent twice."""
+        with no member). A reward from a roleplay feature waits while
+        the feature is off; coins also wait while their scoreboard isn't
+        ready. Event entries and double-reward hours need no command, so
+        they're given even with the server stopped. "waiting" -> "sending"
+        happens in one UPDATE, so a reward is never sent twice."""
+        waiting = [
+            r
+            for r in self.rewards(ctx.server_id, ("waiting",))
+            if member in (None, r["discord_id"])
+        ]
+        for reward in waiting:
+            if reward["kind"] in roleplay_extras.GRANTED:
+                roleplay_extras.grant(ctx, reward)
         if ctx.server.state.value != "ONLINE":
             return
         templates = BEDROCK_REWARDS if ctx.config.server_type.dialect == "bedrock" else JAVA_REWARDS
+        working = {k for f in roleplay.working(ctx) for k in f.rewards}
         coins_ready: bool | None = None  # asked once, at the first coin reward
-        for reward in self.rewards(ctx.server_id, ("waiting",)):
-            if reward["kind"] not in templates or member not in (None, reward["discord_id"]):
+        for reward in waiting:
+            feature = roleplay.reward_feature(reward["kind"])
+            if reward["kind"] not in templates or (feature and reward["kind"] not in working):
                 continue
             if reward["discord_id"] is None:
                 online = [self.player(ctx, reward["uuid"] or "")]
@@ -1228,6 +1317,13 @@ class Quests:
                 continue
             name = online[0]["username"]
             value = json.loads(reward["value"])
+            if (
+                reward["kind"] == "title"
+                and templates is JAVA_REWARDS
+                and not await self.extras.title_ready(ctx, value)
+            ):
+                self.set_reward(reward["id"], "waiting")
+                continue
             action = templates[reward["kind"]]
             command = action.command.format(name=name, **value)
             try:
@@ -1243,6 +1339,10 @@ class Quests:
                 self.set_reward(reward["id"], "done", pending.message)
             elif state == FAILED and "No player" in (pending.message or ""):
                 self.set_reward(reward["id"], "waiting")  # left just then
+            elif state == FAILED and "Unknown team" in (pending.message or ""):
+                # The team was removed in game: made again next time.
+                self.extras.forget(ctx.server_id, value.get("team"))
+                self.set_reward(reward["id"], "waiting")
             elif state == FAILED and "Unknown scoreboard objective" in (pending.message or ""):
                 # The scoreboard was removed in game: made again next time.
                 self.coins.forget(ctx.server_id)
