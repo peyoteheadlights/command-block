@@ -46,6 +46,7 @@ import io.github.peyoteheadlights.mcsc.core.ModrinthJar
 import io.github.peyoteheadlights.mcsc.core.ModrinthShare
 import io.github.peyoteheadlights.mcsc.core.PickedFile
 import io.github.peyoteheadlights.mcsc.core.PlayerOnlyOptions
+import io.github.peyoteheadlights.mcsc.core.RunningResult
 import io.github.peyoteheadlights.mcsc.core.Strings
 import io.github.peyoteheadlights.mcsc.core.ModFit
 import io.github.peyoteheadlights.mcsc.core.StillFit
@@ -243,9 +244,69 @@ class ContentPages(
         null
     }
 
-    fun setEnabled(mod: Mod, on: Boolean, strings: Strings) = work("toggle:${mod.filename}", strings, reload = ::loadMods) {
-        it.setModEnabled(serverId, mod.filename, on)
-        Said(strings.t(if (on) "mods.turned_on" else "mods.turned_off", "name" to mod.name), good = true)
+    // ------------------------------------------------------------ a running server
+    /** A change waiting for Reload live or Install and restart, picked in a dialog. */
+    class Choice(val ways: List<String>, val run: (String) -> Unit)
+
+    var choice: Choice? by mutableStateOf(null)
+        private set
+
+    /** Seconds left before an Install and restart goes, so it can still be cancelled. */
+    var restartIn: Int? by mutableStateOf(null)
+        private set
+    private var restartRun: (() -> Unit)? = null
+
+    /** Runs [change] at once while the server is stopped ([ways] empty); otherwise
+     *  asks how first: the warning with both ways, or straight to the countdown. */
+    fun withWay(ways: List<String>, change: (String?) -> Unit) {
+        when {
+            ways.isEmpty() -> change(null)
+            "live" in ways -> choice = Choice(ways, change)
+            else -> countDown { change("restart") }
+        }
+    }
+
+    fun chose(way: String) {
+        val ask = choice ?: return
+        choice = null
+        if (way == "restart") countDown { ask.run("restart") } else ask.run(way)
+    }
+
+    fun cancelChoice() {
+        choice = null
+        restartIn = null
+        restartRun = null
+        removing = null
+        updating = null
+    }
+
+    private fun countDown(run: () -> Unit) {
+        restartRun = run
+        restartIn = RESTART_COUNTDOWN
+    }
+
+    /** One second less; at 0 (or Restart now) the change goes. */
+    fun tick(now: Boolean = false) {
+        val left = restartIn ?: return
+        if (now || left <= 1) {
+            val run = restartRun
+            restartIn = null
+            restartRun = null
+            run?.invoke()
+        } else {
+            restartIn = left - 1
+        }
+    }
+
+    /** [words] and, when the server was running, what the change did there. */
+    private fun told(strings: Strings, words: String, done: RunningResult, how: String?): String {
+        val more = if (how != null || mods.value?.serverState == "ONLINE") Content.ran(strings, done) else emptyList()
+        return (listOf(words) + more).joinToString(" ")
+    }
+
+    fun setEnabled(mod: Mod, on: Boolean, strings: Strings, how: String? = null) = work("toggle:${mod.filename}", strings, reload = ::loadMods) {
+        val done = it.setModEnabled(serverId, mod.filename, on, how)
+        Said(told(strings, strings.t(if (on) "mods.turned_on" else "mods.turned_off", "name" to mod.name), done, how), good = true)
     }
 
     /** Asks the agent what else needs [mod]; nothing changes yet. */
@@ -258,12 +319,12 @@ class ContentPages(
         removing = null
     }
 
-    fun remove(strings: Strings) {
+    fun remove(strings: Strings, how: String? = null) {
         val ask = removing ?: return
         removing = null
         work("remove:${ask.mod.filename}", strings, reload = ::loadMods) {
-            it.removeMod(serverId, ask.mod.filename)
-            Said(strings.t("mods.removed_toast", "name" to ask.mod.name), good = true)
+            val done = it.removeMod(serverId, ask.mod.filename, how)
+            Said(told(strings, strings.t("mods.removed_toast", "name" to ask.mod.name), done, how), good = true)
         }
     }
 
@@ -275,12 +336,12 @@ class ContentPages(
         updating = null
     }
 
-    fun update(strings: Strings) {
+    fun update(strings: Strings, how: String? = null) {
         val mod = updating ?: return
         updating = null
         work("update:${mod.filename}", strings, reload = ::loadMods) {
-            val done = it.updateMod(serverId, mod.filename, mod.updateAvailable?.versionId)
-            Said(strings.t("mods.updated_toast", "version" to (done.updated?.version ?: strings.t("value.unknown"))), good = true)
+            val done = it.updateMod(serverId, mod.filename, mod.updateAvailable?.versionId, how)
+            Said(told(strings, strings.t("mods.updated_toast", "version" to (done.updated?.version ?: strings.t("value.unknown"))), done, how), good = true)
         }
     }
 
@@ -437,15 +498,15 @@ class ContentPages(
         project = null
     }
 
-    fun install(withDependencies: Boolean, strings: Strings) {
+    fun install(withDependencies: Boolean, strings: Strings, how: String? = null) {
         val read = project?.value ?: return
         val version = Install.latest(read) ?: return
         project = null
         work("install:${read.project.slug}", strings, reload = ::loadMods) {
-            val done = it.installMod(serverId, read.project.slug, version.versionId, withDependencies)
+            val done = it.installMod(serverId, read.project.slug, version.versionId, withDependencies, how)
             val name = done.installed?.name ?: read.project.title
             val words = strings.t("mobile.content.installed", "name" to name, "version" to (done.installed?.version ?: version.versionNumber ?: strings.t("value.unknown")))
-            Said(ModChecks.installed(strings, words, done), good = true)
+            Said(told(strings, ModChecks.installed(strings, words, done), done, how), good = true)
         }
     }
 
@@ -488,20 +549,22 @@ class ContentPages(
         val file: PickedFile? = null,
         val forPlayers: Boolean = false,
         val linkFile: ModLinkFile? = null,
+        /** The way already picked for a running server, kept for "Add it anyway". */
+        val how: String? = null,
     )
 
     var unknown: Unknown? by mutableStateOf(null)
         private set
 
-    fun uploadMod(file: PickedFile, strings: Strings, confirm: Boolean = false) = work("upload", strings, reload = ::loadMods) {
+    fun uploadMod(file: PickedFile, strings: Strings, confirm: Boolean = false, how: String? = null) = work("upload", strings, reload = ::loadMods) {
         val done = try {
-            it.uploadMod(serverId, file, confirm)
+            it.uploadMod(serverId, file, confirm, how)
         } catch (e: AgentException.Failed) {
             val warning = e.problems["confirm"] ?: throw e
-            unknown = Unknown(file.name, warning, e.problems["sha512"], file = file)
+            unknown = Unknown(file.name, warning, e.problems["sha512"], file = file, how = how)
             return@work null
         }
-        Said(ModChecks.added(strings, done.installed?.name ?: file.name, done.checkedBy), good = true)
+        Said(told(strings, ModChecks.added(strings, done.installed?.name ?: file.name, done.checkedBy), done, how), good = true)
     }
 
     fun addUnknown(strings: Strings) {
@@ -509,10 +572,10 @@ class ContentPages(
         unknown = null
         val file = ask.file
         when {
-            ask.linkFile != null -> addLinkFile(ask.linkFile, strings, confirm = true)
+            ask.linkFile != null -> addLinkFile(ask.linkFile, strings, confirm = true, how = ask.how)
             file == null -> Unit
             ask.forPlayers -> uploadForPlayers(file, strings, confirm = true)
-            else -> uploadMod(file, strings, confirm = true)
+            else -> uploadMod(file, strings, confirm = true, how = ask.how)
         }
     }
 
@@ -538,17 +601,17 @@ class ContentPages(
         modLink = null
     }
 
-    fun addLinkFile(file: ModLinkFile, strings: Strings, confirm: Boolean = false) {
+    fun addLinkFile(file: ModLinkFile, strings: Strings, confirm: Boolean = false, how: String? = null) {
         modLink = null
         work("link", strings, reload = ::loadMods) {
             val done = try {
-                it.addModLink(serverId, file.versionId, confirm)
+                it.addModLink(serverId, file.versionId, confirm, how)
             } catch (e: AgentException.Failed) {
                 val warning = e.problems["confirm"] ?: throw e
-                unknown = Unknown(file.filename, warning, e.problems["sha512"], linkFile = file)
+                unknown = Unknown(file.filename, warning, e.problems["sha512"], linkFile = file, how = how)
                 return@work null
             }
-            Said(ModChecks.added(strings, done.installed?.name ?: file.filename, done.checkedBy), good = true)
+            Said(told(strings, ModChecks.added(strings, done.installed?.name ?: file.filename, done.checkedBy), done, how), good = true)
         }
     }
 

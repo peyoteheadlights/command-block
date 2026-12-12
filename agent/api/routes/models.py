@@ -75,15 +75,25 @@ class UndoRequest(BaseModel):
     change_id: int | None = None
 
 
+# How a mod change meets a running server: None (it must be stopped),
+# "live" (PlugManX reloads the plugin) or "restart" (stop, change, start).
+How = Literal["live", "restart"] | None
+
+
 class ModInstallRequest(BaseModel):
     project: str = Field(max_length=100)
     version_id: str | None = Field(default=None, max_length=200)
     allow_replace: bool = False
     install_dependencies: bool = False
+    how: How = None
 
 
 class ModFileRequest(BaseModel):
     filename: str = Field(max_length=180)
+
+
+class ModFileChangeRequest(ModFileRequest):
+    how: How = None
 
 
 class ModSideRequest(ModFileRequest):
@@ -138,6 +148,10 @@ class ModUpdateRequest(ModFileRequest):
     version_id: str | None = Field(default=None, max_length=200)
 
 
+class ModUpdateChangeRequest(ModUpdateRequest):
+    how: How = None
+
+
 class ModProjectRequest(BaseModel):
     project: str = Field(max_length=100)
 
@@ -149,6 +163,7 @@ class ModLinkRequest(BaseModel):
 class ModLinkAddRequest(BaseModel):
     version_id: str = Field(max_length=200)
     confirm: bool = False  # the "no site lists this file" warning was shown
+    how: How = None
 
 
 class UpdateAllRequest(BaseModel):

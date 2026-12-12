@@ -69,6 +69,21 @@ public enum Content {
         canControl && can.contains("stop")
     }
 
+    /// How a change can go while the server runs: "live" reloads plugins with
+    /// PlugManX (Technical mode only), "restart" warns players, stops, changes
+    /// and starts. Empty while it is stopped (the usual change) or not allowed.
+    public static func ways(_ changes: Changes, technical: Bool, live: LiveReload?, can: [String], canControl: Bool, mod: Mod? = nil) -> [String] {
+        guard changes == .stopFirst else { return [] }
+        let liveFits = technical && live?.ready == true && live?.allowed == true
+            && mod?.loader != "paper" && mod?.modId.lowercased() != "plugmanx"
+        return (liveFits ? ["live"] : []) + (canStopHere(can, canControl: canControl) ? ["restart"] : [])
+    }
+
+    /// The words after a running change: how the file loaded, and a warning when the server did not start again.
+    public static func ran(_ strings: Strings, _ result: RunningResult) -> [String] {
+        [result.loadedDetail, result.serverStarted == false ? strings.t("mods.live.not_started") : nil].compactMap { $0 }
+    }
+
     public static func status(_ mod: Mod) -> StateWords {
         if !mod.enabled { return StateWords(key: "mods.status_off", tone: .neutral) }
         switch mod.status {

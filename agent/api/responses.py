@@ -1469,6 +1469,15 @@ class OddSetup(Open):
     text: str
 
 
+class LiveReload(Open):
+    ready: bool = Field(description="PlugManX can reload plugins on this server now")
+    can_install: bool = Field(
+        description="PlugManX isn't installed but has a build for this server"
+    )
+    reason: str | None = Field(None, description="Why it isn't ready, when that helps")
+    allowed: bool = Field(description="This account may reload plugins on this server")
+
+
 class ModList(Open):
     mods: list[Mod]
     player_only: list[PlayerFile] = Field(
@@ -1493,6 +1502,7 @@ class ModList(Open):
     fit: ModFit | None = Field(None, description='The "Still fit?" card, null when nothing to show')
     modpack: LinkedModpack | None = Field(None, description="Null: not linked to a modpack")
     overlaps: list[Overlap] = []
+    live_reload: LiveReload | None = None
 
 
 class ModSideServer(Open):

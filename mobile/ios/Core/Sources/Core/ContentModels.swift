@@ -180,9 +180,12 @@ public struct ModList: Decodable, Equatable, Sendable {
     /// The agent's label and buttons ("change" while mods may change).
     public var label: String = "unknown"
     public var can: [String] = []
+    /// Reload live with PlugManX: nil until the agent says.
+    public var liveReload: LiveReload?
 
     enum CodingKeys: String, CodingKey {
         case mods, label, can, fit, overlaps, modpack
+        case liveReload = "live_reload"
         case playerOnly = "player_only"
         case playerOnlyOptions = "player_only_options"
         case oddSetups = "odd_setups"
@@ -218,7 +221,43 @@ public struct ModList: Decodable, Equatable, Sendable {
         needsYou = c.each(.needsYou)
         label = c.value(.label, "unknown")
         can = c.value(.can, [String]())
+        liveReload = c.maybe(.liveReload)
     }
+}
+
+/// Reload live with PlugManX: ready when it is installed, can_install when it
+/// could be (with the reason it isn't yet), allowed for this user.
+public struct LiveReload: Decodable, Equatable, Sendable {
+    public var ready = false
+    public var canInstall = false
+    public var reason: String?
+    public var allowed = false
+
+    enum CodingKeys: String, CodingKey {
+        case ready, reason, allowed
+        case canInstall = "can_install"
+    }
+
+    public init(ready: Bool = false, canInstall: Bool = false, reason: String? = nil, allowed: Bool = false) {
+        self.ready = ready
+        self.canInstall = canInstall
+        self.reason = reason
+        self.allowed = allowed
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        ready = c.value(.ready, false)
+        canInstall = c.value(.canInstall, false)
+        reason = c.maybe(.reason)
+        allowed = c.value(.allowed, false)
+    }
+}
+
+/// A change made while the server runs: how the file loaded, and whether the server started again.
+public protocol RunningResult {
+    var loadedDetail: String? { get }
+    var serverStarted: Bool? { get }
 }
 
 /// A file in the player-only folder.
@@ -625,13 +664,28 @@ public struct ModFit: Decodable, Equatable, Sendable {
     }
 }
 
-public struct ModChanged: Decodable, Equatable, Sendable {
+public struct ModChanged: Decodable, Equatable, Sendable, RunningResult {
     public var mod: Mod?
+    public var loadedDetail: String?
+    public var serverStarted: Bool?
 
-    enum CodingKeys: String, CodingKey { case mod }
+    enum CodingKeys: String, CodingKey {
+        case mod
+        case loadedDetail = "loaded_detail"
+        case serverStarted = "server_started"
+    }
+
+    public init(mod: Mod? = nil, loadedDetail: String? = nil, serverStarted: Bool? = nil) {
+        self.mod = mod
+        self.loadedDetail = loadedDetail
+        self.serverStarted = serverStarted
+    }
 
     public init(from decoder: Decoder) throws {
-        mod = try decoder.container(keyedBy: CodingKeys.self).maybe(.mod)
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        mod = c.maybe(.mod)
+        loadedDetail = c.maybe(.loadedDetail)
+        serverStarted = c.maybe(.serverStarted)
     }
 }
 
@@ -677,17 +731,29 @@ public struct ModRef: Decodable, Equatable, Sendable {
     }
 }
 
-public struct ModRemoved: Decodable, Equatable, Sendable {
+public struct ModRemoved: Decodable, Equatable, Sendable, RunningResult {
     public var removed: ModRef?
+    public var loadedDetail: String?
+    public var serverStarted: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case removed
+        case loadedDetail = "loaded_detail"
+        case serverStarted = "server_started"
+    }
 }
 
-public struct ModUpdated: Decodable, Equatable, Sendable {
+public struct ModUpdated: Decodable, Equatable, Sendable, RunningResult {
     public var updated: ModRef?
     public var previousVersion: String?
+    public var loadedDetail: String?
+    public var serverStarted: Bool?
 
     enum CodingKeys: String, CodingKey {
         case updated
         case previousVersion = "previous_version"
+        case loadedDetail = "loaded_detail"
+        case serverStarted = "server_started"
     }
 }
 
@@ -1292,16 +1358,20 @@ public struct DependencyNeeded: Decodable, Equatable, Sendable {
     }
 }
 
-public struct ModInstalled: Decodable, Equatable, Sendable {
+public struct ModInstalled: Decodable, Equatable, Sendable, RunningResult {
     public var installed: ModRef?
     public var dependenciesRequired: [DependencyNeeded]
     /// Needed mods now under Needs you.
     public var needsYou: [NeedsYou]
+    public var loadedDetail: String?
+    public var serverStarted: Bool?
 
     enum CodingKeys: String, CodingKey {
         case installed
         case dependenciesRequired = "dependencies_required"
         case needsYou = "needs_you"
+        case loadedDetail = "loaded_detail"
+        case serverStarted = "server_started"
     }
 
     public init(installed: ModRef? = nil, dependenciesRequired: [DependencyNeeded] = [], needsYou: [NeedsYou] = []) {
@@ -1315,6 +1385,8 @@ public struct ModInstalled: Decodable, Equatable, Sendable {
         installed = c.maybe(.installed)
         dependenciesRequired = c.each(.dependenciesRequired)
         needsYou = c.each(.needsYou)
+        loadedDetail = c.maybe(.loadedDetail)
+        serverStarted = c.maybe(.serverStarted)
     }
 }
 
@@ -1457,16 +1529,20 @@ public struct DependencyInstall: Decodable, Equatable, Sendable {
     }
 }
 
-public struct ModUploaded: Decodable, Equatable, Sendable {
+public struct ModUploaded: Decodable, Equatable, Sendable, RunningResult {
     public var installed: ModRef?
     /// nil: nobody checked it.
     public var checkedBy: String?
     public var checkedWith: String?
+    public var loadedDetail: String?
+    public var serverStarted: Bool?
 
     enum CodingKeys: String, CodingKey {
         case installed
         case checkedBy = "checked_by"
         case checkedWith = "checked_with"
+        case loadedDetail = "loaded_detail"
+        case serverStarted = "server_started"
     }
 }
 

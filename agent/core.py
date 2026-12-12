@@ -139,6 +139,9 @@ class ServerContext:
 
         self.server.signal_hook = self._console_signals
         self.server.crash_hook = self.crashes.collect
+        self.server.plugin_names = lambda: {
+            n for m in self.mods.scan(use_cache=True) for n in (m.mod_id, m.name)
+        }
         self.server.maintenance = core.config.maintenance.enabled
         self.scheduler.set_maintenance = core.set_maintenance
         self.server.start_guard = lambda: core.ports.start_conflicts(self)
@@ -272,14 +275,29 @@ class ServerContext:
             )
 
     async def mod_change(
-        self, title: str, change: Callable[[], Awaitable[Any]], user: str | None = None
+        self,
+        title: str,
+        change: Callable[[], Awaitable[Any]],
+        user: str | None = None,
+        how: str | None = None,
+        targets: tuple[str, ...] = (),
     ) -> Any:
         """Run a change to this server's mods as a risky job, so it never
-        runs during a restore or another change (and they wait for it)."""
+        runs during a restore or another change (and they wait for it).
+        ``how`` is None (server stopped), "live" (PlugManX, ``targets`` are
+        the files it unloads first) or "restart" (agent/mods/live.py)."""
+        from .mods import live
+
         self.require_free()
+        if how is not None:
+            live.check(self, how, "change it")
 
         async def run(job: JobHandle) -> Any:
             job.step(title)
+            if how == "live":
+                return await live.live(self, change, targets)
+            if how == "restart":
+                return await live.restarting(self, change, user or "system", job.id)
             result = await change()
             downtime.mark(self, "mods")  # Minecraft reads mods only at start
             return result

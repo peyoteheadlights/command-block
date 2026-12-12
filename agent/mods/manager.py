@@ -28,6 +28,7 @@ import shutil
 import time
 import zipfile
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -61,6 +62,9 @@ from .sources import LABELS, AddonSource, SourceError, split
 from .spiget import SpigetClient
 
 log = logging.getLogger("msc.mods")
+
+# True while agent/mods/live.py makes a change with the server running.
+LIVE: ContextVar[bool] = ContextVar("live_plugin_change", default=False)
 
 JAR_EXT = {".jar"}
 # What can be added from a file or a link: mods and plugins, and datapacks.
@@ -230,6 +234,11 @@ class ModManager:
         reason = wrong_loader_reason(info, self.server_type.accepts, self.server_type.name)
         if reason:
             raise ModError(reason + (" It wasn't installed." if discarded else ""))
+        if LIVE.get() and "paper" in info.loaders:
+            raise ModError(
+                f"{info.name or info.filename} is a Paper plugin (it has paper-plugin.yml), "
+                "which PlugManX can't load. Use Install and restart."
+            )
 
     # ------------------------------------------------------------------
     # where add-ons come from
@@ -766,6 +775,8 @@ class ModManager:
         if self.server.state.value == "RESTART_PENDING":
             # The countdown could restart the server while a jar is half-written.
             raise ModError(f"An automatic restart is counting down. Cancel it before you {action}.")
+        if LIVE.get() and self.server.state.value == "ONLINE":
+            return  # agent/mods/live.py unloads and loads the plugins itself
         if self.server.running:
             raise ModError(
                 f"The server is {self.server.state.value.lower()}. Stop it before you {action}: "
