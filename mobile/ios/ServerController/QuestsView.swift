@@ -14,12 +14,13 @@ private struct Ending: Identifiable {
 /// (mirrors Quests.kt): the quests going on (joined in Discord), claims to
 /// approve with their screenshot, ideas from /quest suggest, a new quest,
 /// then the Community events with who came, the polls, and a new Community
-/// event and poll.
+/// event and poll, then the Roleplay features.
 struct QuestsView: View {
     let serverId: String
 
     @Environment(AppModel.self) private var model
     @State private var ending: Ending?
+    @State private var asking: RoleplayAsk?
     // The idea "Make it" copies into the form.
     @State private var form = QuestForm()
 
@@ -33,18 +34,35 @@ struct QuestsView: View {
                     if let problem = quests.problem {
                         ProblemRow(text: problem, palette: palette)
                     }
+                    if let note = quests.note {
+                        Text(hiding: note).foregroundStyle(palette.accentInk)
+                    }
                     if let problem = quests.page.problem {
                         ProblemCard(problem: problem, palette: palette) { await quests.load() }
                     } else if let page = quests.page.value {
+                        GuideBox(page: page, palette: palette)
+                        SectionTitle(text: model.t("quests.part.quests"), palette: palette)
                         questsPart(quests, page, palette)
                         NewQuestCard(quests: quests, page: page, form: $form, palette: palette)
+                        if model.technical && !page.rewards.isEmpty {
+                            SectionTitle(text: model.t("quests.rewards_waiting"), palette: palette)
+                            CardBox(palette: palette) {
+                                ForEach(page.rewards) { reward in
+                                    Hint(text: Community.waitingLine(model.strings, reward, roles: page.roleNames), palette: palette)
+                                }
+                            }
+                        }
                     } else {
                         ProgressView().frame(maxWidth: .infinity)
                     }
+                    SectionTitle(text: model.t("quests.part.events"), palette: palette)
                     if let problem = quests.events.problem {
                         ProblemCard(problem: problem, palette: palette) { await quests.load() }
                     } else if let events = quests.events.value {
                         eventsPart(quests, events, roles: quests.page.value?.roleNames ?? [:], palette)
+                    }
+                    if let page = quests.page.value {
+                        RoleplayPart(quests: quests, page: page, palette: palette) { asking = $0 }
                     }
                 }
                 .padding(16)
@@ -67,8 +85,51 @@ struct QuestsView: View {
                 },
                 message: { e in Text(model.t("\(e.kind)_body")) }
             )
+            .alert(
+                askTitle(asking),
+                isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
+                presenting: asking,
+                actions: { ask in
+                    Button(model.t(askButton(ask)), role: .destructive) {
+                        switch ask {
+                        case .turnOff(let key, _): run { await $0.turnFeature(key, on: false, $1) }
+                        case .moveMoney(let key, let name): run { await $0.moveMoney(key, name: name, $1) }
+                        }
+                    }
+                    Button(model.t("mobile.common.cancel"), role: .cancel) {}
+                },
+                message: { ask in
+                    switch ask {
+                    case .turnOff: Text(model.t("quests.feature.off_body"))
+                    case .moveMoney(_, let name): Text(model.t("quests.money.move_body", ["name": name]))
+                    }
+                }
+            )
+            .sheet(isPresented: Binding(
+                get: { quests.page.value?.card != nil || quests.page.value?.preview != nil },
+                set: { if !$0 { quests.forget() } }
+            )) {
+                if let page = quests.page.value {
+                    RoleplayDialog(quests: quests, page: page, palette: palette)
+                }
+            }
         }
         .task(id: serverId) { await quests.load() }
+    }
+
+    private func askTitle(_ ask: RoleplayAsk?) -> String {
+        switch ask {
+        case .turnOff(_, let name): return model.t("quests.feature.off_title", ["name": name])
+        case .moveMoney(_, let name): return model.t("quests.money.move_title", ["name": name])
+        case nil: return ""
+        }
+    }
+
+    private func askButton(_ ask: RoleplayAsk) -> String {
+        switch ask {
+        case .turnOff: return "quests.feature.turn_off"
+        case .moveMoney: return "quests.money.move"
+        }
     }
 
     // MARK: - Quests
@@ -94,6 +155,9 @@ struct QuestsView: View {
                     Hint(text: quest.details, palette: palette)
                 }
                 Hint(text: Community.membersLine(model.strings, quest), palette: palette)
+                if let paused = quest.paused {
+                    Text(hiding: paused).font(.footnote).foregroundStyle(palette.tone(.warning))
+                }
                 Presses(presses: [
                     Press(title: model.t("quests.end"), danger: true, enabled: !busy) {
                         ending = Ending(kind: "quests.end", id: quest.id, title: quest.title)
@@ -315,6 +379,27 @@ private struct GuideSectionCard: View {
     }
 }
 
+/// "How quests work on this server", with Learn more for the longer words.
+private struct GuideBox: View {
+    let page: QuestsPage
+    let palette: Palette
+
+    @Environment(AppModel.self) private var model
+    @State private var more = false
+
+    var body: some View {
+        CardBox(palette: palette) {
+            Text(model.t("quests.guide.title")).font(.headline).foregroundStyle(palette.textPrimary)
+            Hint(text: model.t("quests.guide.\(page.guide)") + (page.crossplay ? " " + model.t("quests.guide.crossplay") : ""), palette: palette)
+            if more {
+                Hint(text: model.t("quests.guide.more"), palette: palette)
+            } else {
+                Button(model.t("help.learn_more")) { more = true }
+            }
+        }
+    }
+}
+
 /// A claim's screenshot, made smaller than the phone's screen before it is drawn.
 private struct Screenshot: View {
     let data: Data
@@ -376,7 +461,8 @@ private struct NewQuestCard: View {
                 Picker(model.t("quests.kind"), selection: Binding(get: { kind }, set: { form.kind = $0 })) {
                     ForEach(kinds, id: \.self) { Text(model.t("quests.kind.\($0)")).tag($0) }
                 }
-                Hint(text: Community.goalHint(model.strings, kind: kind, kinds: page.kinds), palette: palette)
+                let names = kind == "job" ? page.jobs : kind == "skill" ? page.skills : []
+                Hint(text: Community.goalHint(model.strings, kind: kind, kinds: page.kinds, names: names), palette: palette)
                 if Community.needsGoal(kind) {
                     field("quests.goal", $form.goal, 100)
                 }
@@ -400,6 +486,7 @@ private struct NewQuestCard: View {
                 }
                 count("quests.reward_xp", $form.xpLevels, 0...30)
                 count("quests.reward_level_xp", $form.levelXp, 0...500)
+                RoleplayRewardFields(page: page, form: $form, palette: palette)
                 field("quests.last_day", $form.lastDay, 10)
                 Text(model.t("mobile.quests.last_day_hint"))
                     .font(.footnote)
@@ -410,6 +497,13 @@ private struct NewQuestCard: View {
                 Button(model.t("quests.create")) {
                     var sent = form
                     sent.kind = kind
+                    // The job and skill pickers have no "none": the first is picked until another is.
+                    sent.job = form.job.flatMap { page.jobs.contains($0) ? $0 : nil } ?? page.jobs.first
+                    sent.skill = form.skill.flatMap { page.skills.contains($0) ? $0 : nil } ?? page.skills.first
+                    // A pick that left the page since (an event that started) isn't sent.
+                    sent.trophy = form.trophy.flatMap { t in page.bosses.contains { $0.key == t } ? t : nil }
+                    sent.entryEvent = form.entryEvent.flatMap { e in page.entryEvents.contains { $0.id == e } ? e : nil }
+                    sent.spell = form.spell.flatMap { page.spells.contains($0) ? $0 : nil }
                     let strings = model.strings
                     Task {
                         if await quests.make(sent, strings) { form = QuestForm() }
@@ -535,7 +629,7 @@ private struct NewPollCard: View {
 }
 
 /// A text box that keeps at most `max` characters.
-private struct FormField: View {
+struct FormField: View {
     let label: String
     @Binding var text: String
     let max: Int
@@ -547,7 +641,7 @@ private struct FormField: View {
 }
 
 /// A whole number kept inside `range`.
-private struct FormCount: View {
+struct FormCount: View {
     let label: String
     @Binding var value: Int
     let range: ClosedRange<Int>

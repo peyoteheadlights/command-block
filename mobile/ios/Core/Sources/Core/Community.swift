@@ -327,9 +327,11 @@ public struct Quest: Decodable, Equatable, Sendable, Identifiable {
     /// When the stats files were saved; nil unless the progress comes from them.
     public var savedAt: Double?
     public var members: [QuestMember]
+    /// Why its reward is paused (a Mod used swap), or nil.
+    public var paused: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, title, details, kind, goal, count, rewards, joined, members
+        case id, title, details, kind, goal, count, rewards, joined, members, paused
         case repeatEvery = "repeat"
         case endsAt = "ends_at"
         case savedAt = "saved_at"
@@ -349,6 +351,7 @@ public struct Quest: Decodable, Equatable, Sendable, Identifiable {
         joined = c.value(.joined, 0)
         savedAt = c.maybe(.savedAt)
         members = c.each(.members)
+        paused = c.maybe(.paused)
     }
 }
 
@@ -484,6 +487,561 @@ public struct QuestGuild: Decodable, Equatable, Sendable {
     }
 }
 
+// MARK: - Roleplay features
+
+/// A reward not given yet, or sent without the server confirming it.
+public struct WaitingReward: Decodable, Equatable, Sendable, Identifiable {
+    public var id: Int64
+    public var title: String
+    public var kind: String
+    /// The reward itself, as JSON text.
+    public var value: String
+    /// waiting, sending, sent or failed.
+    public var state: String
+    public var answer: String?
+
+    enum CodingKeys: String, CodingKey { case id, title, kind, value, state, answer }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(Int64.self, forKey: .id)
+        title = c.value(.title, "")
+        kind = c.value(.kind, "")
+        value = c.value(.value, "{}")
+        state = c.value(.state, "waiting")
+        answer = c.maybe(.answer)
+    }
+}
+
+/// Another mod a Roleplay feature can use on a mods server.
+public struct FeatureOption: Decodable, Equatable, Sendable, Identifiable {
+    public var key: String
+    public var name: String
+    public var sentence: String
+    public var reason: String?
+    /// offered, greyed, unknown or in_use.
+    public var state: String
+    public var id: String { key }
+
+    enum CodingKeys: String, CodingKey { case key, name, sentence, reason, state }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = try c.decode(String.self, forKey: .key)
+        name = try c.decode(String.self, forKey: .name)
+        sentence = c.value(.sentence, "")
+        reason = c.maybe(.reason)
+        state = c.value(.state, "offered")
+    }
+}
+
+/// One mod a feature can move to: key nil for the feature's own.
+public struct SwapTarget: Decodable, Equatable, Sendable {
+    public var key: String?
+    public var name: String
+}
+
+/// The Mod used picker: what the feature uses now and what it can move to with players' data.
+public struct FeatureSwap: Decodable, Equatable, Sendable {
+    public var uses: String?
+    public var to: [SwapTarget]
+    /// Players whose data moves when they next join.
+    public var notMoved: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case uses, to
+        case notMoved = "not_moved"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        uses = c.maybe(.uses)
+        to = c.each(.to)
+        notMoved = c.value(.notMoved, [])
+    }
+}
+
+public struct RoleplayFeature: Decodable, Equatable, Sendable, Identifiable {
+    public var key: String
+    public var name: String
+    public var sentence: String
+    public var builtIn: Bool
+    public var mods: [String]
+    public var on: Bool
+    /// off, on or greyed.
+    public var state: String
+    /// Why it's greyed, or nil.
+    public var reason: String?
+    /// Why this account can't turn it on or off, or nil.
+    public var locked: String?
+    public var options: [FeatureOption]
+    public var swap: FeatureSwap?
+    public var id: String { key }
+
+    enum CodingKeys: String, CodingKey {
+        case key, name, sentence, mods, on, state, reason, locked, options, swap
+        case builtIn = "built_in"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = try c.decode(String.self, forKey: .key)
+        name = try c.decode(String.self, forKey: .name)
+        sentence = c.value(.sentence, "")
+        builtIn = c.value(.builtIn, false)
+        mods = c.value(.mods, [])
+        on = c.value(.on, false)
+        state = c.value(.state, "off")
+        reason = c.maybe(.reason)
+        locked = c.maybe(.locked)
+        options = c.each(.options)
+        swap = c.maybe(.swap)
+    }
+}
+
+/// A starter set: ticks its features, each can be unticked afterwards.
+public struct StarterSet: Decodable, Equatable, Sendable, Identifiable {
+    public var key: String
+    public var name: String
+    public var sentence: String
+    public var features: [String]
+    public var id: String { key }
+
+    enum CodingKeys: String, CodingKey { case key, name, sentence, features }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = try c.decode(String.self, forKey: .key)
+        name = try c.decode(String.self, forKey: .name)
+        sentence = c.value(.sentence, "")
+        features = c.value(.features, [])
+    }
+}
+
+public struct SkippedFeature: Decodable, Equatable, Sendable {
+    public var name: String
+    public var reason: String
+
+    enum CodingKeys: String, CodingKey { case name, reason }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        reason = c.value(.reason, "")
+    }
+}
+
+/// One plugin or mod on the download card.
+public struct CardMod: Decodable, Equatable, Sendable {
+    public var name: String
+    public var sentence: String
+    public var license: String
+    public var loaders: String
+    public var source: String
+    public var page: String
+    public var playersNeed: Bool
+    /// Bedrock players through Geyser can't join with it.
+    public var javaOnly: Bool
+    public var size: String
+    /// download, or turn_on when it's here already.
+    public var state: String
+
+    enum CodingKeys: String, CodingKey {
+        case name, sentence, license, loaders, source, page, size, state
+        case playersNeed = "players_need"
+        case javaOnly = "java_only"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        sentence = c.value(.sentence, "")
+        license = c.value(.license, "")
+        loaders = c.value(.loaders, "")
+        source = c.value(.source, "")
+        page = c.value(.page, "")
+        playersNeed = c.value(.playersNeed, false)
+        javaOnly = c.value(.javaOnly, false)
+        size = c.value(.size, "")
+        state = c.value(.state, "download")
+    }
+}
+
+/// What turning a feature or a starter set on downloads first; nothing turns on until Install.
+public struct DownloadCard: Decodable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var feature: String
+    public var name: String
+    /// Why it can't be installed, or nil.
+    public var problem: String?
+    public var alreadyHere: [String]
+    public var mods: [CardMod]
+    /// The starter set's key, for a whole set's card.
+    public var set: String?
+    public var turnsOn: [String]
+    public var skipped: [SkippedFeature]
+
+    enum CodingKeys: String, CodingKey {
+        case id, feature, name, problem, mods, set, skipped
+        case alreadyHere = "already_here"
+        case turnsOn = "turns_on"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        feature = c.value(.feature, "")
+        name = c.value(.name, "")
+        problem = c.maybe(.problem)
+        alreadyHere = c.value(.alreadyHere, [])
+        mods = c.each(.mods)
+        set = c.maybe(.set)
+        turnsOn = c.value(.turnsOn, [])
+        skipped = c.each(.skipped)
+    }
+}
+
+public struct ShopItem: Decodable, Equatable, Sendable {
+    public var item: String
+    public var count: Int
+    public var price: Int
+
+    enum CodingKeys: String, CodingKey { case item, count, price }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        item = try c.decode(String.self, forKey: .item)
+        count = c.value(.count, 1)
+        price = c.value(.price, 0)
+    }
+}
+
+public struct Money: Decodable, Equatable, Sendable {
+    public var name = "Coins"
+    public var dailyCap = 0
+    public var shop = false
+    public var shopItems: [ShopItem] = []
+    public var maxReward = 0
+    public var maxCap = 0
+    public var renameLocked: String? = nil
+    public var shopReason: String? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case name, shop
+        case dailyCap = "daily_cap"
+        case shopItems = "shop_items"
+        case maxReward = "max_reward"
+        case maxCap = "max_cap"
+        case renameLocked = "rename_locked"
+        case shopReason = "shop_reason"
+    }
+
+    public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = c.value(.name, "Coins")
+        dailyCap = c.value(.dailyCap, 0)
+        shop = c.value(.shop, false)
+        shopItems = c.each(.shopItems)
+        maxReward = c.value(.maxReward, 0)
+        maxCap = c.value(.maxCap, 0)
+        renameLocked = c.maybe(.renameLocked)
+        shopReason = c.maybe(.shopReason)
+    }
+}
+
+public struct MoneySource: Decodable, Equatable, Sendable, Identifiable {
+    public var key: String
+    public var name: String
+    public var sentence: String
+    public var reason: String?
+    public var id: String { key }
+
+    enum CodingKeys: String, CodingKey { case key, name, sentence, reason }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = try c.decode(String.self, forKey: .key)
+        name = try c.decode(String.self, forKey: .name)
+        sentence = c.value(.sentence, "")
+        reason = c.maybe(.reason)
+    }
+}
+
+/// Where the money is kept: Command Block's own coins or an economy plugin.
+public struct Economy: Decodable, Equatable, Sendable {
+    public var source = "coins"
+    public var sources: [MoneySource] = []
+    public var left: [String] = []
+    public var check: [String] = []
+
+    enum CodingKeys: String, CodingKey { case source, sources, left, check }
+
+    public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        source = c.value(.source, "coins")
+        sources = c.each(.sources)
+        left = c.value(.left, [])
+        check = c.value(.check, [])
+    }
+}
+
+public struct CoinsMoved: Decodable, Equatable, Sendable {
+    public var moved: Int
+    public var left: [String]
+    public var check: [String]
+    public var backup: String?
+
+    enum CodingKeys: String, CodingKey { case moved, left, check, backup }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        moved = c.value(.moved, 0)
+        left = c.value(.left, [])
+        check = c.value(.check, [])
+        backup = c.maybe(.backup)
+    }
+}
+
+public struct SwapPlayer: Decodable, Equatable, Sendable {
+    public var uuid: String
+    public var player: String
+    public var before: String
+    public var after: String
+    /// Why it isn't carried one-to-one, or nil.
+    public var note: String?
+
+    enum CodingKeys: String, CodingKey { case uuid, player, before, after, note }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        uuid = c.value(.uuid, "")
+        player = try c.decode(String.self, forKey: .player)
+        before = c.value(.before, "")
+        after = c.value(.after, "")
+        note = c.maybe(.note)
+    }
+}
+
+/// What a Mod used swap would do, shown before it's confirmed.
+public struct SwapPreview: Decodable, Equatable, Sendable {
+    public var feature: String
+    public var from: String
+    public var to: String
+    public var players: [SwapPlayer]
+    public var notes: [String]
+    /// Quests whose reward pauses after the swap.
+    public var paused: [String]
+    public var backup: String?
+
+    enum CodingKeys: String, CodingKey { case feature, from, to, players, notes, paused, backup }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        feature = c.value(.feature, "")
+        from = c.value(.from, "")
+        to = c.value(.to, "")
+        players = c.each(.players)
+        notes = c.value(.notes, [])
+        paused = c.value(.paused, [])
+        backup = c.maybe(.backup)
+    }
+}
+
+public struct Swapped: Decodable, Equatable, Sendable {
+    public var to: String
+    public var moved: Int
+    public var again: Int
+    public var left: [String]
+    public var backup: String?
+
+    enum CodingKeys: String, CodingKey { case to, moved, again, left, backup }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        to = c.value(.to, "")
+        moved = c.value(.moved, 0)
+        again = c.value(.again, 0)
+        left = c.value(.left, [])
+        backup = c.maybe(.backup)
+    }
+}
+
+public struct TitleHeld: Decodable, Equatable, Sendable {
+    public var title: String
+    public var player: String
+    public var givenAt: Double
+
+    enum CodingKeys: String, CodingKey {
+        case title, player
+        case givenAt = "given_at"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title = try c.decode(String.self, forKey: .title)
+        player = try c.decode(String.self, forKey: .player)
+        givenAt = c.value(.givenAt, 0)
+    }
+}
+
+public struct Boss: Decodable, Equatable, Sendable, Identifiable {
+    public var key: String
+    public var name: String
+    public var trophy: String
+    public var id: String { key }
+
+    enum CodingKeys: String, CodingKey { case key, name, trophy }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = try c.decode(String.self, forKey: .key)
+        name = try c.decode(String.self, forKey: .name)
+        trophy = c.value(.trophy, "")
+    }
+}
+
+public struct EntryEvent: Decodable, Equatable, Sendable, Identifiable {
+    public var id: Int64
+    public var title: String
+    public var startsAt: Double
+
+    enum CodingKeys: String, CodingKey {
+        case id, title
+        case startsAt = "starts_at"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(Int64.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        startsAt = c.value(.startsAt, 0)
+    }
+}
+
+/// A race: its key is "" for a new row; each stat moves by a percent (0 is left out).
+public struct Race: Decodable, Equatable, Sendable {
+    public var key = ""
+    public var name = ""
+    public var stats: [String: Int] = [:]
+
+    enum CodingKeys: String, CodingKey { case key, name, stats }
+
+    public init(key: String = "", name: String = "", stats: [String: Int] = [:]) {
+        self.key = key
+        self.name = name
+        self.stats = stats
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = c.value(.key, "")
+        name = try c.decode(String.self, forKey: .name)
+        stats = c.value(.stats, [:])
+    }
+}
+
+public struct RaceStat: Decodable, Equatable, Sendable {
+    public var key: String
+    public var name: String
+}
+
+public struct RacePick: Decodable, Equatable, Sendable, Identifiable {
+    public var uuid: String
+    public var player: String
+    public var race: String
+    public var pickedAt: Double
+    public var id: String { uuid }
+
+    enum CodingKeys: String, CodingKey {
+        case uuid, player, race
+        case pickedAt = "picked_at"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        uuid = try c.decode(String.self, forKey: .uuid)
+        player = try c.decode(String.self, forKey: .player)
+        race = c.value(.race, "")
+        pickedAt = c.value(.pickedAt, 0)
+    }
+}
+
+public struct Races: Decodable, Equatable, Sendable {
+    public var races: [Race] = []
+    public var nameTagOnly = false
+    /// Why stats can't change here, or nil.
+    public var note: String? = nil
+    /// The Origins mod gives the races, so these aren't used.
+    public var origins = false
+    /// The biggest percent a stat can move.
+    public var most = 0
+    public var stats: [RaceStat] = []
+    public var picks: [RacePick] = []
+
+    enum CodingKeys: String, CodingKey {
+        case races, note, origins, most, stats, picks
+        case nameTagOnly = "name_tag_only"
+    }
+
+    public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        races = c.each(.races)
+        nameTagOnly = c.value(.nameTagOnly, false)
+        note = c.maybe(.note)
+        origins = c.value(.origins, false)
+        most = c.value(.most, 0)
+        stats = c.each(.stats)
+        picks = c.each(.picks)
+    }
+}
+
+public struct CharacterCard: Decodable, Equatable, Sendable {
+    public var uuid: String
+    public var player: String
+    public var name: String
+    /// The card's "class".
+    public var role: String
+    public var story: String
+
+    enum CodingKeys: String, CodingKey {
+        case uuid, player, name, story
+        case role = "class"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        uuid = c.value(.uuid, "")
+        player = try c.decode(String.self, forKey: .player)
+        name = c.value(.name, "")
+        role = c.value(.role, "")
+        story = c.value(.story, "")
+    }
+}
+
+/// Which Roleplay rewards the new quest form offers here: each only while its feature is on.
+public struct RoleplayRewards: Equatable, Sendable {
+    public var money = false
+    public var title = false
+    public var trophy = false
+    /// Event entry and the double-reward hour.
+    public var events = false
+    public var jobs = false
+    /// Jobs Reborn (plugins) has a pay boost; JobsAddon (mods) has none.
+    public var boost = false
+    /// Only GriefPrevention (plugins) takes bonus claim blocks.
+    public var claimBlocks = false
+    public var skills = false
+    public var spell = false
+
+    public init() {}
+}
+
 public struct QuestsPage: Decodable, Equatable, Sendable {
     public var quests: [Quest]
     public var claims: [QuestClaim]
@@ -497,11 +1055,43 @@ public struct QuestsPage: Decodable, Equatable, Sendable {
     public var playerIdeas: Bool
     public var suggested: [SuggestedQuest]
     public var playerGuide: PlayerGuide
+    public var rewards: [WaitingReward]
+    public var features: [RoleplayFeature]
+    public var sets: [StarterSet]
+    /// After applying a starter set without a card: its features that stay off here.
+    public var skipped: [SkippedFeature]?
+    public var money: Money
+    public var economy: Economy
+    /// After moving where the money is kept.
+    public var moved: CoinsMoved?
+    /// After asking for a Mod used swap, before it's confirmed.
+    public var preview: SwapPreview?
+    /// After a Mod used swap.
+    public var swapped: Swapped?
+    public var titles: [TitleHeld]
+    public var bosses: [Boss]
+    public var entryEvents: [EntryEvent]
+    public var races: Races
+    public var cards: [CharacterCard]
+    /// After summoning a boss: what happened.
+    public var said: String?
+    public var jobs: [String]
+    public var skills: [String]
+    public var spells: [String]
+    /// After turning something on that needs a download first.
+    public var card: DownloadCard?
+    /// What the "How quests work on this server" box explains: vanilla, plugins, mods or bedrock.
+    public var guide: String
+    /// Bedrock players join this Java server through Geyser.
+    public var crossplay: Bool
 
     enum CodingKeys: String, CodingKey {
         case quests, claims, suggestions, kinds, bot, guilds, suggested
+        case rewards, features, sets, skipped, money, economy, moved, preview, swapped, titles, bosses
+        case races, cards, said, jobs, skills, spells, card, guide, crossplay
         case playerIdeas = "player_ideas"
         case playerGuide = "player_guide"
+        case entryEvents = "entry_events"
     }
 
     public init(from decoder: Decoder) throws {
@@ -515,7 +1105,31 @@ public struct QuestsPage: Decodable, Equatable, Sendable {
         playerIdeas = c.value(.playerIdeas, false)
         suggested = c.each(.suggested)
         playerGuide = try c.decodeIfPresent(PlayerGuide.self, forKey: .playerGuide) ?? PlayerGuide()
+        rewards = c.each(.rewards)
+        features = c.each(.features)
+        sets = c.each(.sets)
+        skipped = c.maybe(.skipped)
+        money = c.value(.money, Money())
+        economy = c.value(.economy, Economy())
+        moved = c.maybe(.moved)
+        preview = c.maybe(.preview)
+        swapped = c.maybe(.swapped)
+        titles = c.each(.titles)
+        bosses = c.each(.bosses)
+        entryEvents = c.each(.entryEvents)
+        races = c.value(.races, Races())
+        cards = c.each(.cards)
+        said = c.maybe(.said)
+        jobs = c.value(.jobs, [])
+        skills = c.value(.skills, [])
+        spells = c.value(.spells, [])
+        card = c.maybe(.card)
+        guide = c.value(.guide, "vanilla")
+        crossplay = c.value(.crossplay, false)
     }
+
+    /// The features that are on.
+    public var on: Set<String> { Set(features.filter { $0.state == "on" }.map(\.key)) }
 
     /// Every Discord role's name, by id, from every Discord server set up for this server.
     public var roleNames: [String: String] {
@@ -679,6 +1293,20 @@ public struct QuestForm: Equatable, Sendable {
     public var lastDay = ""
     /// The /quest suggest idea it was made from, answered once made.
     public var suggestionId: Int64? = nil
+    // Roleplay rewards: each is sent only while its feature is on.
+    public var money = 0
+    public var rewardTitle = ""
+    public var trophy: String? = nil
+    public var entryEvent: Int64? = nil
+    public var doubleHour = false
+    public var job: String? = nil
+    public var jobXp = 0
+    public var jobBoost = 0
+    public var jobMinutes = 30
+    public var claimBlocks = 0
+    public var skill: String? = nil
+    public var skillXp = 0
+    public var spell: String? = nil
 
     public init() {}
 }
@@ -750,8 +1378,8 @@ public enum Community {
 
     public static let KINDS = ["stat", "advancement", "playtime", "joins", "items", "approval"]
     public static let REPEATS = ["once", "daily", "weekly", "monthly", "yearly"]
-    static let NEEDS_GOAL: Set<String> = ["stat", "advancement", "items"]
-    static let NO_COUNT: Set<String> = ["advancement", "approval"]
+    static let NEEDS_GOAL: Set<String> = ["stat", "advancement", "items", "bounty", "boss", "job", "skill", "npc"]
+    static let NO_COUNT: Set<String> = ["advancement", "approval", "town", "npc"]
     /// The event states attendance is shown in.
     public static let ATTENDANCE_STATES: Set<String> = ["counting", "approving", "ended"]
 
@@ -787,7 +1415,20 @@ public enum Community {
             "count": value("count"),
             "levels": value("levels"),
             "amount": value("amount"),
+            "title": value("title"),
+            "job": value("job"),
+            "skill": value("skill"),
+            "percent": value("percent"),
+            "minutes": value("minutes"),
         ])
+    }
+
+    /// A reward not given yet: its quest, the reward, its state and what the server answered.
+    public static func waitingLine(_ strings: Strings, _ reward: WaitingReward, roles: [String: String]) -> String {
+        let value = (try? JSONDecoder().decode([String: JSONValue].self, from: Data(reward.value.utf8))) ?? [:]
+        var line = "\(reward.title): \(rewardWords(strings, value, roles: roles))  ·  \(strings.t("quests.reward_state.\(reward.state)"))"
+        if let answer = reward.answer, !answer.trimmingCharacters(in: .whitespaces).isEmpty { line += "  ·  " + answer }
+        return line
     }
 
     /// The quest's line under its title: what to do, how often, until when, its rewards.
@@ -818,10 +1459,56 @@ public enum Community {
     public static func needsCount(_ kind: String) -> Bool { !NO_COUNT.contains(kind) }
 
     /// The hint under the kind; a server that can't check every kind says why.
-    public static func goalHint(_ strings: Strings, kind: String, kinds: [String]) -> String {
+    /// `names` are the jobs or skills a job or skill quest can name here.
+    public static func goalHint(_ strings: Strings, kind: String, kinds: [String], names: [String] = []) -> String {
         var hint = strings.t("quests.goal_hint.\(kind)")
-        if kinds.count < KINDS.count { hint += " " + strings.t("quests.limited_kinds") }
+        if kind == "job" || kind == "skill" { hint += " " + names.joined(separator: ", ") }
+        if !kinds.isEmpty && !kinds.contains("stat") { hint += " " + strings.t("quests.limited_kinds") }
         return hint
+    }
+
+    public static func roleplayRewards(_ page: QuestsPage) -> RoleplayRewards {
+        let on = page.on
+        var can = RoleplayRewards()
+        can.money = on.contains("money")
+        can.title = on.contains("titles")
+        can.trophy = on.contains("boss_events")
+        can.events = on.contains("events")
+        can.jobs = on.contains("jobs") && !page.jobs.isEmpty
+        can.boost = can.jobs && page.guide == "plugins"
+        can.claimBlocks = on.contains("land_claims") && page.guide == "plugins"
+        can.skills = on.contains("skills") && !page.skills.isEmpty
+        can.spell = on.contains("magic") && !page.spells.isEmpty
+        return can
+    }
+
+    /// The Roleplay rewards picked, only those `can` offers, in their limits (the agent checks again).
+    static func roleplayPicked(_ form: QuestForm, _ can: RoleplayRewards, maxMoney: Int) -> [JSONValue] {
+        func reward(_ kind: String, _ fields: [String: JSONValue] = [:]) -> JSONValue {
+            .object(fields.merging(["kind": .string(kind)]) { $1 })
+        }
+        func n(_ value: Int) -> JSONValue { .number(Double(value)) }
+        var picked: [JSONValue] = []
+        if can.money && form.money > 0 { picked.append(reward("money", ["amount": n(Swift.min(form.money, maxMoney))])) }
+        let title = form.rewardTitle.trimmingCharacters(in: .whitespaces)
+        if can.title && !title.isEmpty { picked.append(reward("title", ["title": .string(String(title.prefix(24)))])) }
+        if can.trophy, let boss = form.trophy { picked.append(reward("trophy", ["boss": .string(boss)])) }
+        if can.events, let event = form.entryEvent { picked.append(reward("event_entry", ["event_id": .number(Double(event))])) }
+        if can.events && form.doubleHour { picked.append(reward("double_hour")) }
+        if can.jobs, let job = form.job, form.jobXp > 0 {
+            picked.append(reward("job_xp", ["job": .string(job), "amount": n(Swift.min(form.jobXp, 100_000))]))
+        }
+        if can.boost, let job = form.job, form.jobBoost > 0 {
+            picked.append(reward("job_pay_boost", [
+                "job": .string(job), "percent": n(clamp(form.jobBoost, 10, 100)), "minutes": n(clamp(form.jobMinutes, 5, 120)),
+            ]))
+        }
+        if can.claimBlocks && form.claimBlocks > 0 { picked.append(reward("claim_blocks", ["amount": n(Swift.min(form.claimBlocks, 10_000))])) }
+        if can.skills, let skill = form.skill, form.skillXp > 0 {
+            picked.append(reward("skill_xp", ["skill": .string(skill), "amount": n(Swift.min(form.skillXp, 10_000))]))
+        }
+        if can.spell, let spell = form.spell { picked.append(reward("spell", ["item": .string(spell)])) }
+        return picked
     }
 
     /// The rewards picked, each in its template's limits (the agent checks again).
@@ -849,9 +1536,15 @@ public enum Community {
         return day.isEmpty || day.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil
     }
 
-    /// POST /quests: only the fields the kind uses, and only the rewards picked.
-    public static func questBody(_ form: QuestForm) -> [String: JSONValue] {
+    /// POST /quests: only the fields the kind uses, and only the rewards picked
+    /// (`page` says which Roleplay rewards can be given here; none without it).
+    public static func questBody(_ form: QuestForm, page: QuestsPage? = nil) -> [String: JSONValue] {
         let lastDay = form.lastDay.trimmingCharacters(in: .whitespaces)
+        var given: [JSONValue] = []
+        if case .array(let list) = rewards(roleId: form.roleId, item: form.item, itemCount: form.itemCount, xpLevels: form.xpLevels, levelXp: form.levelXp) {
+            given = list
+        }
+        if let page { given += roleplayPicked(form, roleplayRewards(page), maxMoney: page.money.maxReward) }
         return [
             "title": .string(form.title.trimmingCharacters(in: .whitespaces)),
             "details": .string(form.details.trimmingCharacters(in: .whitespaces)),
@@ -860,8 +1553,55 @@ public enum Community {
             "count": .number(Double(needsCount(form.kind) ? clamp(form.count, 1, 100_000) : 1)),
             "repeat": .string(form.repeatEvery),
             "ends": lastDay.isEmpty ? .null : .string(lastDay),
-            "rewards": rewards(roleId: form.roleId, item: form.item, itemCount: form.itemCount, xpLevels: form.xpLevels, levelXp: form.levelXp),
+            "rewards": .array(given),
             "suggestion_id": form.suggestionId.map { .number(Double($0)) } ?? .null,
+        ]
+    }
+
+    /// The download card's words: each mod with its facts, then what Install turns on.
+    public static func cardWords(_ strings: Strings, _ card: DownloadCard) -> String {
+        var lines = [strings.t("quests.card.body", ["name": card.name])]
+        for mod in card.mods {
+            lines += ["", mod.name]
+            if !mod.sentence.trimmingCharacters(in: .whitespaces).isEmpty { lines.append(mod.sentence) }
+            lines.append(mod.state == "turn_on"
+                ? strings.t("quests.card.turn_on")
+                : strings.t("quests.card.facts", ["size": mod.size, "license": mod.license, "source": mod.source, "loaders": mod.loaders]))
+            if !mod.page.trimmingCharacters(in: .whitespaces).isEmpty { lines.append(mod.page) }
+            if mod.playersNeed { lines.append(strings.t("quests.card.players_need")) }
+            if mod.javaOnly { lines.append(strings.t("quests.card.java_only")) }
+        }
+        if !card.turnsOn.isEmpty { lines.append("\n" + strings.t("quests.sets.turns_on", ["names": card.turnsOn.joined(separator: ", ")])) }
+        for s in card.skipped { lines.append(strings.t("quests.sets.skipped", ["name": s.name, "reason": s.reason])) }
+        if !card.alreadyHere.isEmpty { lines.append(strings.t("quests.card.already_here", ["names": card.alreadyHere.joined(separator: ", ")])) }
+        return lines.joined(separator: "\n")
+    }
+
+    /// What the Mod used swap does to each player, then what pauses; the new mod's download card follows when it isn't here.
+    public static func swapWords(_ strings: Strings, _ preview: SwapPreview, card: DownloadCard?) -> String {
+        var lines = [strings.t("quests.swap.preview_body", ["backup": preview.backup ?? ""])]
+        for p in preview.players {
+            lines.append(strings.t("quests.swap.player", ["player": p.player, "before": p.before, "after": p.after]) + (p.note.map { " (\($0))" } ?? ""))
+        }
+        lines += preview.notes
+        if !preview.paused.isEmpty { lines.append(strings.t("quests.swap.paused", ["titles": preview.paused.joined(separator: ", ")])) }
+        if let card { lines.append("\n" + cardWords(strings, card)) }
+        return lines.joined(separator: "\n")
+    }
+
+    /// PUT /quests/races: a new row left empty is left out, and only the stats that move are sent.
+    public static func racesBody(_ races: [Race], nameTagOnly: Bool) -> [String: JSONValue] {
+        let rows = races.filter { !$0.key.isEmpty || !$0.name.trimmingCharacters(in: .whitespaces).isEmpty }.prefix(12)
+        return [
+            "races": .array(rows.map { race in
+                var row: [String: JSONValue] = [
+                    "name": .string(race.name.trimmingCharacters(in: .whitespaces)),
+                    "stats": .object(race.stats.filter { $0.value != 0 }.mapValues { .number(Double($0)) }),
+                ]
+                if !race.key.isEmpty { row["key"] = .string(race.key) }
+                return .object(row)
+            }),
+            "name_tag_only": .bool(nameTagOnly),
         ]
     }
 

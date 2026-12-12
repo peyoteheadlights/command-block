@@ -771,7 +771,7 @@ object Community {
         if (can.boost && job != null && form.jobBoost > 0) {
             add(buildJsonObject {
                 put("kind", "job_pay_boost"); put("job", job)
-                put("percent", form.jobBoost.coerceAtMost(100)); put("minutes", form.jobMinutes.coerceIn(5, 120))
+                put("percent", form.jobBoost.coerceIn(10, 100)); put("minutes", form.jobMinutes.coerceIn(5, 120))
             })
         }
         if (can.claimBlocks && form.claimBlocks > 0) add(buildJsonObject { put("kind", "claim_blocks"); put("amount", form.claimBlocks.coerceAtMost(10_000)) })

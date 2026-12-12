@@ -373,6 +373,9 @@ class CommunityTest {
         assertEquals(listOf("money", "job_xp", "job_pay_boost"), kinds)
         assertEquals("1000", rewards[0]["amount"].toString())
         assertEquals("120", rewards[2]["minutes"].toString())
+        // The agent takes a pay boost from 10% up.
+        val low = Community.questBody(form.copy(jobBoost = 5), roleplay)["rewards"]!!.jsonArray[2].jsonObject
+        assertEquals("10", low["percent"].toString())
         // With nothing on, no Roleplay reward leaves the phone.
         assertTrue(Community.questBody(form)["rewards"]!!.jsonArray.isEmpty())
     }

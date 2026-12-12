@@ -94,8 +94,8 @@ extension AgentClient {
     }
 
     /// A new quest, its body from `Community.questBody`.
-    public func makeQuest(serverId: String, form: QuestForm) async throws -> QuestsPage {
-        try await call("POST", room(serverId) + "/quests", body: try AgentClient.encode(Community.questBody(form)), as: QuestsPage.self)
+    public func makeQuest(serverId: String, form: QuestForm, page: QuestsPage? = nil) async throws -> QuestsPage {
+        try await call("POST", room(serverId) + "/quests", body: try AgentClient.encode(Community.questBody(form, page: page)), as: QuestsPage.self)
     }
 
     public func endQuest(serverId: String, questId: Int64) async throws -> QuestsPage {
@@ -133,6 +133,62 @@ extension AgentClient {
         try await call("PUT", room(serverId) + "/quests/ideas", body: try AgentClient.encode(["on": on]), as: QuestsPage.self)
     }
 
+    /// Turns a Roleplay feature on (with `mod`, one of its options) or off. Turning on may
+    /// only bring back a download card; turning off can take a while when files are removed.
+    public func turnFeature(serverId: String, key: String, on: Bool, mod: String? = nil) async throws -> QuestsPage {
+        let body: [String: JSONValue] = ["on": .bool(on), "mod": mod.map(JSONValue.string) ?? .null]
+        return try await call("PUT", feature(serverId, key), body: try AgentClient.encode(body), slow: true, as: QuestsPage.self)
+    }
+
+    /// Downloads what a feature's card lists, then turns it on.
+    public func installFeature(serverId: String, key: String, card: String) async throws -> QuestsPage {
+        try await call("POST", feature(serverId, key) + "/install", body: try AgentClient.encode(["card": card]), slow: true, as: QuestsPage.self)
+    }
+
+    /// Mod used: without `confirm` only the preview (and a card) comes back; `mod` nil is the feature's own.
+    public func swapFeature(serverId: String, key: String, mod: String?, card: String?, confirm: Bool) async throws -> QuestsPage {
+        let body: [String: JSONValue] = ["mod": mod.map(JSONValue.string) ?? .null, "card": card.map(JSONValue.string) ?? .null, "confirm": .bool(confirm)]
+        return try await call("POST", feature(serverId, key) + "/swap", body: try AgentClient.encode(body), slow: true, as: QuestsPage.self)
+    }
+
+    /// Ticks a starter set's features; may bring back a card for the whole set.
+    public func applySet(serverId: String, key: String) async throws -> QuestsPage {
+        try await call("POST", room(serverId) + "/quests/sets/" + AgentClient.pathSegment(key), body: Data("{}".utf8), as: QuestsPage.self)
+    }
+
+    public func installSet(serverId: String, key: String, card: String) async throws -> QuestsPage {
+        try await call("POST", room(serverId) + "/quests/sets/" + AgentClient.pathSegment(key) + "/install",
+                       body: try AgentClient.encode(["card": card]), slow: true, as: QuestsPage.self)
+    }
+
+    public func saveMoney(serverId: String, name: String, dailyCap: Int, shop: Bool) async throws -> QuestsPage {
+        let body: [String: JSONValue] = [
+            "name": .string(name.trimmingCharacters(in: .whitespaces)), "daily_cap": .number(Double(dailyCap)), "shop": .bool(shop),
+        ]
+        return try await call("PUT", room(serverId) + "/quests/money", body: try AgentClient.encode(body), as: QuestsPage.self)
+    }
+
+    /// Moves every player's coins to `source`; only asked after the owner confirmed.
+    public func moveMoney(serverId: String, source: String) async throws -> QuestsPage {
+        let body: [String: JSONValue] = ["source": .string(source), "confirm": .bool(true)]
+        return try await call("POST", room(serverId) + "/quests/money/source", body: try AgentClient.encode(body), slow: true, as: QuestsPage.self)
+    }
+
+    public func summonBoss(serverId: String, boss: String, player: String) async throws -> QuestsPage {
+        let body = ["boss": boss, "player": player.trimmingCharacters(in: .whitespaces)]
+        return try await call("POST", room(serverId) + "/quests/bosses", body: try AgentClient.encode(body), as: QuestsPage.self)
+    }
+
+    /// The races, their body from `Community.racesBody`.
+    public func saveRaces(serverId: String, body: [String: JSONValue]) async throws -> QuestsPage {
+        try await call("PUT", room(serverId) + "/quests/races", body: try AgentClient.encode(body), as: QuestsPage.self)
+    }
+
+    /// Lets a player pick their race again.
+    public func resetRace(serverId: String, uuid: String) async throws -> QuestsPage {
+        try await call("DELETE", room(serverId) + "/quests/races/picks/" + AgentClient.pathSegment(uuid), as: QuestsPage.self)
+    }
+
     public func questEvents(serverId: String) async throws -> EventsPage {
         try await call("GET", room(serverId) + "/quests/events", as: EventsPage.self)
     }
@@ -166,6 +222,10 @@ extension AgentClient {
 
     /// PageAPI.swift's `server(_:)` is private to that file.
     private func room(_ id: String) -> String { "/api/servers/" + AgentClient.pathSegment(id) }
+
+    private func feature(_ serverId: String, _ key: String) -> String {
+        room(serverId) + "/quests/features/" + AgentClient.pathSegment(key)
+    }
 
     private func guild(_ id: String) -> String { "/api/discord/guilds/" + AgentClient.pathSegment(id) }
 }
