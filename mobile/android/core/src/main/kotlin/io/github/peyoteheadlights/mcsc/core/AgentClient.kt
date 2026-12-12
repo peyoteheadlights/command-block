@@ -1701,6 +1701,67 @@ class AgentClient(
         QuestsPage.serializer(),
     )
 
+    /** Turns a Roleplay feature on (with [mod], one of its options) or off. Turning on may
+     * only bring back a download card; turning off can take a while when files are removed. */
+    suspend fun turnFeature(serverId: String, key: String, on: Boolean, mod: String? = null): QuestsPage = call(
+        request("${server(serverId)}/quests/features/${path(key)}").put(buildJsonObject { put("on", on); put("mod", mod) }.toBody()).build(),
+        QuestsPage.serializer(),
+        slow = true,
+    )
+
+    /** Downloads what a feature's card lists, then turns it on. */
+    suspend fun installFeature(serverId: String, key: String, card: String): QuestsPage = call(
+        post("${server(serverId)}/quests/features/${path(key)}/install", buildJsonObject { put("card", card) }),
+        QuestsPage.serializer(),
+        slow = true,
+    )
+
+    /** Mod used: without [confirm] only the preview (and a card) comes back; [mod] null is the feature's own. */
+    suspend fun swapFeature(serverId: String, key: String, mod: String?, card: String?, confirm: Boolean): QuestsPage = call(
+        post(
+            "${server(serverId)}/quests/features/${path(key)}/swap",
+            buildJsonObject { put("mod", mod); put("card", card); put("confirm", confirm) },
+        ),
+        QuestsPage.serializer(),
+        slow = true,
+    )
+
+    /** Ticks a starter set's features; may bring back a card for the whole set. */
+    suspend fun applySet(serverId: String, key: String): QuestsPage =
+        call(post("${server(serverId)}/quests/sets/${path(key)}", JsonObject(emptyMap())), QuestsPage.serializer())
+
+    suspend fun installSet(serverId: String, key: String, card: String): QuestsPage = call(
+        post("${server(serverId)}/quests/sets/${path(key)}/install", buildJsonObject { put("card", card) }),
+        QuestsPage.serializer(),
+        slow = true,
+    )
+
+    suspend fun saveMoney(serverId: String, name: String, dailyCap: Int, shop: Boolean): QuestsPage = call(
+        request("${server(serverId)}/quests/money")
+            .put(buildJsonObject { put("name", name.trim()); put("daily_cap", dailyCap); put("shop", shop) }.toBody()).build(),
+        QuestsPage.serializer(),
+    )
+
+    /** Moves every player's coins to [source]; only asked after the owner confirmed. */
+    suspend fun moveMoney(serverId: String, source: String): QuestsPage = call(
+        post("${server(serverId)}/quests/money/source", buildJsonObject { put("source", source); put("confirm", true) }),
+        QuestsPage.serializer(),
+        slow = true,
+    )
+
+    suspend fun summonBoss(serverId: String, boss: String, player: String): QuestsPage = call(
+        post("${server(serverId)}/quests/bosses", buildJsonObject { put("boss", boss); put("player", player.trim()) }),
+        QuestsPage.serializer(),
+    )
+
+    /** The races, their body from [Community.racesBody]. */
+    suspend fun saveRaces(serverId: String, body: JsonObject): QuestsPage =
+        call(request("${server(serverId)}/quests/races").put(body.toBody()).build(), QuestsPage.serializer())
+
+    /** Lets a player pick their race again. */
+    suspend fun resetRace(serverId: String, uuid: String): QuestsPage =
+        call(request("${server(serverId)}/quests/races/picks/${path(uuid)}").delete().build(), QuestsPage.serializer())
+
     suspend fun questEvents(serverId: String): EventsPage = get("${server(serverId)}/quests/events", EventsPage.serializer())
 
     /** A new Community event or poll; the body from [Community.eventBody] or [Community.pollBody]. */

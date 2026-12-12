@@ -180,6 +180,8 @@ data class Quest(
     /** When the stats files were saved; null unless the progress comes from them. */
     @SerialName("saved_at") val savedAt: Double? = null,
     val members: List<QuestMember> = emptyList(),
+    /** Why its reward is paused (a Mod used swap), or null. */
+    val paused: String? = null,
 )
 
 @Serializable
@@ -244,6 +246,209 @@ data class RoleName(val id: String, val name: String)
 @Serializable
 data class QuestGuild(val id: String, val name: String, val roles: List<RoleName> = emptyList())
 
+/** A reward not given yet, or sent without the server confirming it. */
+@Serializable
+data class WaitingReward(
+    val id: Long,
+    val title: String = "",
+    val kind: String = "",
+    /** The reward itself, as JSON text. */
+    val value: String = "{}",
+    /** waiting, sending, sent or failed. */
+    val state: String = "waiting",
+    val answer: String? = null,
+)
+
+/** Another mod a Roleplay feature can use on a mods server. */
+@Serializable
+data class FeatureOption(
+    val key: String,
+    val name: String,
+    val sentence: String = "",
+    val reason: String? = null,
+    /** offered, greyed, unknown or in_use. */
+    val state: String = "offered",
+)
+
+/** One mod a feature can move to: key null for the feature's own. */
+@Serializable
+data class SwapTarget(val key: String? = null, val name: String)
+
+/** The Mod used picker: what the feature uses now and what it can move to with players' data. */
+@Serializable
+data class FeatureSwap(
+    val uses: String? = null,
+    val to: List<SwapTarget> = emptyList(),
+    /** Players whose data moves when they next join. */
+    @SerialName("not_moved") val notMoved: List<String> = emptyList(),
+)
+
+@Serializable
+data class RoleplayFeature(
+    val key: String,
+    val name: String,
+    val sentence: String = "",
+    @SerialName("built_in") val builtIn: Boolean = false,
+    val mods: List<String> = emptyList(),
+    val on: Boolean = false,
+    /** off, on or greyed. */
+    val state: String = "off",
+    /** Why it's greyed, or null. */
+    val reason: String? = null,
+    /** Why this account can't turn it on or off, or null. */
+    val locked: String? = null,
+    val options: List<FeatureOption> = emptyList(),
+    val swap: FeatureSwap? = null,
+)
+
+/** A starter set: ticks its features, each can be unticked afterwards. */
+@Serializable
+data class StarterSet(val key: String, val name: String, val sentence: String = "", val features: List<String> = emptyList())
+
+@Serializable
+data class SkippedFeature(val name: String, val reason: String = "")
+
+/** One plugin or mod on the download card. */
+@Serializable
+data class CardMod(
+    val name: String,
+    val sentence: String = "",
+    val license: String = "",
+    val loaders: String = "",
+    val source: String = "",
+    val page: String = "",
+    @SerialName("players_need") val playersNeed: Boolean = false,
+    /** Bedrock players through Geyser can't join with it. */
+    @SerialName("java_only") val javaOnly: Boolean = false,
+    val size: String = "",
+    /** download, or turn_on when it's here already. */
+    val state: String = "download",
+)
+
+/** What turning a feature or a starter set on downloads first; nothing turns on until Install. */
+@Serializable
+data class DownloadCard(
+    val id: String,
+    val feature: String = "",
+    val name: String = "",
+    /** Why it can't be installed, or null. */
+    val problem: String? = null,
+    @SerialName("already_here") val alreadyHere: List<String> = emptyList(),
+    val mods: List<CardMod> = emptyList(),
+    /** The starter set's key, for a whole set's card. */
+    val set: String? = null,
+    @SerialName("turns_on") val turnsOn: List<String> = emptyList(),
+    val skipped: List<SkippedFeature> = emptyList(),
+)
+
+@Serializable
+data class ShopItem(val item: String, val count: Int = 1, val price: Int = 0)
+
+@Serializable
+data class Money(
+    val name: String = "Coins",
+    @SerialName("daily_cap") val dailyCap: Int = 0,
+    val shop: Boolean = false,
+    @SerialName("shop_items") val shopItems: List<ShopItem> = emptyList(),
+    @SerialName("max_reward") val maxReward: Int = 0,
+    @SerialName("max_cap") val maxCap: Int = 0,
+    @SerialName("rename_locked") val renameLocked: String? = null,
+    @SerialName("shop_reason") val shopReason: String? = null,
+)
+
+@Serializable
+data class MoneySource(val key: String, val name: String, val sentence: String = "", val reason: String? = null)
+
+/** Where the money is kept: Command Block's own coins or an economy plugin. */
+@Serializable
+data class Economy(
+    val source: String = "coins",
+    val sources: List<MoneySource> = emptyList(),
+    val left: List<String> = emptyList(),
+    val check: List<String> = emptyList(),
+)
+
+@Serializable
+data class CoinsMoved(
+    val moved: Int = 0,
+    val left: List<String> = emptyList(),
+    val check: List<String> = emptyList(),
+    val backup: String? = null,
+)
+
+@Serializable
+data class SwapPlayer(
+    val uuid: String = "",
+    val player: String,
+    val before: String = "",
+    val after: String = "",
+    /** Why it isn't carried one-to-one, or null. */
+    val note: String? = null,
+)
+
+/** What a Mod used swap would do, shown before it's confirmed. */
+@Serializable
+data class SwapPreview(
+    val feature: String = "",
+    val from: String = "",
+    val to: String = "",
+    val players: List<SwapPlayer> = emptyList(),
+    val notes: List<String> = emptyList(),
+    /** Quests whose reward pauses after the swap. */
+    val paused: List<String> = emptyList(),
+    val backup: String? = null,
+)
+
+@Serializable
+data class Swapped(
+    val to: String = "",
+    val moved: Int = 0,
+    val again: Int = 0,
+    val left: List<String> = emptyList(),
+    val backup: String? = null,
+)
+
+@Serializable
+data class TitleHeld(val title: String, val player: String, @SerialName("given_at") val givenAt: Double = 0.0)
+
+@Serializable
+data class Boss(val key: String, val name: String, val trophy: String = "")
+
+@Serializable
+data class EntryEvent(val id: Long, val title: String, @SerialName("starts_at") val startsAt: Double = 0.0)
+
+@Serializable
+data class Race(val key: String = "", val name: String, val stats: Map<String, Int> = emptyMap())
+
+@Serializable
+data class RaceStat(val key: String, val name: String)
+
+@Serializable
+data class RacePick(val uuid: String, val player: String, val race: String = "", @SerialName("picked_at") val pickedAt: Double = 0.0)
+
+@Serializable
+data class Races(
+    val races: List<Race> = emptyList(),
+    @SerialName("name_tag_only") val nameTagOnly: Boolean = false,
+    /** Why stats can't change here, or null. */
+    val note: String? = null,
+    /** The Origins mod gives the races, so these aren't used. */
+    val origins: Boolean = false,
+    /** The biggest percent a stat can move. */
+    val most: Int = 0,
+    val stats: List<RaceStat> = emptyList(),
+    val picks: List<RacePick> = emptyList(),
+)
+
+@Serializable
+data class CharacterCard(
+    val uuid: String = "",
+    val player: String,
+    val name: String = "",
+    @SerialName("class") val role: String = "",
+    val story: String = "",
+)
+
 @Serializable
 data class QuestsPage(
     val quests: List<Quest> = emptyList(),
@@ -258,7 +463,39 @@ data class QuestsPage(
     @SerialName("player_ideas") val playerIdeas: Boolean = false,
     val suggested: List<SuggestedQuest> = emptyList(),
     @SerialName("player_guide") val playerGuide: PlayerGuide = PlayerGuide(),
+    val rewards: List<WaitingReward> = emptyList(),
+    val features: List<RoleplayFeature> = emptyList(),
+    val sets: List<StarterSet> = emptyList(),
+    /** After applying a starter set without a card: its features that stay off here. */
+    val skipped: List<SkippedFeature>? = null,
+    val money: Money = Money(),
+    val economy: Economy = Economy(),
+    /** After moving where the money is kept. */
+    val moved: CoinsMoved? = null,
+    /** After asking for a Mod used swap, before it's confirmed. */
+    val preview: SwapPreview? = null,
+    /** After a Mod used swap. */
+    val swapped: Swapped? = null,
+    val titles: List<TitleHeld> = emptyList(),
+    val bosses: List<Boss> = emptyList(),
+    @SerialName("entry_events") val entryEvents: List<EntryEvent> = emptyList(),
+    val races: Races = Races(),
+    val cards: List<CharacterCard> = emptyList(),
+    /** After summoning a boss: what happened. */
+    val said: String? = null,
+    val jobs: List<String> = emptyList(),
+    val skills: List<String> = emptyList(),
+    val spells: List<String> = emptyList(),
+    /** After turning something on that needs a download first. */
+    val card: DownloadCard? = null,
+    /** What the "How quests work on this server" box explains: vanilla, plugins, mods or bedrock. */
+    val guide: String = "vanilla",
+    /** Bedrock players join this Java server through Geyser. */
+    val crossplay: Boolean = false,
 ) {
+    /** The features that are on. */
+    val on: Set<String> get() = features.filter { it.state == "on" }.map { it.key }.toSet()
+
     /** Every Discord role's name, by id, from every Discord server set up for this server. */
     val roleNames: Map<String, String> get() = guilds.flatMap { it.roles }.associate { it.id to it.name }
 }
@@ -337,6 +574,36 @@ data class QuestForm(
     val lastDay: String = "",
     /** The /quest suggest idea it was made from, answered once made. */
     val suggestionId: Long? = null,
+    // Roleplay rewards: each is sent only while its feature is on.
+    val money: Int = 0,
+    val rewardTitle: String = "",
+    val trophy: String? = null,
+    val entryEvent: Long? = null,
+    val doubleHour: Boolean = false,
+    val job: String? = null,
+    val jobXp: Int = 0,
+    val jobBoost: Int = 0,
+    val jobMinutes: Int = 30,
+    val claimBlocks: Int = 0,
+    val skill: String? = null,
+    val skillXp: Int = 0,
+    val spell: String? = null,
+)
+
+/** Which Roleplay rewards the new quest form offers here: each only while its feature is on. */
+data class RoleplayRewards(
+    val money: Boolean = false,
+    val title: Boolean = false,
+    val trophy: Boolean = false,
+    /** Event entry and the double-reward hour. */
+    val events: Boolean = false,
+    val jobs: Boolean = false,
+    /** Jobs Reborn (plugins) has a pay boost; JobsAddon (mods) has none. */
+    val boost: Boolean = false,
+    /** Only GriefPrevention (plugins) takes bonus claim blocks. */
+    val claimBlocks: Boolean = false,
+    val skills: Boolean = false,
+    val spell: Boolean = false,
 )
 
 /** The new Community event form, as typed: times like "2026-10-30 20:00". */
@@ -387,8 +654,8 @@ object Community {
     private val DAY_RE = Regex("""^\d{4}-\d{2}-\d{2}$""")
     private val WHEN = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
     val REPEATS = listOf("once", "daily", "weekly", "monthly", "yearly")
-    private val NEEDS_GOAL = setOf("stat", "advancement", "items")
-    private val NO_COUNT = setOf("advancement", "approval")
+    private val NEEDS_GOAL = setOf("stat", "advancement", "items", "bounty", "boss", "job", "skill", "npc")
+    private val NO_COUNT = setOf("advancement", "approval", "town", "npc")
     /** The event states attendance is shown in. */
     val ATTENDANCE_STATES = setOf("counting", "approving", "ended")
 
@@ -422,7 +689,20 @@ object Community {
             "count" to value("count"),
             "levels" to value("levels"),
             "amount" to value("amount"),
+            "title" to value("title"),
+            "job" to value("job"),
+            "skill" to value("skill"),
+            "percent" to value("percent"),
+            "minutes" to value("minutes"),
         )
+    }
+
+    /** A reward not given yet: its quest, the reward, its state and what the server answered. */
+    fun waitingLine(strings: Strings, reward: WaitingReward, roles: Map<String, String>): String {
+        val value = runCatching { AgentJson.parseToJsonElement(reward.value) as? JsonObject }.getOrNull() ?: JsonObject(emptyMap())
+        var line = "${reward.title}: ${rewardWords(strings, value, roles)}  ·  ${strings.t("quests.reward_state.${reward.state}")}"
+        reward.answer?.takeIf { it.isNotBlank() }?.let { line += "  ·  $it" }
+        return line
     }
 
     /** The quest's line under its title: what to do, how often, until when, its rewards. */
@@ -452,11 +732,54 @@ object Community {
 
     fun needsCount(kind: String): Boolean = kind !in NO_COUNT
 
-    /** The hint under the kind; a server that can't check every kind says why. */
-    fun goalHint(strings: Strings, kind: String, kinds: List<String>): String {
+    /** The hint under the kind; a server that can't check every kind says why.
+     * [names] are the jobs or skills a job or skill quest can name here. */
+    fun goalHint(strings: Strings, kind: String, kinds: List<String>, names: List<String> = emptyList()): String {
         var hint = strings.t("quests.goal_hint.$kind")
-        if (kinds.size < KINDS.size) hint += " " + strings.t("quests.limited_kinds")
+        if (kind == "job" || kind == "skill") hint += " " + names.joinToString(", ")
+        if (kinds.isNotEmpty() && "stat" !in kinds) hint += " " + strings.t("quests.limited_kinds")
         return hint
+    }
+
+    fun roleplayRewards(page: QuestsPage): RoleplayRewards {
+        val on = page.on
+        val jobs = "jobs" in on && page.jobs.isNotEmpty()
+        return RoleplayRewards(
+            money = "money" in on,
+            title = "titles" in on,
+            trophy = "boss_events" in on,
+            events = "events" in on,
+            jobs = jobs,
+            boost = jobs && page.guide == "plugins",
+            claimBlocks = "land_claims" in on && page.guide == "plugins",
+            skills = "skills" in on && page.skills.isNotEmpty(),
+            spell = "magic" in on && page.spells.isNotEmpty(),
+        )
+    }
+
+    /** The Roleplay rewards picked, only those [can] offers, in their limits (the agent checks again). */
+    private fun roleplayPicked(form: QuestForm, can: RoleplayRewards, maxMoney: Int) = buildList<JsonElement> {
+        if (can.money && form.money > 0) add(buildJsonObject { put("kind", "money"); put("amount", form.money.coerceAtMost(maxMoney)) })
+        form.rewardTitle.trim().takeIf { can.title && it.isNotEmpty() }?.let { add(buildJsonObject { put("kind", "title"); put("title", it.take(24)) }) }
+        form.trophy?.takeIf { can.trophy }?.let { add(buildJsonObject { put("kind", "trophy"); put("boss", it) }) }
+        form.entryEvent?.takeIf { can.events }?.let { add(buildJsonObject { put("kind", "event_entry"); put("event_id", it) }) }
+        if (can.events && form.doubleHour) add(buildJsonObject { put("kind", "double_hour") })
+        val job = form.job
+        if (can.jobs && job != null && form.jobXp > 0) {
+            add(buildJsonObject { put("kind", "job_xp"); put("job", job); put("amount", form.jobXp.coerceAtMost(100_000)) })
+        }
+        if (can.boost && job != null && form.jobBoost > 0) {
+            add(buildJsonObject {
+                put("kind", "job_pay_boost"); put("job", job)
+                put("percent", form.jobBoost.coerceAtMost(100)); put("minutes", form.jobMinutes.coerceIn(5, 120))
+            })
+        }
+        if (can.claimBlocks && form.claimBlocks > 0) add(buildJsonObject { put("kind", "claim_blocks"); put("amount", form.claimBlocks.coerceAtMost(10_000)) })
+        val skill = form.skill
+        if (can.skills && skill != null && form.skillXp > 0) {
+            add(buildJsonObject { put("kind", "skill_xp"); put("skill", skill); put("amount", form.skillXp.coerceAtMost(10_000)) })
+        }
+        form.spell?.takeIf { can.spell }?.let { add(buildJsonObject { put("kind", "spell"); put("item", it) }) }
     }
 
     /** The rewards picked, each in its template's limits (the agent checks again). */
@@ -472,8 +795,9 @@ object Community {
     /** A last day as typed: empty (none) or like 2026-12-31. */
     fun lastDayOk(text: String): Boolean = text.isBlank() || DAY_RE.matches(text.trim())
 
-    /** POST /quests: only the fields the kind uses, and only the rewards picked. */
-    fun questBody(form: QuestForm): JsonObject = buildJsonObject {
+    /** POST /quests: only the fields the kind uses, and only the rewards picked
+     * ([page] says which Roleplay rewards can be given here). */
+    fun questBody(form: QuestForm, page: QuestsPage = QuestsPage()): JsonObject = buildJsonObject {
         put("title", form.title.trim())
         put("details", form.details.trim())
         put("kind", form.kind)
@@ -481,8 +805,51 @@ object Community {
         put("count", if (needsCount(form.kind)) form.count.coerceIn(1, 100_000) else 1)
         put("repeat", form.repeat)
         put("ends", form.lastDay.trim().takeIf { it.isNotEmpty() }?.let(::JsonPrimitive) ?: JsonNull)
-        put("rewards", rewards(form.roleId, form.item, form.itemCount, form.xpLevels, form.levelXp))
+        put("rewards", JsonArray(rewards(form.roleId, form.item, form.itemCount, form.xpLevels, form.levelXp) + roleplayPicked(form, roleplayRewards(page), page.money.maxReward)))
         put("suggestion_id", form.suggestionId?.let(::JsonPrimitive) ?: JsonNull)
+    }
+
+    /** The download card's words: each mod with its facts, then what Install turns on. */
+    fun cardWords(strings: Strings, card: DownloadCard): String = buildList {
+        add(strings.t("quests.card.body", "name" to card.name))
+        for (mod in card.mods) {
+            add("")
+            add(mod.name)
+            if (mod.sentence.isNotBlank()) add(mod.sentence)
+            add(
+                if (mod.state == "turn_on") strings.t("quests.card.turn_on")
+                else strings.t("quests.card.facts", "size" to mod.size, "license" to mod.license, "source" to mod.source, "loaders" to mod.loaders),
+            )
+            if (mod.page.isNotBlank()) add(mod.page)
+            if (mod.playersNeed) add(strings.t("quests.card.players_need"))
+            if (mod.javaOnly) add(strings.t("quests.card.java_only"))
+        }
+        if (card.turnsOn.isNotEmpty()) add("\n" + strings.t("quests.sets.turns_on", "names" to card.turnsOn.joinToString(", ")))
+        for (s in card.skipped) add(strings.t("quests.sets.skipped", "name" to s.name, "reason" to s.reason))
+        if (card.alreadyHere.isNotEmpty()) add(strings.t("quests.card.already_here", "names" to card.alreadyHere.joinToString(", ")))
+    }.joinToString("\n")
+
+    /** What the Mod used swap does to each player, then what pauses; the new mod's download card follows when it isn't here. */
+    fun swapWords(strings: Strings, preview: SwapPreview, card: DownloadCard?): String = buildList {
+        add(strings.t("quests.swap.preview_body", "backup" to (preview.backup ?: "")))
+        for (p in preview.players) {
+            add(strings.t("quests.swap.player", "player" to p.player, "before" to p.before, "after" to p.after) + (p.note?.let { " ($it)" } ?: ""))
+        }
+        addAll(preview.notes)
+        if (preview.paused.isNotEmpty()) add(strings.t("quests.swap.paused", "titles" to preview.paused.joinToString(", ")))
+        if (card != null) add("\n" + cardWords(strings, card))
+    }.joinToString("\n")
+
+    /** PUT /quests/races: a new row left empty is left out, and only the stats that move are sent. */
+    fun racesBody(races: List<Race>, nameTagOnly: Boolean): JsonObject = buildJsonObject {
+        put("races", JsonArray(races.filter { it.key.isNotEmpty() || it.name.isNotBlank() }.take(12).map { race ->
+            buildJsonObject {
+                race.key.takeIf { it.isNotEmpty() }?.let { put("key", it) }
+                put("name", race.name.trim())
+                put("stats", JsonObject(race.stats.filterValues { it != 0 }.mapValues { JsonPrimitive(it.value) }))
+            }
+        }))
+        put("name_tag_only", nameTagOnly)
     }
 
     /** "2026-10-30 20:00" on this phone's clock as seconds, or null when it can't be read. */
