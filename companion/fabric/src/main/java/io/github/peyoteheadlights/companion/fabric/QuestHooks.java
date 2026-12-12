@@ -3,8 +3,11 @@ package io.github.peyoteheadlights.companion.fabric;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import io.github.peyoteheadlights.companion.BadInput;
+import io.github.peyoteheadlights.companion.BedrockMenu;
 import io.github.peyoteheadlights.companion.QuestEvents;
 import java.util.List;
+import java.util.UUID;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
@@ -31,6 +34,7 @@ final class QuestHooks {
     private static final String NPC_NAMESPACE = "easy_npc";
     private static final QuestEvents.Quiet TALKS = new QuestEvents.Quiet(QuestEvents.NPC_QUIET_MILLIS);
     private static final QuestEvents.Quiet PLACES = new QuestEvents.Quiet(QuestEvents.STRUCTURE_QUIET_MILLIS);
+    private static final BedrockMenu MENU = BedrockMenu.floodgate();
 
     private QuestHooks() {
     }
@@ -82,16 +86,35 @@ final class QuestHooks {
         }
     }
 
-    /** /quests [words]: the agent answers the player with a private message. */
+    /**
+     * /quests [words]: the agent answers the player with a private message,
+     * or a Bedrock player with a menu. With no player (the console),
+     * /quests form shows the agent's menu to a Bedrock player (PROTOCOL.md,
+     * "Bedrock menu"); a player typing it gets the normal answer.
+     */
     static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("quests")
                 .executes(context -> asked(context.getSource(), ""))
+                .then(Commands.literal(BedrockMenu.COMMAND)
+                        .requires(source -> source.getEntity() == null)
+                        .then(Commands.argument("menu", StringArgumentType.greedyString())
+                                .executes(context -> show(StringArgumentType.getString(context, "menu")))))
                 .then(Commands.argument("words", StringArgumentType.greedyString())
                         .executes(context -> asked(context.getSource(), StringArgumentType.getString(context, "words")))));
     }
 
     private static int asked(CommandSourceStack source, String words) throws CommandSyntaxException {
-        CompanionServer.LOG.info(QuestEvents.quests(source.getPlayerOrException().getUUID(), words));
+        UUID id = source.getPlayerOrException().getUUID();
+        CompanionServer.LOG.info(QuestEvents.quests(id, MENU.words(id, words)));
         return 1;
+    }
+
+    private static int show(String menu) {
+        try {
+            return MENU.show(menu, CompanionServer.LOG::info) ? 1 : 0;
+        } catch (BadInput e) {
+            CompanionServer.LOG.warn("Refused a Bedrock menu: {}", e.getMessage());
+            return 0;
+        }
     }
 }

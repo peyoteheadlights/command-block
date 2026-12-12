@@ -28,6 +28,7 @@ Nothing here knows about Discord: Discord roles and the board are the bot's
 from __future__ import annotations
 
 import asyncio
+import base64
 import datetime
 import json
 import logging
@@ -127,6 +128,13 @@ CHECK_EVERY = 60.0  # seconds between progress checks, with or without the bot
 ROLEPLAY_COMMANDS = ("!race", "!card", "!roll", "!me")
 CHAT_COMMANDS = ("!quests", "!claim", "!suggest", "!guide", "!shop", "!buy", *ROLEPLAY_COMMANDS)
 CHAT_EVERY = 2.0  # seconds between one player's chat commands
+# Bedrock players on a Geyser server get a Floodgate menu instead of typing:
+# /quests with no words asks for it, and each button sends the same words
+# as the chat command (companion/PROTOCOL.md, "Bedrock menu").
+MENU_WORDS = ("menu", "howtoplay", "guidepart")
+FORM = Action("quests form {name} {menu}", done=())
+FORM_MOST = 16_000  # characters of the encoded menu the Companion mod takes
+MENU_PARTS = 39  # guide parts, with a Back button: the menu holds 40
 # How the answers name the commands: chat, or the Companion mod's /quests.
 CHAT_SAY = {"list": "!quests", "claim": "!claim", "suggest": "!suggest", "guide": "!guide"}
 SLASH_SAY = {
@@ -212,6 +220,16 @@ TELL = {
 
 class QuestError(ValueError):
     """Written for people: shown in Discord and the apps as it is."""
+
+
+def _cut(text: str, most: int) -> str:
+    """At most ``most`` characters as Java counts them (UTF-16 units)."""
+    units = 0
+    for i, char in enumerate(text):
+        units += 2 if ord(char) > 0xFFFF else 1
+        if units > most:
+            return text[:i]
+    return text
 
 
 # -- checking what's typed -------------------------------------------------------
@@ -518,7 +536,8 @@ class Quests:
         self._files: dict[tuple[str, str], tuple[Any, dict, dict, float | None]] = {}
         self._read_since: set[tuple[str, str]] = set()  # kept at the next check
         self._jobs: set[asyncio.Task] = set()
-        self._heard: dict[tuple[str, str], float] = {}  # (server, uuid) -> last chat command
+        # (server, uuid, menu page or "") -> when that player last asked
+        self._heard: dict[tuple[str, str, str], float] = {}
         # quest id -> why its numbers couldn't be read at the last check
         self._cant_check: dict[int, str] = {}
         self.coins = coins.Coins(self)
@@ -1366,8 +1385,10 @@ class Quests:
     async def asked(self, ctx: ServerContext, uuid: str, text: str) -> None:
         """/quests from the Companion mod: "/quests" lists, "/quests claim
         <number>" claims, "/quests suggest <idea>" sends an idea and
-        "/quests guide" gives the player guide. The
-        server names the player by id, so nobody can ask for someone else."""
+        "/quests guide" gives the player guide. "/quests menu", "/quests
+        howtoplay" and "/quests guidepart <number>" open the Bedrock menu's
+        pages. The server names the player by id, so nobody can ask for
+        someone else."""
         player = self.db.query_one(
             "SELECT username, uuid, online FROM players WHERE server_id = ? AND uuid = ? "
             "AND online = 1",
@@ -1375,7 +1396,7 @@ class Quests:
         )
         words = text.split()
         asked = words[0].lower() if words else "list"
-        command = CHAT_SAY.get(asked, "")
+        command = asked if asked in MENU_WORDS else CHAT_SAY.get(asked, "")
         await self._answer(ctx, player, [command, *words[1:]], SLASH_SAY)
 
     async def _answer(
@@ -1383,12 +1404,19 @@ class Quests:
     ) -> None:
         if player is None:
             return
-        key, now = (ctx.server_id, str(player["uuid"])), time.monotonic()
+        uuid, asked = str(player["uuid"]), words[0].lower()
+        # Menu pages wait apart from the rest, so a quick tap through the
+        # menu isn't lost; every chat command shares one wait.
+        key = (ctx.server_id, uuid, asked if asked in MENU_WORDS else "")
+        now = time.monotonic()
         if now - self._heard.get(key, -CHAT_EVERY) < CHAT_EVERY:
             return
         self._heard[key] = now
         try:
-            if words[0].lower() in ("!shop", "!buy") and (kept_in := economy.source(ctx)):
+            if asked in MENU_WORDS:
+                lines = []
+                await self._menu(ctx, uuid, words)
+            elif words[0].lower() in ("!shop", "!buy") and (kept_in := economy.source(ctx)):
                 lines = [f"Money is kept in {kept_in.name} here: /balance shows yours."]
             elif words[0].lower() in ("!shop", "!buy"):
                 lines = await self.coins.heard(ctx, player, words)
@@ -1423,25 +1451,93 @@ class Quests:
         lines = [
             f"Quests on {ctx.name}. Say {say['claim']} and a number to join one or say it's done:"
         ]
-        for quest in quests:
-            row = self.db.query_one(
-                "SELECT * FROM quest_progress WHERE quest_id = ? AND uuid = ? "
-                "ORDER BY period = ? DESC LIMIT 1",
-                (quest["id"], uuid, period_of(quest["repeat"])),
-            )
-            current = row is not None and row["period"] == period_of(quest["repeat"])
-            if roleplay.paused(ctx, quest):
-                where = "paused"
-            elif row is None:
-                where = "not joined"
-            elif current and row["finished_at"]:
-                where = "done"
-            elif quest["kind"] == "approval":
-                where = "joined"
-            else:
-                where = f"{row['progress'] if current else 0} of {quest['count']}"
-            lines.append(f"{quest['id']}. {quest['title']} ({where})")
+        lines += [self._quest_line(ctx, quest, uuid) for quest in quests]
         return lines
+
+    def _quest_line(self, ctx: ServerContext, quest: dict[str, Any], uuid: str) -> str:
+        """One quest and how far this player is with it."""
+        row = self.db.query_one(
+            "SELECT * FROM quest_progress WHERE quest_id = ? AND uuid = ? "
+            "ORDER BY period = ? DESC LIMIT 1",
+            (quest["id"], uuid, period_of(quest["repeat"])),
+        )
+        current = row is not None and row["period"] == period_of(quest["repeat"])
+        if roleplay.paused(ctx, quest):
+            where = "paused"
+        elif row is None:
+            where = "not joined"
+        elif current and row["finished_at"]:
+            where = "done"
+        elif quest["kind"] == "approval":
+            where = "joined"
+        else:
+            where = f"{row['progress'] if current else 0} of {quest['count']}"
+        return f"{quest['id']}. {quest['title']} ({where})"
+
+    async def _menu(self, ctx: ServerContext, uuid: str, words: list[str]) -> None:
+        """A page of the Bedrock menu: the quests, the guide's sections, or
+        one section. Each button sends the words of a chat command."""
+        if words[0].lower() == "menu":
+            quests = self.active(ctx.server_id)
+            text = (
+                "Pick a quest to join it or say it's done."
+                if quests
+                else f"There are no quests on {ctx.name} right now."
+            )
+            buttons = [  # MAX_ACTIVE quests and two more fit in a menu
+                {"text": self._quest_line(ctx, quest, uuid), "words": f"claim {quest['id']}"}
+                for quest in quests
+            ]
+            if self.ideas_on(ctx.server_id):
+                buttons.append(
+                    {"text": "Suggest a quest", "words": "suggest", "ask": "Your quest idea"}
+                )
+            if playerguide.is_on(ctx):
+                buttons.append({"text": "How to play", "words": "howtoplay"})
+            title = f"Quests on {ctx.name}"
+        else:
+            if not playerguide.is_on(ctx):
+                raise playerguide.GuideError(f"There's no player guide on {ctx.name}.")
+            ready = [s for s in playerguide.sections(ctx) if not s["review"]]
+            part = words[1] if len(words) > 1 else ""
+            if words[0].lower() == "guidepart" and part.isdigit() and 0 < int(part) <= len(ready):
+                section = ready[int(part) - 1]
+                title, text = section["title"], section["text"]
+                buttons = [{"text": "Back", "words": "howtoplay"}]
+            else:
+                title, text = "How to play", f"How to play on {ctx.name}. Pick a part to read."
+                buttons = [
+                    {"text": s["title"], "words": f"guidepart {n}"}
+                    for n, s in enumerate(ready[:MENU_PARTS], 1)
+                ]
+                buttons.append({"text": "Back", "words": "menu"})
+        await self._form(ctx, uuid, title, text, buttons)
+
+    async def _form(
+        self, ctx: ServerContext, uuid: str, title: str, text: str, buttons: list[dict[str, str]]
+    ) -> None:
+        """Hands a menu to the Companion mod, cut to the sizes it takes."""
+        menu: dict[str, Any] = {
+            "title": _cut(title, 64),
+            "text": _cut(text, 6000),
+            "buttons": [
+                {k: _cut(v, 100 if k == "words" else 80) for k, v in b.items()} for b in buttons
+            ],
+        }
+        while True:
+            packed = base64.b64encode(
+                json.dumps(menu, ensure_ascii=False, separators=(",", ":")).encode()
+            ).decode()
+            if len(packed) <= FORM_MOST:
+                break
+            if menu["text"]:  # long guide text in a wide script: shorten it
+                menu["text"] = menu["text"][: len(menu["text"]) * 3 // 4]
+            else:
+                menu["buttons"].pop()
+        command = FORM.command.format(name=uuid, menu=packed)
+        await ctx.player_actions.send_built(
+            "quest_menu", uuid, command, FORM, max_length=len(command)
+        )
 
     async def _chat_claim(
         self,
