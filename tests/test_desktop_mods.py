@@ -23,6 +23,7 @@ from .test_desktop_app import (
     open_window,
     owner,
     page_tabs,
+    server_state,
     shown_text,
     sign_in,
     signed_in_on,
@@ -157,14 +158,40 @@ def test_the_list_shows_each_mod_and_changes_wait_until_the_server_stops(qapp, a
     # Beta is off: its switch says so, and names what a click would do
     assert row_button(page, "Turn off", "Alpha").isChecked()
     assert not row_button(page, "Turn on", "Beta").isChecked()
-    assert "Stop the server first" in text
-    assert not row_button(page, "Turn off", "Alpha").isEnabled()
+    assert "Stop the server first" in text and "Install and restart" in text
+    # Running, a change offers Install and restart, which counts down first:
+    # cancelling it changes nothing.
+    counted = []
+    window.restart_countdown = lambda seconds=5: counted.append(seconds) and False
+    row_button(page, "Turn off", "Alpha").click()
+    assert counted
+    wait_for(qapp, lambda: any(b.isChecked() for b in row_buttons(page, "Turn off", "Alpha")))
+    assert (mods_folder(agent_http) / "alpha.jar").exists()
     assert not button(page, "Update all").isEnabled()
     button(page, "Stop").click()
-    wait_for(qapp, lambda: can(page, "Turn off", "Alpha"), 30)
-    assert "Stop the server first" not in shown_text(page)
+    wait_for(
+        qapp,
+        lambda: "Stop the server first" not in shown_text(page) and can(page, "Turn off", "Alpha"),
+        30,
+    )
     window.set_mode(True)  # Technical words, and the mod ids
     wait_for(qapp, lambda: "Change history" in shown_text(page) and "alpha" in shown_text(page))
+
+
+def test_install_and_restart_turns_a_mod_off_on_a_running_server(qapp, agent_http, monkeypatch):
+    from agent.mods import live
+
+    monkeypatch.setattr(live, "WARN_SECONDS", 0.05)
+    folder = with_mods(agent_http)
+    headers = running(qapp, agent_http)
+    window, page = mods_page(qapp, agent_http)
+    window.restart_countdown = lambda seconds=5: True
+    wait_for(qapp, lambda: can(page, "Turn off", "Alpha"))
+    row_button(page, "Turn off", "Alpha").click()
+    wait_for(qapp, lambda: "Alpha turned off" in page.note.text(), 30)
+    assert (folder / "alpha.jar.disabled").exists()
+    assert page.note.undo.isHidden()  # Undo would restart it again: the history has it
+    wait_for(qapp, lambda: server_state(agent_http, "survival", headers) == "ONLINE", 30, 0.2)
 
 
 def test_turn_off_has_an_undo_that_turns_it_back_on(qapp, agent_http):

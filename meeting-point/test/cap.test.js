@@ -3,7 +3,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LIMITS } from "../src/config.js";
 import { stubCloudflare } from "./fake-cloudflare.js";
-import { appPath, connect, connectAgent, newPc } from "./helpers.js";
+import { connect, connectApp, connectAgent, newPc } from "./helpers.js";
 
 const LIMIT = LIMITS.connectionsPerDay;
 const WARN = Math.ceil(LIMIT * LIMITS.warnAt);
@@ -28,7 +28,7 @@ async function pcUsed(used, day = "2026-12-04") {
 }
 
 async function appConnect(pcId) {
-  const app = await connect(appPath(pcId));
+  const app = await connectApp(pcId);
   const first = await app.next();
   app.ws.close();
   return first;
@@ -62,7 +62,7 @@ describe("daily connection cap", () => {
       type: "usage",
       connections: { level: "paused", used: LIMIT },
     });
-    const app = await connect(appPath(pc.pcId));
+    const app = await connectApp(pc.pcId);
     expect(await app.next()).toEqual({ type: "paused", until: "2026-12-05T00:00:00.000Z" });
     expect(await app.closed()).toMatchObject({ code: 4029 });
   });

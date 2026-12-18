@@ -89,6 +89,33 @@ def test_the_link_names_the_meeting_point_only_when_it_is_set(https, monkeypatch
     assert "mp" not in _params(pairing.pairing_code(https)), "no use without the PC's id"
 
 
+def test_only_a_shown_code_carries_the_pairing_key_and_it_runs_out(https, monkeypatch):
+    monkeypatch.setattr(type(https), "tls_hostname", property(lambda self: "pc.example.com"))
+    monkeypatch.setenv("MCSC_RELAY_PC_ID", PC_ID)
+    monkeypatch.setenv("MCSC_RELAY_SECRET", "s" * 43)
+    https.set("network.meeting_point", "https://meet.example.workers.dev")
+    now = [1000.0]
+    monkeypatch.setattr(pairing.time, "time", lambda: now[0])
+    monkeypatch.setattr(pairing, "_pairing", {"key": "", "until": 0.0})
+    assert "key" not in _params(pairing.pairing_code(https))
+    assert pairing.open_pairing_key() is None, "nothing shown, no app let in"
+    key = _params(pairing.pairing_code(https, open_key=True))["key"]
+    assert pairing.link_extras({"key": [key]}) == {"key": key}
+    now[0] += pairing.PAIRING_KEY_SECONDS - 1
+    assert _params(pairing.pairing_code(https, open_key=True))["key"] == key, "shown again: kept"
+    now[0] += pairing.PAIRING_KEY_SECONDS - 1
+    assert pairing.open_pairing_key() == key
+    now[0] += 2
+    assert pairing.open_pairing_key() is None
+    assert _params(pairing.pairing_code(https, open_key=True))["key"] != key
+
+
+def test_a_wrong_pairing_key_is_refused():
+    for key in ("short", "a" * 42 + "!", "a" * 44):
+        with pytest.raises(ValueError):
+            pairing.link_extras({"key": [key]})
+
+
 def test_no_pc_id_in_the_link_until_the_pc_has_one(https, monkeypatch):
     monkeypatch.delenv("MCSC_RELAY_PC_ID", raising=False)
     code = pairing.pairing_code(https)

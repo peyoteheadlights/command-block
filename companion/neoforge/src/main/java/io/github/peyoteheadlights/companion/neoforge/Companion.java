@@ -6,6 +6,7 @@ import io.github.peyoteheadlights.companion.BadInput;
 import io.github.peyoteheadlights.companion.Challenge;
 import io.github.peyoteheadlights.companion.Hashes;
 import io.github.peyoteheadlights.companion.Prover;
+import io.github.peyoteheadlights.companion.QuestEvents;
 import io.github.peyoteheadlights.companion.ServerSide;
 import io.github.peyoteheadlights.companion.Settings;
 import io.github.peyoteheadlights.companion.screen.Updates;
@@ -26,13 +27,18 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerConfigurationPacketListenerImpl;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStartingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.network.event.RegisterConfigurationTasksEvent;
@@ -74,6 +80,15 @@ public final class Companion {
         modBus.addListener(RegisterConfigurationTasksEvent.class, Companion::joining);
         NeoForge.EVENT_BUS.addListener(ServerStartingEvent.class, event -> side = ServerSide.load(
                 FMLPaths.CONFIGDIR.get().resolve(SETTINGS_FILE), event.getServer().getServerDirectory(), LOG::info, LOG::warn));
+        NeoForge.EVENT_BUS.addListener(ServerStartedEvent.class, event -> LOG.info(QuestEvents.ON));
+        NeoForge.EVENT_BUS.addListener(LivingDeathEvent.class, event -> QuestHooks.died(event.getEntity(), event.getSource()));
+        NeoForge.EVENT_BUS.addListener(RegisterCommandsEvent.class, event -> QuestHooks.register(event.getDispatcher()));
+        // A right-click sends both; the same line twice is dropped. HIGHEST and cancelled ones too,
+        // so a mod that handles the click itself can't hide it. Neither takes the click.
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, true, PlayerInteractEvent.EntityInteractSpecific.class,
+                event -> QuestHooks.used(event.getEntity(), event.getHand(), event.getTarget()));
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, true, PlayerInteractEvent.EntityInteract.class,
+                event -> QuestHooks.used(event.getEntity(), event.getHand(), event.getTarget()));
         NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedInEvent.class, event -> {
             String line = side == null ? null : side.joined(event.getEntity().getUUID());
             if (line != null) {
@@ -87,6 +102,9 @@ public final class Companion {
         });
         NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> {
             MinecraftServer server = event.getServer();
+            if (server.getTickCount() % 40 == 0) {
+                QuestHooks.explore(server.getPlayerList().getPlayers());
+            }
             if (side != null && server.getTickCount() % 20 == 0) { // once a second is enough
                 side.tick(server.getPlayerList().getPlayers().stream().map(Companion::online).toList());
                 joining.keySet().removeIf(handler -> !handler.getConnection().isConnected()); // left mid-check

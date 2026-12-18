@@ -87,7 +87,27 @@ data class ModList(
     /** A mod needs one that sits on the other side. */
     @SerialName("odd_setups") val oddSetups: List<OddSetup> = emptyList(),
     @SerialName("needs_you") val needsYou: List<NeedsYou> = emptyList(),
+    /** Changing plugins on a running server with PlugManX; null: an older agent. */
+    @SerialName("live_reload") val liveReload: LiveReload? = null,
 )
+
+@Serializable
+data class LiveReload(
+    /** PlugManX can reload plugins on this server now. */
+    val ready: Boolean = false,
+    /** PlugManX isn't installed but has a build for this server. */
+    @SerialName("can_install") val canInstall: Boolean = false,
+    /** Why it isn't ready, when that helps. */
+    val reason: String? = null,
+    /** This account may reload plugins on this server. */
+    val allowed: Boolean = false,
+)
+
+/** What a change made on a running server did: the agent's own words, and whether the server came back. */
+interface RunningResult {
+    val loadedDetail: String?
+    val serverStarted: Boolean?
+}
 
 @Serializable
 data class PlayerFile(
@@ -429,7 +449,11 @@ data class ModFit(
 )
 
 @Serializable
-data class ModChanged(val mod: Mod? = null)
+data class ModChanged(
+    val mod: Mod? = null,
+    @SerialName("loaded_detail") override val loadedDetail: String? = null,
+    @SerialName("server_started") override val serverStarted: Boolean? = null,
+) : RunningResult
 
 @Serializable
 data class ModDependent(
@@ -452,13 +476,19 @@ data class ModRef(
 )
 
 @Serializable
-data class ModRemoved(val removed: ModRef? = null)
+data class ModRemoved(
+    val removed: ModRef? = null,
+    @SerialName("loaded_detail") override val loadedDetail: String? = null,
+    @SerialName("server_started") override val serverStarted: Boolean? = null,
+) : RunningResult
 
 @Serializable
 data class ModUpdated(
     val updated: ModRef? = null,
     @SerialName("previous_version") val previousVersion: String? = null,
-)
+    @SerialName("loaded_detail") override val loadedDetail: String? = null,
+    @SerialName("server_started") override val serverStarted: Boolean? = null,
+) : RunningResult
 
 /** A copy of a mod kept on this server, which it can roll back to. */
 @Serializable
@@ -701,7 +731,9 @@ data class ModInstalled(
     @SerialName("dependencies_required") val dependenciesRequired: List<DependencyNeeded> = emptyList(),
     /** Needed mods now under Needs you. */
     @SerialName("needs_you") val needsYou: List<NeedsYou> = emptyList(),
-)
+    @SerialName("loaded_detail") override val loadedDetail: String? = null,
+    @SerialName("server_started") override val serverStarted: Boolean? = null,
+) : RunningResult
 
 /** A link to a mod's page, when Modrinth has one. */
 @Serializable
@@ -766,7 +798,9 @@ data class ModUploaded(
     /** null: nobody checked it. */
     @SerialName("checked_by") val checkedBy: String? = null,
     @SerialName("checked_with") val checkedWith: String? = null,
-)
+    @SerialName("loaded_detail") override val loadedDetail: String? = null,
+    @SerialName("server_started") override val serverStarted: Boolean? = null,
+) : RunningResult
 
 @Serializable
 data class ModLinkFile(

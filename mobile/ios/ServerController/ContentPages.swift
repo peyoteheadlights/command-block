@@ -243,10 +243,81 @@ final class ContentPages {
         }
     }
 
-    func setEnabled(_ mod: Mod, _ on: Bool, _ strings: Strings) async {
-        await work("toggle:\(mod.filename)", strings, reload: loadMods) { client, id in
-            _ = try await client.setModEnabled(serverId: id, filename: mod.filename, enabled: on)
-            return Said(text: strings.t(on ? "mods.turned_on" : "mods.turned_off", ["name": mod.name]), good: true)
+    // MARK: - A running server
+
+    /// Seconds an Install and restart waits, so it can still be cancelled.
+    static let restartCountdown = 5
+
+    /// A change waiting for Reload live or Install and restart, picked in a dialog.
+    struct Choice {
+        let ways: [String]
+        let run: (String) async -> Void
+    }
+
+    var choice: Choice? = nil
+    /// Seconds left before an Install and restart goes.
+    private(set) var restartIn: Int? = nil
+    @ObservationIgnored private var restartRun: (() async -> Void)? = nil
+
+    /// Runs `change` at once while the server is stopped (`ways` empty); otherwise
+    /// asks how first: the warning with both ways, or straight to the countdown.
+    func withWay(_ ways: [String], _ change: @escaping (String?) async -> Void) async {
+        if ways.isEmpty {
+            await change(nil)
+        } else if ways.contains("live") {
+            choice = Choice(ways: ways, run: { await change($0) })
+        } else {
+            countDown { await change("restart") }
+        }
+    }
+
+    /// `ask` is passed in because the dialog clears `choice` as it closes.
+    func chose(_ ask: Choice, _ way: String) async {
+        choice = nil
+        if way == "restart" {
+            countDown { await ask.run("restart") }
+        } else {
+            await ask.run(way)
+        }
+    }
+
+    func cancelChoice() {
+        choice = nil
+        restartIn = nil
+        restartRun = nil
+        removing = nil
+        updating = nil
+    }
+
+    private func countDown(_ run: @escaping () async -> Void) {
+        restartRun = run
+        restartIn = Self.restartCountdown
+    }
+
+    /// One second less; at 0 (or Restart now) the change goes.
+    func tick(now: Bool = false) async {
+        guard let left = restartIn else { return }
+        if now || left <= 1 {
+            let run = restartRun
+            restartIn = nil
+            restartRun = nil
+            await run?()
+        } else {
+            restartIn = left - 1
+        }
+    }
+
+    /// `words` and, when the server was running, what the change did there.
+    private func told(_ strings: Strings, _ words: String, _ done: RunningResult, _ how: String?) -> String {
+        let more = how != nil || mods.value?.serverState == States.ONLINE ? Content.ran(strings, done) : []
+        return ([words] + more).joined(separator: " ")
+    }
+
+    func setEnabled(_ mod: Mod, _ on: Bool, _ strings: Strings, how: String? = nil) async {
+        await work("toggle:\(mod.filename)", strings, reload: loadMods) { [weak self] client, id in
+            let done = try await client.setModEnabled(serverId: id, filename: mod.filename, enabled: on, how: how)
+            let words = strings.t(on ? "mods.turned_on" : "mods.turned_off", ["name": mod.name])
+            return Said(text: self?.told(strings, words, done, how) ?? words, good: true)
         }
     }
 
@@ -258,19 +329,21 @@ final class ContentPages {
         }
     }
 
-    func remove(_ ask: RemoveAsk, _ strings: Strings) async {
+    func remove(_ ask: RemoveAsk, _ strings: Strings, how: String? = nil) async {
         removing = nil
-        await work("remove:\(ask.mod.filename)", strings, reload: loadMods) { client, id in
-            _ = try await client.removeMod(serverId: id, filename: ask.mod.filename)
-            return Said(text: strings.t("mods.removed_toast", ["name": ask.mod.name]), good: true)
+        await work("remove:\(ask.mod.filename)", strings, reload: loadMods) { [weak self] client, id in
+            let done = try await client.removeMod(serverId: id, filename: ask.mod.filename, how: how)
+            let words = strings.t("mods.removed_toast", ["name": ask.mod.name])
+            return Said(text: self?.told(strings, words, done, how) ?? words, good: true)
         }
     }
 
-    func update(_ mod: Mod, _ strings: Strings) async {
+    func update(_ mod: Mod, _ strings: Strings, how: String? = nil) async {
         updating = nil
-        await work("update:\(mod.filename)", strings, reload: loadMods) { client, id in
-            let done = try await client.updateMod(serverId: id, filename: mod.filename, versionId: mod.updateAvailable?.versionId)
-            return Said(text: strings.t("mods.updated_toast", ["version": done.updated?.version ?? strings.t("value.unknown")]), good: true)
+        await work("update:\(mod.filename)", strings, reload: loadMods) { [weak self] client, id in
+            let done = try await client.updateMod(serverId: id, filename: mod.filename, versionId: mod.updateAvailable?.versionId, how: how)
+            let words = strings.t("mods.updated_toast", ["version": done.updated?.version ?? strings.t("value.unknown")])
+            return Said(text: self?.told(strings, words, done, how) ?? words, good: true)
         }
     }
 
@@ -442,15 +515,16 @@ final class ContentPages {
         }
     }
 
-    func install(withDependencies: Bool, _ strings: Strings) async {
+    func install(withDependencies: Bool, _ strings: Strings, how: String? = nil) async {
         guard let read = project?.value, let version = Install.latest(read) else { return }
         sheet = nil
         project = nil
-        await work("install:\(read.project.slug)", strings, reload: loadMods) { client, id in
-            let done = try await client.installMod(serverId: id, slug: read.project.slug, versionId: version.versionId, withDependencies: withDependencies)
+        await work("install:\(read.project.slug)", strings, reload: loadMods) { [weak self] client, id in
+            let done = try await client.installMod(serverId: id, slug: read.project.slug, versionId: version.versionId, withDependencies: withDependencies, how: how)
             let name = done.installed?.name ?? read.project.title
             let number = done.installed?.version ?? version.versionNumber ?? strings.t("value.unknown")
-            return Said(text: ModChecks.installed(strings, strings.t("mobile.content.installed", ["name": name, "version": number]), done), good: true)
+            let words = ModChecks.installed(strings, strings.t("mobile.content.installed", ["name": name, "version": number]), done)
+            return Said(text: self?.told(strings, words, done, how) ?? words, good: true)
         }
     }
 
@@ -490,24 +564,27 @@ final class ContentPages {
         var file: PickedFile? = nil
         var forPlayers = false
         var linkFile: ModLinkFile? = nil
+        /// The way already picked for a running server, kept for "Add it anyway".
+        var how: String? = nil
     }
 
     var unknown: Unknown? = nil
 
-    func uploadMod(_ file: PickedFile, _ strings: Strings, confirm: Bool = false) async {
+    func uploadMod(_ file: PickedFile, _ strings: Strings, confirm: Bool = false, how: String? = nil) async {
         var waiting = false
         defer { if !waiting { try? FileManager.default.removeItem(at: file.url) } }
         await work("upload", strings, reload: loadMods) { [weak self] client, id in
             let done: ModUploaded
             do {
-                done = try await client.uploadMod(serverId: id, file: file, confirm: confirm)
+                done = try await client.uploadMod(serverId: id, file: file, confirm: confirm, how: how)
             } catch AgentError.failed(_, _, _, let problems) where problems["confirm"] != nil {
                 waiting = true
                 if let old = self?.unknown, old.file?.url != file.url { self?.throwAway(old) }
-                self?.unknown = Unknown(name: file.name, warning: problems["confirm"] ?? "", sha512: problems["sha512"], file: file)
+                self?.unknown = Unknown(name: file.name, warning: problems["confirm"] ?? "", sha512: problems["sha512"], file: file, how: how)
                 return nil
             }
-            return Said(text: ModChecks.added(strings, done.installed?.name ?? file.name, checkedBy: done.checkedBy), good: true)
+            let words = ModChecks.added(strings, done.installed?.name ?? file.name, checkedBy: done.checkedBy)
+            return Said(text: self?.told(strings, words, done, how) ?? words, good: true)
         }
     }
 
@@ -519,12 +596,12 @@ final class ContentPages {
     /// Yes to the unknown-file question: sent again with confirm.
     func addUnknown(_ ask: Unknown, _ strings: Strings) async {
         if let file = ask.linkFile {
-            await addLinkFile(file, strings, confirm: true)
+            await addLinkFile(file, strings, confirm: true, how: ask.how)
         } else if let file = ask.file {
             if ask.forPlayers {
                 await uploadForPlayers(file, strings, confirm: true)
             } else {
-                await uploadMod(file, strings, confirm: true)
+                await uploadMod(file, strings, confirm: true, how: ask.how)
             }
         }
     }
@@ -547,17 +624,18 @@ final class ContentPages {
         }
     }
 
-    func addLinkFile(_ file: ModLinkFile, _ strings: Strings, confirm: Bool = false) async {
+    func addLinkFile(_ file: ModLinkFile, _ strings: Strings, confirm: Bool = false, how: String? = nil) async {
         modLink = nil
         await work("link", strings, reload: loadMods) { [weak self] client, id in
             let done: ModUploaded
             do {
-                done = try await client.addModLink(serverId: id, versionId: file.versionId, confirm: confirm)
+                done = try await client.addModLink(serverId: id, versionId: file.versionId, confirm: confirm, how: how)
             } catch AgentError.failed(_, _, _, let problems) where problems["confirm"] != nil {
-                self?.unknown = Unknown(name: file.filename, warning: problems["confirm"] ?? "", sha512: problems["sha512"], linkFile: file)
+                self?.unknown = Unknown(name: file.filename, warning: problems["confirm"] ?? "", sha512: problems["sha512"], linkFile: file, how: how)
                 return nil
             }
-            return Said(text: ModChecks.added(strings, done.installed?.name ?? file.filename, checkedBy: done.checkedBy), good: true)
+            let words = ModChecks.added(strings, done.installed?.name ?? file.filename, checkedBy: done.checkedBy)
+            return Said(text: self?.told(strings, words, done, how) ?? words, good: true)
         }
     }
 

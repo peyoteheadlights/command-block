@@ -35,6 +35,50 @@ private struct SideAsk: Identifiable {
 /// history. They change only while the server is stopped, so while it runs
 /// the screen offers Stop, which asks first. Bedrock servers: their packs,
 /// which change while it runs too and then offer Restart now.
+/// How a change can go while the server runs: Reload live and/or Install and restart. Empty when stopped.
+@MainActor
+private func runningWays(_ model: AppModel, _ content: ContentPages, _ mod: Mod? = nil) -> [String] {
+    let changes = Content.changes(canManage: model.can(Permissions.MODS_MANAGE), label: content.serverLabel, can: content.serverCan)
+    return Content.ways(changes, technical: model.technical, live: content.mods.value?.liveReload, can: content.serverCan, canControl: model.canControl, mod: mod)
+}
+
+private extension View {
+    /// Reload live or Install and restart, with the warning; then the restart
+    /// countdown, which can still be cancelled. `shown` keeps one copy at a time.
+    func runningDialogs(_ pages: ContentPages, _ model: AppModel, shown: Bool) -> some View {
+        self
+            .confirmationDialog(
+                model.t("mods.live.title"),
+                isPresented: Binding(get: { shown && pages.choice != nil }, set: { if !$0 && shown { pages.choice = nil } }),
+                titleVisibility: .visible,
+                presenting: pages.choice
+            ) { ask in
+                ForEach(ask.ways, id: \.self) { way in
+                    Button(model.t(way == "live" ? "mods.live.reload" : "mods.live.restart")) {
+                        Task { await pages.chose(ask, way) }
+                    }
+                }
+                Button(model.t("mobile.common.cancel"), role: .cancel) { pages.cancelChoice() }
+            } message: { _ in
+                Text(model.t("mods.live.warning"))
+            }
+            .alert(
+                model.t("confirm.restart_countdown", ["seconds": pages.restartIn ?? 0]),
+                isPresented: Binding(get: { shown && pages.restartIn != nil }, set: { _ in })
+            ) {
+                Button(model.t("confirm.restart_now")) { Task { await pages.tick(now: true) } }
+                Button(model.t("mobile.common.cancel"), role: .cancel) { pages.cancelChoice() }
+            } message: {
+                Text(model.t("confirm.restart_countdown_body"))
+            }
+            .task(id: shown ? pages.restartIn : nil) {
+                guard shown, pages.restartIn != nil else { return }
+                try? await Task.sleep(for: .seconds(1))
+                if !Task.isCancelled { await pages.tick() }
+            }
+    }
+}
+
 struct ContentView: View {
     let serverId: String
 
@@ -120,7 +164,8 @@ struct ContentView: View {
                 ForEach(read.files) { file in
                     Button(ModChecks.linkFile(model.strings, file)) {
                         let strings = model.strings
-                        Task { await content.addLinkFile(file, strings) }
+                        let ways = runningWays(model, content)
+                        Task { await content.withWay(ways) { how in await content.addLinkFile(file, strings, how: how) } }
                     }
                 }
                 Button(model.t("mobile.common.cancel"), role: .cancel) {}
@@ -141,10 +186,12 @@ struct ContentView: View {
                 }
             }
         }
+        .runningDialogs(content, model, shown: content.sheet == nil)
         .sheet(item: $content.sheet, onDismiss: { content.sheetClosed() }) { sheet in
             NavigationStack {
                 sheetBody(content, sheet)
             }
+            .runningDialogs(content, model, shown: true)
         }
         .sheet(item: $content.sharing, onDismiss: { content.finishSharing() }) { done in
             ShareSheet(file: done.file)
@@ -179,7 +226,8 @@ struct ContentView: View {
                 body: lines.joined(separator: "\n"),
                 confirm: strings.t("mods.remove")
             ) {
-                Task { await content.remove(ask, strings) }
+                let ways = runningWays(model, content, ask.mod)
+                Task { await content.withWay(ways) { how in await content.remove(ask, strings, how: how) } }
             }
         }
         if let mod = content.updating {
@@ -190,7 +238,8 @@ struct ContentView: View {
                 confirm: strings.t("mods.update"),
                 danger: false
             ) {
-                Task { await content.update(mod, strings) }
+                let ways = runningWays(model, content, mod)
+                Task { await content.withWay(ways) { how in await content.update(mod, strings, how: how) } }
             }
         }
         if let ask = content.unknown {
@@ -672,8 +721,9 @@ struct ContentView: View {
         let changes = Content.changes(canManage: model.can(Permissions.MODS_MANAGE), label: label, can: content.serverCan)
         let idle = content.busy == nil
         let strings = model.strings
+        let ways = runningWays(model, content)
 
-        changesCard(content, changes, label, palette)
+        changesCard(content, changes, label, ways, palette)
         taskNote(content, palette)
         SaidRow(said: content.said, palette: palette)
 
@@ -776,7 +826,7 @@ struct ContentView: View {
                 playersOnly(content, list.playerOnly, list.playerOnlyOptions, kind, changes, palette)
             }
 
-            if changes == .ready {
+            if changes == .ready || !ways.isEmpty {
                 SectionTitle(text: model.t("mobile.content.search_title"), palette: palette)
                 searchCard(content, list.minecraftVersion, palette)
                 found(content, palette)
@@ -804,7 +854,7 @@ struct ContentView: View {
 
     /// Why changes are off now, with Stop right here while the server runs.
     @ViewBuilder
-    private func changesCard(_ content: ContentPages, _ changes: Changes, _ label: String?, _ palette: Palette) -> some View {
+    private func changesCard(_ content: ContentPages, _ changes: Changes, _ label: String?, _ ways: [String], _ palette: Palette) -> some View {
         switch changes {
         case .ready:
             EmptyView()
@@ -817,6 +867,12 @@ struct ContentView: View {
             CardBox(palette: palette) {
                 Text(model.t("mobile.content.stop_first"))
                     .foregroundStyle(palette.textPrimary)
+                if ways.contains("restart") {
+                    Text(model.t("mods.live.or_restart")).font(.footnote).foregroundStyle(palette.textSecondary)
+                }
+                if model.technical, let live = content.mods.value?.liveReload, live.canInstall, let reason = live.reason {
+                    Hint(text: reason, palette: palette)
+                }
                 if Content.canStopHere(content.serverCan, canControl: model.canControl) {
                     let strings = model.strings
                     Presses(presses: [
@@ -900,11 +956,13 @@ struct ContentView: View {
         let strings = model.strings
         let status = Content.status(mod)
         let idle = content.busy == nil
-        let ready = changes == .ready && idle
+        let stopped = changes == .ready && idle
+        let ways = runningWays(model, content, mod)
+        let ready = (changes == .ready || !ways.isEmpty) && idle
         var presses: [Press] = []
         if changes != .notAllowed {
             presses.append(Press(title: model.t(mod.enabled ? "mods.turn_off" : "mods.turn_on"), enabled: ready) {
-                Task { await content.setEnabled(mod, !mod.enabled, strings) }
+                Task { await content.withWay(ways) { how in await content.setEnabled(mod, !mod.enabled, strings, how: how) } }
             })
             if mod.updateAvailable != nil {
                 presses.append(Press(title: model.t("mods.update"), enabled: ready) { content.updating = mod })
@@ -919,7 +977,7 @@ struct ContentView: View {
             })
             if !Sides.picks(mod).isEmpty {
                 presses.append(Press(title: model.t("sides.who"), enabled: idle) {
-                    choosingSide = SideAsk(mod: mod, ready: ready)
+                    choosingSide = SideAsk(mod: mod, ready: stopped)
                 })
             }
         }
@@ -1537,7 +1595,9 @@ struct ContentView: View {
                 return
             }
             switch what {
-            case .jar: await content.uploadMod(file, strings)
+            case .jar:
+                let ways = name.lowercased().hasSuffix(".jar") ? runningWays(model, content) : []
+                await content.withWay(ways) { how in await content.uploadMod(file, strings, how: how) }
             case .modpack: await content.inspectModpack(file, strings)
             case .pack: await content.uploadAddon(file, strings)
             case .players: await content.uploadForPlayers(file, strings)
@@ -1843,7 +1903,8 @@ private struct InstallSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(model.t("mods.install_confirm")) {
                         let deps = withDependencies
-                        Task { await content.install(withDependencies: deps, strings) }
+                        let ways = runningWays(model, content)
+                        Task { await content.withWay(ways) { how in await content.install(withDependencies: deps, strings, how: how) } }
                     }
                 }
             }

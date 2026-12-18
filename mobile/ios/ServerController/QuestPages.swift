@@ -2,10 +2,11 @@ import Core
 import Foundation
 import Observation
 
-/// One server's Quests and Community events (mirrors QuestPages.kt): the quests and
+/// One server's Roleplay and Quests (mirrors QuestPages.kt): the quests and
 /// their board, "done" claims to approve, ideas from /quest suggest, a new
-/// quest, the Community events with their attendance, new ones, and the polls. The agent
-/// checks every value and the "Quests and events" permission again.
+/// quest, the Community events with their attendance, new ones, the polls, and the
+/// Roleplay features with their Money, Boss events and Races. The agent checks every
+/// value and the "Manage quests" (and for turning features on or off, "Manage mods") permission again.
 @MainActor
 @Observable
 final class QuestPages {
@@ -29,6 +30,10 @@ final class QuestPages {
     /// The one claim screenshot shown (claim id and the picture's bytes);
     /// showing another lets this one go, so a long session keeps one picture.
     var screenshot: (claimId: Int64, data: Data)? = nil
+    /// What a Save, Move or Summon did, shown until the next button.
+    private(set) var note: String? = nil
+    /// The feature key and mod of the Mod used preview that's open.
+    @ObservationIgnored private var swapping: (key: String, mod: String?)? = nil
 
     func load() async {
         guard let client = client() else { return }
@@ -60,7 +65,7 @@ final class QuestPages {
         formProblem = nil
         await work("make", strings) { [weak self] client, id in
             do {
-                self?.page = PageRead(value: try await client.makeQuest(serverId: id, form: form))
+                self?.page = PageRead(value: try await client.makeQuest(serverId: id, form: form, page: self?.page.value))
                 made = true
             } catch let refused as AgentError {
                 guard case .failed = refused else { throw refused }
@@ -88,6 +93,31 @@ final class QuestPages {
         }
     }
 
+    func dismissSuggested(_ key: String, _ strings: Strings) async {
+        await work("suggested:\(key)", strings) { [weak self] client, id in
+            self?.page = PageRead(value: try await client.dismissSuggested(serverId: id, key: key))
+        }
+    }
+
+    func giveGuide(_ on: Bool, _ strings: Strings) async {
+        await work("guide", strings) { [weak self] client, id in
+            self?.page = PageRead(value: try await client.giveGuide(serverId: id, on: on))
+        }
+    }
+
+    /// `text` nil marks the section looked at; "" goes back to Command Block's words.
+    func editGuide(_ key: String, _ text: String?, _ strings: Strings) async {
+        await work("guide:\(key)", strings) { [weak self] client, id in
+            self?.page = PageRead(value: try await client.editGuide(serverId: id, key: key, text: text))
+        }
+    }
+
+    func letPlayersSuggest(_ on: Bool, _ strings: Strings) async {
+        await work("ideas", strings) { [weak self] client, id in
+            self?.page = PageRead(value: try await client.letPlayersSuggest(serverId: id, on: on))
+        }
+    }
+
     func showScreenshot(_ claimId: Int64, _ strings: Strings) async {
         await work("shot:\(claimId)", strings) { [weak self] client, id in
             let shot = try await client.claimScreenshot(serverId: id, claimId: claimId)
@@ -96,6 +126,101 @@ final class QuestPages {
             } else {
                 self?.problem = strings.t("quests.screenshot_unreadable")
             }
+        }
+    }
+
+    /// Turning on may bring back a download card instead; `mod` picks one of the feature's options.
+    func turnFeature(_ key: String, on: Bool, mod: String? = nil, _ strings: Strings) async {
+        await quests("feature:\(key)", strings) { client, id in try await client.turnFeature(serverId: id, key: key, on: on, mod: mod) }
+    }
+
+    func applySet(_ key: String, _ strings: Strings) async {
+        await quests("set:\(key)", strings) { client, id in try await client.applySet(serverId: id, key: key) }
+    }
+
+    /// Install on the download card: a whole starter set's, or one feature's.
+    func install(_ card: DownloadCard, _ strings: Strings) async {
+        closeDialog()
+        await quests("install", strings) { client, id in
+            if let set = card.set { return try await client.installSet(serverId: id, key: set, card: card.id) }
+            return try await client.installFeature(serverId: id, key: card.feature, card: card.id)
+        }
+    }
+
+    /// Asks for the Mod used preview; nothing moves until `swap`.
+    func previewSwap(_ key: String, mod: String?, _ strings: Strings) async {
+        await quests("swap:\(key)", strings) { [weak self] client, id in
+            let read = try await client.swapFeature(serverId: id, key: key, mod: mod, card: nil, confirm: false)
+            self?.swapping = (key, mod)
+            return read
+        }
+    }
+
+    func swap(_ strings: Strings) async {
+        guard let swapping else { return }
+        let (key, mod) = swapping
+        let card = page.value?.card?.id
+        closeDialog()
+        await quests("swap:\(key)", strings) { [weak self] client, id in
+            let done = try await client.swapFeature(serverId: id, key: key, mod: mod, card: card, confirm: true)
+            self?.swapping = nil
+            if let swapped = done.swapped {
+                self?.note = strings.t("quests.swap.done", ["to": swapped.to, "moved": swapped.moved, "again": swapped.again])
+            }
+            return done
+        }
+    }
+
+    /// Cancel on the download card or the Mod used preview: nothing was downloaded or moved.
+    func forget() {
+        swapping = nil
+        closeDialog()
+    }
+
+    /// Closes the card or preview, so a problem from the agent shows on the page behind it.
+    private func closeDialog() {
+        page.value?.card = nil
+        page.value?.preview = nil
+        page.value?.skipped = nil
+    }
+
+    func saveMoney(name: String, dailyCap: Int, shop: Bool, _ strings: Strings) async {
+        await quests("money", strings) { [weak self] client, id in
+            let read = try await client.saveMoney(serverId: id, name: name, dailyCap: dailyCap, shop: shop)
+            self?.note = strings.t("quests.money.saved")
+            return read
+        }
+    }
+
+    /// Only after the owner confirmed: the coins leave the scoreboard.
+    func moveMoney(_ source: String, name: String, _ strings: Strings) async {
+        await quests("money:move", strings) { [weak self] client, id in
+            let read = try await client.moveMoney(serverId: id, source: source)
+            self?.note = strings.t("quests.money.moved", ["count": read.moved?.moved ?? 0, "name": name])
+            return read
+        }
+    }
+
+    func summonBoss(_ boss: String, player: String, _ strings: Strings) async {
+        await quests("boss", strings) { client, id in try await client.summonBoss(serverId: id, boss: boss, player: player) }
+    }
+
+    func saveRaces(_ races: [Race], nameTagOnly: Bool, _ strings: Strings) async {
+        await quests("races", strings) { [weak self] client, id in
+            let read = try await client.saveRaces(serverId: id, body: Community.racesBody(races, nameTagOnly: nameTagOnly))
+            self?.note = strings.t("quests.races.saved")
+            return read
+        }
+    }
+
+    func resetRace(_ uuid: String, _ strings: Strings) async {
+        await quests("race:\(uuid)", strings) { client, id in try await client.resetRace(serverId: id, uuid: uuid) }
+    }
+
+    /// A button whose answer is the whole Roleplay and Quests page.
+    private func quests(_ name: String, _ strings: Strings, _ call: @escaping (AgentClient, String) async throws -> QuestsPage) async {
+        await work(name, strings) { [weak self] client, id in
+            self?.page = PageRead(value: try await call(client, id))
         }
     }
 
@@ -164,6 +289,7 @@ final class QuestPages {
         guard let client = client(), busy == nil else { return }
         busy = name
         problem = nil
+        note = nil
         do {
             try await call(client, serverId)
         } catch let refused as AgentError {

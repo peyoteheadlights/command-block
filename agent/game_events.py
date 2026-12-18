@@ -31,7 +31,7 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any
 
-from . import levels
+from . import levels, roleplay_extras
 from .events import Event
 from .quests import QuestError, check_rewards, one_line, parse_id
 from .stats import earned_at
@@ -107,6 +107,9 @@ def check_event(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:
         raise QuestError("Events can start up to a year ahead.")
     if not SHORTEST <= ends - starts <= LONGEST:
         raise QuestError("An event lasts from 15 minutes to 24 hours.")
+    entry_only = bool(wanted.get("entry_only"))
+    if entry_only and not roleplay_extras.is_working(ctx, "events"):
+        raise QuestError("Turn on Events in Roleplay features first.")
     return {
         "title": title,
         "details": one_line(wanted.get("details"), DETAILS_MAX, "details"),
@@ -115,6 +118,7 @@ def check_event(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:
         "starts_at": starts,
         "ends_at": ends,
         "start_server": 1 if wanted.get("start_server") else 0,
+        "entry_only": int(entry_only),
         "rewards": check_rewards(wanted.get("rewards")),
     }
 
@@ -217,6 +221,7 @@ class GameEvents:
             **{k: v for k, v in event.items() if k != "posts"},
             "rewards": json.loads(event["rewards"]),
             "start_server": bool(event["start_server"]),
+            "entry_only": bool(event["entry_only"]),
             "state": state,
             "answers": {a: sum(r["answer"] == a for r in rsvps) for a in ANSWERS},
             "going": [r for r in rsvps if r["answer"] == "going"],
@@ -271,6 +276,10 @@ class GameEvents:
             raise QuestError("That isn't an answer.")
         if self.state(event) not in ("coming", "on"):
             raise QuestError(f"{event['title']} has ended or was called off.")
+        if answer == "going" and self._closed(event, member):
+            raise QuestError(
+                f"{event['title']} is entry-only: finish the quest that gives its entry first."
+            )
         self.db.execute(
             "INSERT INTO event_rsvps (event_id, discord_id, discord_name, answer, at) VALUES "
             "(?, ?, ?, ?, ?) ON CONFLICT(event_id, discord_id) DO UPDATE SET answer = "
@@ -381,6 +390,7 @@ class GameEvents:
                 came = await self._earned(ctx, event, seen["discord_id"])
             else:
                 came = minutes >= ATTEND_MINUTES
+            came = came and not self._closed(event, seen["discord_id"])
             rows[seen["discord_id"]] = {"name": seen["name"], "minutes": minutes, "came": came}
         for going in self.db.query(
             "SELECT discord_id, discord_name FROM event_rsvps WHERE event_id = ? AND answer = "
@@ -413,6 +423,20 @@ class GameEvents:
             ctx.db.add_event(
                 ctx.server_id, "event_counted", f"{total} came to the event {event['title']}"
             )
+
+    def _closed(self, event: dict[str, Any], member: str) -> bool:
+        """An entry-only event the member has no entry for (only while the
+        Events roleplay feature works: turned off, every event is open)."""
+        ctx = self.core.servers.get(event["server_id"])
+        return bool(
+            event["entry_only"]
+            and ctx is not None
+            and roleplay_extras.is_working(ctx, "events")
+            and not self.db.query_one(
+                "SELECT 1 FROM event_entries WHERE event_id = ? AND discord_id = ?",
+                (event["id"], member),
+            )
+        )
 
     # -- rewards, approving and fixing ---------------------------------------------------
     def _give(self, ctx: ServerContext, event: dict[str, Any], member: str) -> None:

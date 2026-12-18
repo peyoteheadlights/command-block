@@ -122,6 +122,29 @@ final class ContentTests: XCTestCase {
         XCTAssertFalse(Content.canStopHere([], canControl: true))
     }
 
+    func testARunningServerOffersReloadLiveInTechnicalModeAndInstallAndRestartWhenStopWorks() {
+        let live = LiveReload(ready: true, canInstall: true, allowed: true)
+        let running = ["stop", "restart"]
+        XCTAssertEqual(Content.ways(.stopFirst, technical: true, live: live, can: running, canControl: true), ["live", "restart"])
+        // Simple mode keeps the restart.
+        XCTAssertEqual(Content.ways(.stopFirst, technical: false, live: live, can: running, canControl: true), ["restart"])
+        // Not ready, or the "Reload plugins" permission is off.
+        XCTAssertEqual(Content.ways(.stopFirst, technical: true, live: LiveReload(ready: false, canInstall: true, allowed: true), can: running, canControl: true), ["restart"])
+        XCTAssertEqual(Content.ways(.stopFirst, technical: true, live: LiveReload(ready: true, canInstall: true, allowed: false), can: running, canControl: true), ["restart"])
+        // Paper plugins and PlugManX itself never reload live.
+        XCTAssertEqual(Content.ways(.stopFirst, technical: true, live: live, can: running, canControl: true, mod: Mod(filename: "p.jar", loader: "paper")), ["restart"])
+        XCTAssertEqual(Content.ways(.stopFirst, technical: true, live: live, can: running, canControl: true, mod: Mod(filename: "x.jar", modId: "PlugManX")), ["restart"])
+        XCTAssertEqual(Content.ways(.stopFirst, technical: true, live: live, can: running, canControl: false), ["live"])
+        // Stopped: the usual change, no question.
+        XCTAssertEqual(Content.ways(.ready, technical: true, live: live, can: [], canControl: true), [])
+    }
+
+    func testAfterARunningChangeTheWordsSayHowItLoadedAndWhetherTheServerCameBack() {
+        XCTAssertEqual(Content.ran(s, ModChanged(loadedDetail: "Loaded.", serverStarted: true)), ["Loaded."])
+        XCTAssertEqual(Content.ran(s, ModChanged(serverStarted: false)), [s.t("mods.live.not_started")])
+        XCTAssertEqual(Content.ran(s, ModChanged()), [])
+    }
+
     func testOnlyAKeptVersionThatIsThereAndNotInUseCanBeRolledBackTo() {
         let kept = ModVersion(version: "1.0", archivePath: "p", exists: true)
         XCTAssertTrue(Content.canRollBack(kept))

@@ -53,6 +53,9 @@ MODS_MANAGE = "mods.manage"  # install, remove, enable, update, roll back mods
 # the server's rights on the PC and nothing can tell what it does, so it is
 # in no level: the owner ticks it on purpose.
 MODS_OWN_JAR = "mods.own_jar"
+# "Reload plugins": change a plugin while the server runs, through PlugManX.
+# Plugins that need each other can break, so it is in no level either.
+PLUGINS_RELOAD = "mods.reload"
 # Run a deep scan and move what it lists to quarantine. In no level: the
 # owner ticks it on purpose, since a whole-folder scan reads every file.
 DEEP_SCAN = "deepscan.run"
@@ -79,7 +82,7 @@ WORLD_REPLACE = "world.replace"  # import a world over a server's own
 DATA_EXPORT = "data.export"  # "Export everything" for moving to a new PC
 HELP_BUNDLE = "help.bundle"  # the "Get help" file of logs and checks
 SUPPORT_ASK = "support.ask"  # the one Donate / No thanks card
-QUESTS_MANAGE = "quests.manage"  # "Quests and events": quests, events, Level roles
+QUESTS_MANAGE = "quests.manage"  # "Manage quests": quests, events, Level roles
 DISCORD_MANAGE = "discord.manage"  # the bot: token, setup, channels, Discord role grants
 APP_UPDATE = "app.update"  # check for, and install, a new version; remove the old copy
 # "Start the agent": wake the PC (Wake-on-LAN) so the agent runs again. The
@@ -104,6 +107,7 @@ ALL = frozenset(
         CHAT_SEND,
         MODS_MANAGE,
         MODS_OWN_JAR,
+        PLUGINS_RELOAD,
         DEEP_SCAN,
         BACKUPS_CREATE,
         BACKUPS_DOWNLOAD,
@@ -147,6 +151,7 @@ SERVER_PERMISSIONS = frozenset(
         CHAT_SEND,
         MODS_MANAGE,
         MODS_OWN_JAR,
+        PLUGINS_RELOAD,
         DEEP_SCAN,
         BACKUPS_CREATE,
         BACKUPS_DOWNLOAD,
@@ -173,7 +178,7 @@ GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     # Diagnose server is in no level: the owner ticks it on purpose.
     ("server", (SERVER_CONTROL, SERVER_DIAGNOSE, CONSOLE_READ, CONSOLE_SEND)),
     ("players", (PLAYERS_MANAGE, CHAT_SEND, PLAYERS_OP)),
-    ("addons", (MODS_MANAGE, MODS_OWN_JAR)),
+    ("addons", (MODS_MANAGE, MODS_OWN_JAR, PLUGINS_RELOAD)),
     # In no level: the owner ticks it on purpose.
     ("protection", (DEEP_SCAN,)),
     ("backups", (BACKUPS_CREATE, BACKUPS_RESTORE, BACKUPS_DOWNLOAD, BACKUPS_DELETE, WORLD_REPLACE)),
@@ -184,7 +189,15 @@ GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
 
 # Shown only in Technical mode: rarer, and riskier.
 TECHNICAL = frozenset(
-    {CONSOLE_SEND, PLAYERS_OP, BACKUPS_DOWNLOAD, BACKUPS_DELETE, WORLD_REPLACE, MODS_OWN_JAR}
+    {
+        CONSOLE_SEND,
+        PLAYERS_OP,
+        BACKUPS_DOWNLOAD,
+        BACKUPS_DELETE,
+        WORLD_REPLACE,
+        MODS_OWN_JAR,
+        PLUGINS_RELOAD,
+    }
 )
 # These let someone do anything in the game: the apps warn when they're ticked.
 WARN = frozenset({CONSOLE_SEND, PLAYERS_OP})
@@ -193,6 +206,7 @@ NEEDS: dict[str, frozenset[str]] = {
     PLAYERS_OP: frozenset({PLAYERS_MANAGE}),
     CONSOLE_SEND: frozenset({CONSOLE_READ}),
     MODS_OWN_JAR: frozenset({MODS_MANAGE}),
+    PLUGINS_RELOAD: frozenset({MODS_MANAGE}),
 }
 
 START_AND_STOP = frozenset({SERVER_VIEW, SERVER_CONTROL})

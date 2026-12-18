@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..events import Event
-from .commands import validate
+from .commands import MAX_LENGTH, validate
 
 if TYPE_CHECKING:
     from ..events import ServerBus
@@ -264,13 +264,16 @@ class PlayerActions:
             raise PlayerActionError("This needs to be confirmed first.")
         return await self.send_built(kind, check_name(name, dialect), command, action)
 
-    async def send_built(self, kind: str, name: str, command: str, action: Action):
+    async def send_built(
+        self, kind: str, name: str, command: str, action: Action, max_length: int = MAX_LENGTH
+    ):
         """Send a command built from a fixed template (a player button, a
-        quest reward) and watch the console for ``action``'s answers."""
+        quest reward) and watch the console for ``action``'s answers.
+        max_length is only raised for a long built item, like a book."""
         # The same validation every console command passes. The buttons are
         # the person's explicit choice, so the "are you sure" part is the
         # app's dialog (for kick and ban) rather than a second prompt.
-        validated = validate(command, confirm=True)
+        validated = validate(command, confirm=True, max_length=max_length)
         if not self.server.running or self.server.state.value != "ONLINE":
             raise PlayerActionError(
                 "The server has to be running for this. Start it, then try again."

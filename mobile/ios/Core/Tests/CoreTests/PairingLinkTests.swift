@@ -84,6 +84,12 @@ final class PairingLinkTests: XCTestCase {
         XCTAssertNil(try PairingLink.parse("\(link)&id=&mp=").meetingPoint)
     }
 
+    func testACodeThePcIsShowingAlsoGivesItsPairingKey() throws {
+        let key = String(repeating: "k", count: 42) + "-"
+        XCTAssertEqual(try PairingLink.parse("\(link)&key=\(key)").key, key)
+        XCTAssertNil(try PairingLink.parse(link).key)
+    }
+
     func testHomeAddressesMustBeHomeWifiOnes() throws {
         for good in ["10.0.0.5", "172.16.0.1", "172.31.255.255", "192.168.0.10"] {
             XCTAssertEqual(try PairingLink.parse("\(link)&home=\(good)").home, good)
@@ -93,10 +99,11 @@ final class PairingLinkTests: XCTestCase {
         }
     }
 
-    func testABrokenIdCaOrMeetingPointRefusesTheWholeCode() {
+    func testABrokenIdCaKeyOrMeetingPointRefusesTheWholeCode() {
         let bad = [
             "id=ABCDEFGHIJKLMNOPQRSTUVWXYZ", "id=abc", "id=abcdefghijklmnopqrstuvwxy1",
             "ca=abc", "ca=\(String(repeating: "zz", count: 32))",
+            "key=short", "key=\(String(repeating: "x", count: 42))!",
             "mp=http://meet.example.dev", "mp=ftp://meet.example.dev", "mp=https://meet.example.dev/path",
             "mp=https://meet.example.dev/?x=1", "mp=https://user@meet.example.dev", "mp=meet.example.dev",
         ]
@@ -116,5 +123,6 @@ final class PairingLinkTests: XCTestCase {
         let p = try JSONDecoder().decode(Pairing.self, from: Data(old.utf8))
         XCTAssertNil(p.pcId)
         XCTAssertNil(p.meetingPoint)
+        XCTAssertNil(p.key)
     }
 }

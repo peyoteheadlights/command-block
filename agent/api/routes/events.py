@@ -1,6 +1,6 @@
 """One server's events and polls (agent/game_events.py): make them, call
 them off, approve and fix attendance, close polls early. Under /quests,
-because /events is the Activity feed. All of it takes "Quests and events"
+because /events is the Activity feed. All of it takes "Manage quests"
 (quests.manage)."""
 
 from __future__ import annotations

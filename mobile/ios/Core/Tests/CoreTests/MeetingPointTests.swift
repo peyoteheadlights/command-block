@@ -27,10 +27,11 @@ final class MeetingPointTests: XCTestCase {
         #"{"type":"answer","sdp":"v=0 answer","ca":"\#(ca)","signature":"\#(signature)"}"#
     }
 
-    private func tunnel(_ meeting: FakeSignalling, pin: String = CaPinTests.caB64, openWait: TimeInterval = MeetingPointTunnel.openWait) -> MeetingPointTunnel {
+    private func tunnel(_ meeting: FakeSignalling, pin: String = CaPinTests.caB64, openWait: TimeInterval = MeetingPointTunnel.openWait, token: @escaping () -> String? = { nil }) -> MeetingPointTunnel {
         let ca = certificateFingerprint(der: Data(base64Encoded: pin)!)
-        let made = MeetingPointTunnel(meetingPoint: "wss://meet.example.org", pcId: "abcdefghijklmnopqrstuvwxyz", ca: ca, rtc: rtc, openWait: openWait, signalling: { url in
-            meeting.url = url
+        let made = MeetingPointTunnel(meetingPoint: "wss://meet.example.org", pcId: "abcdefghijklmnopqrstuvwxyz", ca: ca, rtc: rtc, openWait: openWait, token: token, signalling: { request in
+            meeting.url = request.url
+            meeting.appKey = request.value(forHTTPHeaderField: "Authorization")
             return meeting
         })
         tunnels.append(made)
@@ -58,6 +59,7 @@ final class MeetingPointTests: XCTestCase {
         socket.close()
         XCTAssertEqual(rtc.answered, "v=0 answer")
         XCTAssertEqual(meeting.url?.absoluteString, "wss://meet.example.org/v1/pc/abcdefghijklmnopqrstuvwxyz/app")
+        XCTAssertEqual(meeting.appKey, "Bearer \(MeetingPointTunnel.meetingKey(digest: ""))", "no sign-in yet: the key from nothing")
         XCTAssertEqual(rtc.iceServers, [[IceServer(urls: ["stun:stun.example.org:3478"], username: nil, credential: nil)]])
         XCTAssertTrue(meeting.closed, "the meeting point's socket stays open")
         made.close()
@@ -88,6 +90,7 @@ final class MeetingPointTests: XCTestCase {
             #"{"type":"paused","until":"not a time"}"#: "mobile.error.meeting_paused_today",
             #"{"type":"busy"}"#: "mobile.error.meeting_busy",
             #"{"type":"bye"}"#: "mobile.error.meeting_refused",
+            #"{"type":"unknown_app"}"#: "mobile.error.meeting_unknown_app",
             #"{"type":"welcome","session":"short"}"#: "mobile.error.meeting_unexpected",
             "not json": "mobile.error.meeting_closed",
             "{\"type\":\"welcome\",\"pad\":\"" + String(repeating: "x", count: 16 * 1024) + "\"}": "mobile.error.meeting_closed",
@@ -101,6 +104,8 @@ final class MeetingPointTests: XCTestCase {
         XCTAssertEqual(failed?.key, "mobile.error.meeting_refused")
         failed = await problem(FakeSignalling(first: .failure(SignalClosed(status: 429))))
         XCTAssertEqual(failed?.key, "mobile.error.meeting_busy")
+        failed = await problem(FakeSignalling(first: .failure(SignalClosed(status: 401))))
+        XCTAssertEqual(failed?.key, "mobile.error.meeting_unknown_app")
         failed = await problem(FakeSignalling(first: .failure(SignalClosed(status: 404))))
         XCTAssertEqual(failed?.key, "mobile.error.meeting_unreachable")
         failed = await problem(FakeSignalling(first: .failure(SignalClosed(status: nil))))
@@ -118,6 +123,21 @@ final class MeetingPointTests: XCTestCase {
             MeetingPointTunnel.directProof(tokenHash: tokenHash, offer: "v=0\r\no=- 1 1 IN IP4 0.0.0.0\r\n"),
             "5d97cdaab851a7ab83787c6b9efd4eb7d398d0b19179ae0cf7bc5829f2deeb44"
         )
+    }
+
+    func testTheAppKeyMatchesTheAgentsAndComesFromTheSignInNeverTheTokenItself() async throws {
+        // The same digests as agent/security/auth.py meeting_key gives these for.
+        XCTAssertEqual(
+            MeetingPointTunnel.meetingKey(digest: "53bb395ebbf1b64d40a9dbb7d4ab65bc23f546a44c43be86cff3390d054cb56e"),
+            "8377df2f3d5ba2d36c63ededed68bacad8d13df30530fa4d6f6c160bb0d12a42"
+        )
+        XCTAssertEqual(
+            MeetingPointTunnel.meetingKey(digest: String(repeating: "k", count: 43)),
+            "0528cc89d7c5adc061f1fd65309ba4deff7045a1df496dfe5ad4f7119a6eb8ee"
+        )
+        let meeting = FakeSignalling()
+        _ = try await tunnel(meeting, token: { "tok-1" }).open()
+        XCTAssertEqual(meeting.appKey, "Bearer 3e7d852661f6b3daa9035e7197259a2aca23444928e90fd120b2244255a8d7e4")
     }
 
     func testAPauseShowsWhenItEndsInThisPhonesTime() {
@@ -181,6 +201,7 @@ final class MeetingPointTests: XCTestCase {
 /// `reply` answers the offer (the default: signed by the PC's CA).
 final class FakeSignalling: Signalling {
     var url: URL?
+    var appKey: String?
     private let lock = NSLock()
     private var pending: [Result<String, SignalClosed>]
     private var waiter: CheckedContinuation<String, Error>?

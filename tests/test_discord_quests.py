@@ -427,7 +427,7 @@ def test_a_claim_with_a_screenshot_is_approved_once(agent, fake):  # noqa: F811
     alert = wait_for(lambda: [m for m in fake.in_channel("alerts") if m.get("components")])
     buttons = [b["custom_id"] for b in alert[-1]["components"][0]["components"]]
     assert buttons == [f"claim_yes:test:{claim['id']}", f"claim_no:test:{claim['id']}"]
-    # Pressed by someone without "Quests and events": refused.
+    # Pressed by someone without "Manage quests": refused.
     token = fake.press(buttons[0])
     assert "don't allow" in wait_for(lambda: fake.replies(token))[-1]
     answer = agent.post(
@@ -480,6 +480,10 @@ def test_claims_of_an_ended_quest_go_with_their_screenshots(agent, fake):  # noq
 # ------------------------------------------------------------ ideas and making from Discord
 def test_ideas_are_answered_in_the_app(agent, fake):  # noqa: F811
     set_up(agent)
+    # "Let players suggest quests" is off until the owner turns it on.
+    assert "hasn't turned on quest ideas" in run(fake, "quest suggest", {"title": "Idea"})[0]
+    assert agent.get("/api/servers/test/quests").json()["player_ideas"] is False
+    assert agent.put("/api/servers/test/quests/ideas", json={"on": True}).json()["player_ideas"]
     for i in range(3):
         assert run(fake, "quest suggest", {"title": f"Idea {i}", "details": "fun"})[0].startswith(
             "Thanks"

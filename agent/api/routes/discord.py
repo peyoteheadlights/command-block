@@ -280,7 +280,7 @@ async def grant_role(
 
 
 def may_change_levels(core, principal: Principal, guild_id: str) -> None:
-    """The owner, or someone with "Quests and events" on one of the
+    """The owner, or someone with "Manage quests" on one of the
     Minecraft servers this Discord server is for."""
     for sid in layout.servers_of(core.db, guild_id):
         try:

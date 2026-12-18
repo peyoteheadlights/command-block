@@ -110,7 +110,10 @@ DEATH_RE = re.compile(
     r"|hit the ground too hard|experienced kinetic energy|tried to swim in lava"
     r"|discovered the floor was lava|suffocated in a wall|left the confines of this world"
     r"|didn't want to live in the same world as ).*$"
-)
+)  # A mob with a name tag died: "Named entity Skeleton['Bone King'/12, ...] died:
+# Bone King was slain by Steve". Only the death message after "died: " is kept.
+NAMED_DEATH_RE = re.compile(r"^Named entity .+? died: (?P<said>.+)$")
+
 ADVANCEMENT_RE = re.compile(
     rf"^(?P<name>{PLAYER}) has (?:made the advancement|completed the challenge|reached the goal)"
     r" \[[^\]]+\]$"
@@ -120,6 +123,26 @@ ADVANCEMENT_RE = re.compile(
 COMPANION_RE = re.compile(
     rf"^(?:\[CommandBlockCompanion\] )?Companion check: (?P<name>{PLAYER}) "
     r"(?P<result>passed|failed), modpack (?P<version>[\w.+?-]{1,32})$"
+)
+# The Companion mod's quest lines (companion/PROTOCOL.md). Only the server
+# itself can log them: a chat line starts "<Name>", /say "[Name]", /me "* Name".
+COMPANION_ID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+COMPANION_EVENTS_RE = re.compile(r"^(?:\[CommandBlockCompanion\] )?Companion events: on$")
+COMPANION_KILL_RE = re.compile(
+    rf"^(?:\[CommandBlockCompanion\] )?Companion event: kill (?P<uuid>{COMPANION_ID}) "
+    r"(?P<entity>[a-z0-9_.-]+:[a-z0-9_./-]+) (?P<name>[^\x00-\x1f]{1,64})$"
+)
+COMPANION_NPC_RE = re.compile(
+    rf"^(?:\[CommandBlockCompanion\] )?Companion event: npc (?P<uuid>{COMPANION_ID}) "
+    r"(?P<name>[^\x00-\x1f]{1,64})$"
+)
+COMPANION_STRUCTURE_RE = re.compile(
+    rf"^(?:\[CommandBlockCompanion\] )?Companion event: structure (?P<uuid>{COMPANION_ID}) "
+    r"(?P<structure>[a-z0-9_.-]+:[a-z0-9_./-]+) (?P<x>-?\d{1,9}) (?P<z>-?\d{1,9})$"
+)
+COMPANION_QUESTS_RE = re.compile(
+    rf"^(?:\[CommandBlockCompanion\] )?Companion quests: (?P<uuid>{COMPANION_ID})"
+    r"(?: (?P<words>[^\x00-\x1f]{1,100}))?$"
 )
 UUID_RE = re.compile(rf"^UUID of player (?P<name>{PLAYER}) is (?P<uuid>[0-9a-fA-F-]{{32,36}})")
 STOPPING_RE = re.compile(r"(Stopping the server|Stopping server|Saving worlds|Server closed)")
@@ -285,6 +308,7 @@ class ParsedSignals:
     # (name, the whole line) for a death or an advancement.
     player_died: tuple[str, str] | None = None
     advancement: tuple[str, str] | None = None
+    named_death: str | None = None  # a named mob's death message
     stopping: bool = False
     tps: float | None = None
     mspt: float | None = None
@@ -297,6 +321,15 @@ class ParsedSignals:
     list_header: tuple[int, int] | None = None
     # (name, passed, the modpack version they have or None): the Companion's check.
     companion_check: tuple[str, bool, str | None] | None = None
+    # The Companion's quest lines: it's reporting events, a kill
+    # (player id, mob type, mob name), an NPC talked to (player id, NPC name),
+    # a structure walked into (player id, structure id, where it starts: x, z)
+    # and /quests (player id, what followed).
+    companion_events: bool = False
+    companion_kill: tuple[str, str, str] | None = None
+    companion_npc: tuple[str, str] | None = None
+    companion_structure: tuple[str, str, int, int] | None = None
+    companion_quests: tuple[str, str] | None = None
     extras: dict = field(default_factory=dict)
 
 
@@ -368,6 +401,23 @@ def extract_signals(line: ConsoleLine, dialect: str = "java") -> ParsedSignals:
         sig.advancement = (m.group("name"), said)
     elif line.source == "stdout" and (m := DEATH_RE.match(said)):
         sig.player_died = (m.group("name"), said)
+    elif line.source == "stdout" and (m := NAMED_DEATH_RE.match(said)):
+        sig.named_death = m.group("said")
+    elif line.source == "stdout" and (m := COMPANION_KILL_RE.match(said)):
+        sig.companion_kill = (m.group("uuid"), m.group("entity"), m.group("name"))
+    elif line.source == "stdout" and (m := COMPANION_NPC_RE.match(said)):
+        sig.companion_npc = (m.group("uuid"), m.group("name"))
+    elif line.source == "stdout" and (m := COMPANION_STRUCTURE_RE.match(said)):
+        sig.companion_structure = (
+            m.group("uuid"),
+            m.group("structure"),
+            int(m.group("x")),
+            int(m.group("z")),
+        )
+    elif line.source == "stdout" and (m := COMPANION_QUESTS_RE.match(said)):
+        sig.companion_quests = (m.group("uuid"), m.group("words") or "")
+    elif line.source == "stdout" and COMPANION_EVENTS_RE.match(said):
+        sig.companion_events = True
     if STOPPING_RE.search(text):
         sig.stopping = True
     if m := MODS_LOADED_RE.search(text):

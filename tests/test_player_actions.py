@@ -108,7 +108,7 @@ async def test_an_action_is_sent_and_then_done_when_the_console_confirms(running
     monkeypatch.setattr(
         playeractions,
         "validate",
-        lambda cmd, confirm=False: checked.append(cmd) or real(cmd, confirm),
+        lambda cmd, confirm=False, **kw: checked.append(cmd) or real(cmd, confirm, **kw),
     )
     events = []
 

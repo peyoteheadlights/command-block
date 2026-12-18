@@ -75,15 +75,25 @@ class UndoRequest(BaseModel):
     change_id: int | None = None
 
 
+# How a mod change meets a running server: None (it must be stopped),
+# "live" (PlugManX reloads the plugin) or "restart" (stop, change, start).
+How = Literal["live", "restart"] | None
+
+
 class ModInstallRequest(BaseModel):
     project: str = Field(max_length=100)
     version_id: str | None = Field(default=None, max_length=200)
     allow_replace: bool = False
     install_dependencies: bool = False
+    how: How = None
 
 
 class ModFileRequest(BaseModel):
     filename: str = Field(max_length=180)
+
+
+class ModFileChangeRequest(ModFileRequest):
+    how: How = None
 
 
 class ModSideRequest(ModFileRequest):
@@ -138,6 +148,10 @@ class ModUpdateRequest(ModFileRequest):
     version_id: str | None = Field(default=None, max_length=200)
 
 
+class ModUpdateChangeRequest(ModUpdateRequest):
+    how: How = None
+
+
 class ModProjectRequest(BaseModel):
     project: str = Field(max_length=100)
 
@@ -149,6 +163,7 @@ class ModLinkRequest(BaseModel):
 class ModLinkAddRequest(BaseModel):
     version_id: str = Field(max_length=200)
     confirm: bool = False  # the "no site lists this file" warning was shown
+    how: How = None
 
 
 class UpdateAllRequest(BaseModel):
@@ -785,25 +800,145 @@ class DiscordLinkAnswer(BaseModel):
 
 
 class QuestReward(BaseModel):
-    kind: Literal["role", "item", "xp", "level_xp"]
+    kind: Literal[
+        "role",
+        "item",
+        "xp",
+        "level_xp",
+        "money",
+        "title",
+        "trophy",
+        "event_entry",
+        "double_hour",
+        "job_xp",
+        "job_pay_boost",
+        "claim_blocks",
+        "skill_xp",
+        "spell",
+    ]
     role_id: str | None = Field(None, pattern=r"^\d{5,25}$")
     item: str | None = Field(None, max_length=100)
     count: int | None = Field(None, ge=1, le=64)
     levels: int | None = Field(None, ge=1, le=30)
-    amount: int | None = Field(None, ge=1, le=500)
+    # Level XP up to 500, coins up to 10,000, job XP up to 100,000:
+    # agent/quests.py checks each, and only job XP may go past 10,000.
+    amount: int | None = Field(None, ge=1, le=100_000)
+    title: str | None = Field(None, max_length=40)
+    boss: str | None = Field(None, max_length=40)
+    event_id: int | None = Field(None, ge=1)
+    job: str | None = Field(None, max_length=60)
+    skill: str | None = Field(None, max_length=40)
+    percent: int | None = Field(None, ge=10, le=100)
+    minutes: int | None = Field(None, ge=5, le=120)
+
+    @model_validator(mode="after")
+    def job_xp_only_goes_past_10000(self) -> QuestReward:
+        if self.kind != "job_xp" and (self.amount or 0) > 10_000:
+            raise ValueError("amount can't be over 10,000")
+        return self
 
 
 class NewQuest(BaseModel):
     title: str = Field(max_length=200)
     details: str = Field("", max_length=600)
-    kind: Literal["stat", "advancement", "playtime", "joins", "items", "approval"]
+    kind: Literal[
+        "stat",
+        "advancement",
+        "playtime",
+        "joins",
+        "items",
+        "approval",
+        "streak",
+        "bounty",
+        "boss",
+        "event",
+        "card",
+        "job",
+        "claims",
+        "sales",
+        "town",
+        "skill",
+        "spells",
+        "npc",
+        "dungeon",
+    ]
     goal: str = Field("", max_length=100)
     count: int = Field(1, ge=1, le=100_000)
     repeat: Literal["once", "daily", "weekly", "monthly", "yearly"] = "once"
     ends: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
-    rewards: list[QuestReward] = Field(default_factory=list, max_length=4)
+    rewards: list[QuestReward] = Field(default_factory=list, max_length=5)
     # Made from a member's /quest suggest: that idea is answered and removed.
     suggestion_id: int | None = None
+
+
+class PlayerIdeas(BaseModel):
+    # "Let players suggest quests".
+    on: bool
+
+
+class GuideTurn(BaseModel):
+    on: bool
+
+
+class GuideSection(BaseModel):
+    # None: mark the section read as it is. Empty: Command Block's text again.
+    # Checked again in agent/playerguide.py (SECTION_MAX).
+    text: str | None = Field(None, max_length=2000)
+
+
+class SuggestedDismiss(BaseModel):
+    # A suggested quest's key ("kind|goal") from the quests page.
+    key: str = Field(max_length=300)
+
+
+class FeatureTurn(BaseModel):
+    on: bool
+    # Which option to use, for a feature that has more than one (like
+    # Origins for Races); left out keeps the feature's own.
+    mod: str | None = Field(None, max_length=40)
+
+
+class FeatureInstall(BaseModel):
+    card: str = Field(max_length=40)
+
+
+class FeatureSwap(BaseModel):
+    # mod: the option key to swap to, or null for the feature's own. Without
+    # confirm only the preview comes back; card: the download card's id when
+    # the preview had one.
+    mod: str | None = Field(None, max_length=40)
+    card: str | None = Field(None, max_length=40)
+    confirm: bool = False
+
+
+class MoneySettings(BaseModel):
+    # Left out: stays as it is. agent/coins.py checks each value.
+    name: str | None = Field(None, max_length=40)
+    daily_cap: int | None = None
+    shop: bool | None = None
+
+
+class MoneySource(BaseModel):
+    # The apps ask first in every mode; without confirm nothing moves.
+    source: str = Field(max_length=40)
+    confirm: bool = False
+
+
+class RaceIn(BaseModel):
+    # No key: a new race. agent/characters.py checks each value.
+    key: str | None = Field(None, max_length=40)
+    name: str = Field(max_length=40)
+    stats: dict[str, int] = Field(default_factory=dict)
+
+
+class RaceSettings(BaseModel):
+    races: list[RaceIn] = Field(max_length=12)
+    name_tag_only: bool = False
+
+
+class BossSummon(BaseModel):
+    boss: str = Field(max_length=40)
+    player: str = Field(max_length=17)
 
 
 class QuestAnswer(BaseModel):
@@ -818,6 +953,8 @@ class NewEvent(BaseModel):
     starts_at: float
     ends_at: float
     start_server: bool = False
+    # Only players with an entry from a quest reward can come (Events roleplay feature).
+    entry_only: bool = False
     rewards: list[QuestReward] = Field(default_factory=list, max_length=4)
 
 

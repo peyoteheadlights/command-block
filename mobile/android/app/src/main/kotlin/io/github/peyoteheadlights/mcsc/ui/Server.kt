@@ -32,7 +32,7 @@ import io.github.peyoteheadlights.mcsc.core.Store
 import kotlinx.coroutines.delay
 
 /** Seconds the phone waits after Restart is confirmed, so it can still be cancelled. */
-private const val RESTART_COUNTDOWN = 5
+internal const val RESTART_COUNTDOWN = 5
 
 /** One server, in its own color: what it's doing, who's playing, Start,
  * Stop and Restart (the last two ask first), its other screens, and the

@@ -28,6 +28,7 @@ import shutil
 import time
 import zipfile
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -58,8 +59,12 @@ from .jarinfo import (
 )
 from .modrinth import ModrinthClient
 from .sources import LABELS, AddonSource, SourceError, split
+from .spiget import SpigetClient
 
 log = logging.getLogger("msc.mods")
+
+# True while agent/mods/live.py makes a change with the server running.
+LIVE: ContextVar[bool] = ContextVar("live_plugin_change", default=False)
 
 JAR_EXT = {".jar"}
 # What can be added from a file or a link: mods and plugins, and datapacks.
@@ -199,6 +204,7 @@ class ModManager:
         self.hangar = HangarClient(config)
         self.github = GitHubReleases(config)
         self.curseforge = CurseForgeClient(config)
+        self.spiget = SpigetClient(server)
         self.deps = DependencyResolver(self)
         # One copy of each jar, shared by every server (agent/mods/store.py).
         self.store = store.for_config(db, config)
@@ -228,6 +234,11 @@ class ModManager:
         reason = wrong_loader_reason(info, self.server_type.accepts, self.server_type.name)
         if reason:
             raise ModError(reason + (" It wasn't installed." if discarded else ""))
+        if LIVE.get() and "paper" in info.loaders:
+            raise ModError(
+                f"{info.name or info.filename} is a Paper plugin (it has paper-plugin.yml), "
+                "which PlugManX can't load. Use Install and restart."
+            )
 
     # ------------------------------------------------------------------
     # where add-ons come from
@@ -240,11 +251,14 @@ class ModManager:
             raise ModError(
                 f"CurseForge here has mods for mod loaders, not {self.server_type.name}."
             )
+        if name == "spiget" and self.server_type.content != "plugins":
+            raise ModError(f"SpigotMC has plugins, not mods for {self.server_type.name}.")
         sites: dict[str, AddonSource] = {
             "modrinth": self.modrinth,
             "hangar": self.hangar,
             "github": self.github,
             "curseforge": self.curseforge,
+            "spiget": self.spiget,
         }
         if name not in sites:
             raise ModError("That add-on source isn't known.")
@@ -761,6 +775,8 @@ class ModManager:
         if self.server.state.value == "RESTART_PENDING":
             # The countdown could restart the server while a jar is half-written.
             raise ModError(f"An automatic restart is counting down. Cancel it before you {action}.")
+        if LIVE.get() and self.server.state.value == "ONLINE":
+            return  # agent/mods/live.py unloads and loads the plugins itself
         if self.server.running:
             raise ModError(
                 f"The server is {self.server.state.value.lower()}. Stop it before you {action}: "
@@ -786,8 +802,8 @@ class ModManager:
         depth: int = 0,
     ) -> dict[str, Any]:
         """Download and install a mod or plugin from Modrinth, or from
-        Hangar or CurseForge when ``project`` is "hangar:<id>" or
-        "curseforge:<id>". Returns what changed. A CurseForge mod its author
+        Hangar, CurseForge or SpigotMC when ``project`` is "hangar:<id>",
+        "curseforge:<id>" or "spiget:<id>". Returns what changed. A CurseForge mod its author
         keeps from other apps is put under "Needs you" (Blocked)."""
         self._require_content()
         self.require_server_offline(f"install a {self.word}")

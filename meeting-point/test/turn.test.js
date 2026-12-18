@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LIMITS } from "../src/config.js";
 import { forgetCachedUsage } from "../src/turn.js";
 import { fake, stubCloudflare, TURN_SERVERS } from "./fake-cloudflare.js";
-import { appPath, connect, connectAgent, newPc } from "./helpers.js";
+import { connect, connectApp, connectAgent, newPc } from "./helpers.js";
 
 const STUN_ONLY = [{ urls: LIMITS.stunUrls }];
 
@@ -12,7 +12,7 @@ beforeEach(() => stubCloudflare());
 afterEach(() => vi.restoreAllMocks());
 
 async function welcomeFor(pc) {
-  const app = await connect(appPath(pc.pcId));
+  const app = await connectApp(pc.pcId);
   return app.next();
 }
 

@@ -675,7 +675,10 @@ class Bot:
             names = self.server_names(gid)
             if not channel or not names:
                 continue
-            words = progress.board([(names[sid], quests.board(sid)) for sid in sorted(names)])
+            words = progress.board(
+                [(names[sid], quests.board(sid)) for sid in sorted(names)],
+                ideas=any(quests.ideas_on(sid) for sid in names),
+            )
             post = boards.get(channel) or {}
             if post.get("words") == words:
                 continue
@@ -2209,7 +2212,7 @@ async def quest_suggest(bot: Bot, call: Call) -> str:
 
 
 async def quest_create(bot: Bot, call: Call) -> str:
-    """/quest create, for Discord roles given "Quests and events": the same
+    """/quest create, for Discord roles given "Manage quests": the same
     checks as the apps, rewards only from the templates."""
     ctx = call.ctx
     assert ctx is not None

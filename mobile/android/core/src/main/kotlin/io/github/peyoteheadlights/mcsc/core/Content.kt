@@ -78,6 +78,25 @@ object Content {
     /** "Stop the server first" offers Stop only while Stop would work. */
     fun canStopHere(can: List<String>, canControl: Boolean): Boolean = canControl && "stop" in can
 
+    /**
+     * How a change can still be made while the server runs: "live" (Technical
+     * mode, PlugManX ready, the account may reload plugins, and not a Paper
+     * plugin or PlugManX itself) and "restart" (the account may Stop).
+     * Empty when the change waits for a stop.
+     */
+    fun ways(changes: Changes, technical: Boolean, live: LiveReload?, can: List<String>, canControl: Boolean, mod: Mod? = null): List<String> {
+        if (changes != Changes.STOP_FIRST) return emptyList()
+        val liveFits = technical && live?.ready == true && live.allowed &&
+            mod?.loader != "paper" && mod?.modId?.lowercase() != "plugmanx"
+        return listOfNotNull("live".takeIf { liveFits }, "restart".takeIf { canStopHere(can, canControl) })
+    }
+
+    /** What a change on a running server did, in the agent's words; empty after an ordinary change. */
+    fun ran(strings: Strings, result: RunningResult): List<String> = listOfNotNull(
+        result.loadedDetail,
+        strings.t("mods.live.not_started").takeIf { result.serverStarted == false },
+    )
+
     fun status(mod: Mod): StateWords = if (!mod.enabled) StateWords("mods.status_off", Tone.NEUTRAL) else when (mod.status) {
         "ok" -> StateWords("mods.status_ok", Tone.SUCCESS)
         "warn" -> StateWords("mods.status_warn", Tone.WARNING)

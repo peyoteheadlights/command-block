@@ -1360,6 +1360,9 @@ class Mod(Open):
         description="Where the mark came from: you, modpack, modrinth, curseforge, file, or "
         "unknown (nothing says; shown as Both, not sure)",
     )
+    used_by: list[str] = Field(
+        [], description="The Roleplay and Quests features that are on and use it, like Jobs"
+    )
 
 
 class ModProblem(ModIssue):
@@ -1466,6 +1469,15 @@ class OddSetup(Open):
     text: str
 
 
+class LiveReload(Open):
+    ready: bool = Field(description="PlugManX can reload plugins on this server now")
+    can_install: bool = Field(
+        description="PlugManX isn't installed but has a build for this server"
+    )
+    reason: str | None = Field(None, description="Why it isn't ready, when that helps")
+    allowed: bool = Field(description="This account may reload plugins on this server")
+
+
 class ModList(Open):
     mods: list[Mod]
     player_only: list[PlayerFile] = Field(
@@ -1490,6 +1502,7 @@ class ModList(Open):
     fit: ModFit | None = Field(None, description='The "Still fit?" card, null when nothing to show')
     modpack: LinkedModpack | None = Field(None, description="Null: not linked to a modpack")
     overlaps: list[Overlap] = []
+    live_reload: LiveReload | None = None
 
 
 class ModSideServer(Open):
@@ -3430,30 +3443,152 @@ class WhitelistHelp(Open):
 
 
 class QuestsPage(Open):
-    """Everything the Quests and events page shows for one server."""
+    """Everything the Roleplay and Quests page shows for one server."""
 
     quests: list[dict[str, Any]] = Field(
         description="Quests going on: id, title, details, kind, goal, count, repeat, ends_at, "
-        "rewards, period, joined, saved_at (null unless from the stats files) and members "
-        "(discord_id, name, progress, finished_at)"
+        "paused (why nothing is counted now, or null), rewards, period, joined (players), "
+        "saved_at (null unless from the stats files) and "
+        "members (uuid, discord_id of the member who joined for them, name, progress, "
+        "finished_at)"
     )
     claims: list[dict[str, Any]] = Field(
-        description="/quest done claims waiting: id, quest_id, title, discord_name, note, "
+        description="/quest done and !claim claims waiting: id, quest_id, title, discord_name, note, "
         "screenshot (null for none), created_at"
     )
     suggestions: list[dict[str, Any]] = Field(
-        description="/quest suggest ideas: id, discord_name, title, details, created_at"
+        description="Quest ideas from players, from Discord (/quest suggest) and the game "
+        "(!suggest, /quests suggest): id, discord_name (the Minecraft name for an idea from the "
+        "game), title, details, created_at"
+    )
+    player_ideas: bool = Field(
+        False, description='"Let players suggest quests": players can send quest ideas'
+    )
+    suggested: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description="Suggested quests from installed mods' advancements and items and from "
+        "Roleplay features that are on, only with goals this server can count: key (send it "
+        "to dismiss), title, details, kind, goal, count, repeat, from (the mod or feature)",
+    )
+    player_guide: dict[str, Any] = Field(
+        default_factory=dict,
+        description='"Give players a guide": on, why_not (why this server can\'t get the '
+        "written book, or null) and sections: key, title, text (what players read), generated "
+        "(Command Block's text), edited, review (new since the guide was turned on: kept out "
+        "of the book until someone saves it or marks it read)",
     )
     rewards: list[dict[str, Any]] = Field(
         description="Rewards not given yet, or sent without the server confirming: id, title, "
         "kind, value, state (waiting, sending, sent, failed), answer"
     )
     kinds: list[str] = Field(description="The quest kinds this server can check")
+    features: list[dict[str, Any]] = Field(
+        description="Every roleplay feature: key, name, sentence, built_in, mods, goals, "
+        "rewards, on, state (off, on or greyed), reason (why it's greyed, or null), locked "
+        "(why this account can't turn it on or off, or null) and options (other mods it can "
+        "use on a mods server, checked on Modrinth: key, name, sentence, reason, and state: "
+        "offered, greyed, unknown or in_use) and swap (the Mod used picker: uses (what it uses "
+        "now, or null while off), to (what it can be swapped to here with each player's data "
+        "carried over: key, or null for its own, and name) and not_moved (players whose data "
+        "moves when they next join))"
+    )
+    sets: list[dict[str, Any]] = Field(
+        description="The starter sets: key, name, sentence and features (names). Applying "
+        "one only ticks its features; each can be unticked afterwards"
+    )
+    skipped: list[dict[str, str]] | None = Field(
+        None,
+        description="After POST /quests/sets/{key} turned a set on without a card only: the "
+        "set's features that stay off here, name and reason",
+    )
+    money: dict[str, Any] = Field(
+        description="The Money settings: name (the owner's word for the coins), daily_cap (the "
+        "most coins one player gets from rewards in a day), shop (the coin shop is open), "
+        "shop_items (item, count, price), max_reward (the most coins one reward pays), "
+        "max_cap (the highest daily_cap allowed), rename_locked (why the name can't change, "
+        "or null) and shop_reason (why there's no coin shop on this server, or null)"
+    )
+    economy: dict[str, Any] = Field(
+        description="Where the money is kept: source (coins, or the economy plugin's key), "
+        "sources (the economy plugins Command Block can pay into and read back on this "
+        "server: key, name, sentence, reason why it can't be picked now or null), left "
+        "(players whose coins move when they next join) and check (players paid but not "
+        "checked, to look at by hand)"
+    )
+    moved: dict[str, Any] | None = Field(
+        None,
+        description="After POST /quests/money/source only: moved (how many players), left, "
+        "check and backup (the Before moving coins backup's name, or null)",
+    )
+    preview: dict[str, Any] | None = Field(
+        None,
+        description="After POST /quests/features/{key}/swap without confirm only: feature, "
+        "from, to, players (uuid, player, before, after, note: why it isn't carried "
+        "one-to-one, or null), notes, paused (titles of quests whose reward pauses after the "
+        "swap) and backup (the backup made first). card is set too when the new mod needs "
+        "downloading",
+    )
+    swapped: dict[str, Any] | None = Field(
+        None,
+        description="After POST /quests/features/{key}/swap with confirm only: to (the mod "
+        "used now), moved (how "
+        "many players), again (how many pick again), left (players moved when they next "
+        "join) and backup (its name, or null)",
+    )
+    titles: list[dict[str, Any]] = Field(
+        description="Titles players earned on this server: title, player, given_at"
+    )
+    bosses: list[dict[str, Any]] = Field(
+        description="The bosses Boss events can summon: key, name, trophy (the item id)"
+    )
+    entry_events: list[dict[str, Any]] = Field(
+        description="Entry-only events still coming up, for an event entry reward: id, title, "
+        "starts_at"
+    )
+    races: dict[str, Any] = Field(
+        description="Races: races (key, name, stats as percents), name_tag_only, note (why "
+        "stats can't change here, or null), origins (true when the Origins mod gives the races, "
+        "so these races aren't used), most (the biggest percent), stats (key, name) and "
+        "picks (uuid, player, race, picked_at)"
+    )
+    cards: list[dict[str, Any]] = Field(
+        description="Character cards: uuid, player, name, class, story"
+    )
+    said: str | None = Field(
+        None, description="After summoning a boss: what happened (POST /quests/bosses only)"
+    )
+    jobs: list[str] = Field(
+        [], description="The jobs a Jobs quest or reward can name here, lowercase"
+    )
+    skills: list[str] = Field(
+        [], description="The skills a Skills quest or skill XP reward can name here, lowercase"
+    )
+    spells: list[str] = Field(
+        [], description="The wands and spell books a spell reward can give here (item ids)"
+    )
+    card: dict[str, Any] | None = Field(
+        None,
+        description="After turning on a feature that needs a plugin or mod not here yet "
+        "(PUT /quests/features/{key} only): the download card, and the feature stays off "
+        "until POST /quests/features/{key}/install. id, feature, option (the option picked, or "
+        "null), name, problem (why it can't be installed, or null), already_here (names) and "
+        "mods (name, sentence, feature, license, loaders, source, page, players_need, "
+        "java_only (Bedrock players through Geyser can't join with it), size, version, "
+        "state: download or turn_on). After POST /quests/sets/{key} the card covers the "
+        "whole starter set, installed with POST /quests/sets/{key}/install, and also has set "
+        "(the set's key), turns_on (names of the features Install turns on) and skipped "
+        "(name, reason: features in the set that can't run here and stay off)",
+    )
     bot: bool = Field(description="The Discord bot is connected (needed for Discord roles)")
     guilds: list[dict[str, Any]] = Field(
         description="The Discord servers set up for this server: id, name, roles (id, name) "
         "and levels (as GET /discord/guilds/{id}/levels)"
     )
+    guide: str = Field(
+        description='What the "How quests work on this server" box explains: vanilla, '
+        "plugins, mods or bedrock"
+    )
+    crossplay: bool = Field(description="Bedrock players join this Java server through Geyser")
 
 
 class QuestScreenshot(Open):
@@ -3462,11 +3597,12 @@ class QuestScreenshot(Open):
 
 
 class EventsPage(Open):
-    """The events and polls on the Quests and events page for one server."""
+    """The events and polls on the Roleplay and Quests page for one server."""
 
     events: list[dict[str, Any]] = Field(
         description="Events coming up or ended in the last 8 days: id, title, details, kind "
-        "(advancement, online, approval), goal, starts_at, ends_at, start_server, rewards, "
+        "(advancement, online, approval), goal, starts_at, ends_at, start_server, entry_only (only players with an entry "
+        "can come), rewards, "
         "state (coming, on, counting, approving, ended, cancelled), answers (going, maybe, no "
         "counts), going (discord_id, discord_name, answer), attendance (discord_id, "
         "discord_name, minutes, attended, how: measured, suggested or fixed, fixed_by) and "
