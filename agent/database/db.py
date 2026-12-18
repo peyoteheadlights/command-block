@@ -1054,6 +1054,14 @@ MIGRATIONS: list[tuple[int, str]] = [
         ALTER TABLE quests ADD COLUMN choice INTEGER NOT NULL DEFAULT 0;
         """,
     ),
+    (
+        38,
+        """
+        -- Server goal: every player online counts toward one total, and
+        -- everyone who helped gets the rewards when the total is reached.
+        ALTER TABLE quests ADD COLUMN shared INTEGER NOT NULL DEFAULT 0;
+        """,
+    ),
 ]
 
 

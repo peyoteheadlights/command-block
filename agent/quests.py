@@ -63,6 +63,7 @@ from .minecraft.playeractions import (
     PlayerActionError,
     check_name,
 )
+from .servertypes.versions import version_key
 from .stats import advancement_done, raw_files
 
 if TYPE_CHECKING:
@@ -91,6 +92,9 @@ CHECKED = (
     "dungeon",
 )  # progress checked every minute
 REPEATS = ("once", "daily", "weekly", "monthly", "yearly")
+# What a server goal can count: numbers that add up across players.
+SHARED_KINDS = ("stat", "playtime", "joins", "bounty", "boss", "npc", "dungeon", "event")
+BOSSBAR_FROM = "1.13"  # Java's /bossbar
 # Days in a row a login streak can ask for: no more than its period holds.
 STREAK_MOST = {"once": 365, "yearly": 365, "monthly": 28, "weekly": 7}
 TITLE_MAX = 80
@@ -216,6 +220,10 @@ TELL = {
     "java": Action("tellraw {name} {words}", done=()),
     "bedrock": Action('tellraw "{name}" {words}', done=()),
 }
+# A server goal's progress bar on Java; {bar} is commandblock:goal_<id>.
+BAR_ADD = Action("bossbar add {bar} {words}", done=())
+BAR_SET = Action("bossbar set {bar} {what}", done=())
+BAR_REMOVE = Action("bossbar remove {bar}", done=())
 
 
 class QuestError(ValueError):
@@ -520,6 +528,16 @@ def check_quest(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:
     story = one_line(wanted.get("story"), DETAILS_MAX, "story")
     if (story or wanted.get("choice")) and after is None:
         raise QuestError("Story text and choices are for a quest that starts after another one.")
+    shared = bool(wanted.get("shared"))
+    if shared and kind not in SHARED_KINDS:
+        raise QuestError(
+            "A server goal adds up everyone's numbers, so it counts a stat, playtime, joins, "
+            "bounties, bosses, NPC talks, dungeons or events."
+        )
+    if shared and after is not None:
+        raise QuestError(
+            "Everyone works on a server goal at once, so it can't start after a quest."
+        )
     return {
         "title": title,
         "details": one_line(wanted.get("details"), DETAILS_MAX, "details"),
@@ -532,6 +550,7 @@ def check_quest(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:
         "after_id": int(after) if after is not None else None,
         "story": story,
         "choice": int(bool(wanted.get("choice"))),
+        "shared": int(shared),
     }
 
 
@@ -549,6 +568,8 @@ class Quests:
         self._heard: dict[tuple[str, str, str], float] = {}
         # quest id -> why its numbers couldn't be read at the last check
         self._cant_check: dict[int, str] = {}
+        # server goal id -> (server, total, players online) its bar last showed
+        self._bars: dict[int, tuple[str, int, int]] = {}
         self.coins = coins.Coins(self)
         self.extras = roleplay_extras.Extras(self)
         self.characters = characters.Characters(self)
@@ -627,6 +648,10 @@ class Quests:
             "period": period,
             "joined": int(joined["n"] if joined else 0),
             "saved_at": max(saved) if saved and quest["kind"] in FROM_FILES else None,
+            "total": min(sum(r["progress"] for r in rows), quest["count"])
+            if quest["shared"]
+            else None,
+            "helpers": sum(1 for r in rows if r["progress"] > 0),
             "members": [
                 {
                     "uuid": r["uuid"],
@@ -803,6 +828,9 @@ class Quests:
         Discord roles. Its waiting claims and their screenshots go."""
         quest = self.get(server_id, quest_id)
         self.db.execute("UPDATE quests SET ended_at = ? WHERE id = ?", (time.time(), quest["id"]))
+        ctx = self.core.servers.get(server_id)
+        if ctx is not None and quest["id"] in self._bars:
+            self.spawn(self._remove_bar(ctx, quest["id"]))
         for claim in self.db.query("SELECT * FROM quest_claims WHERE quest_id = ?", (quest["id"],)):
             self._drop_claim(claim)
         return quest
@@ -1025,6 +1053,8 @@ class Quests:
                 if ctx is None or roleplay.paused(ctx, quest):
                     continue  # paused: nothing counted, ended or dropped
                 period = period_of(quest["repeat"])
+                if quest["shared"]:
+                    await self._join_online(quest, ctx, period)
                 players = self.db.query(
                     "SELECT uuid, MAX(discord_id) AS discord_id FROM quest_progress "
                     "WHERE quest_id = ? GROUP BY uuid",
@@ -1060,8 +1090,10 @@ class Quests:
                             (now, saved_at, quest["id"], uuid, period),
                         )
                         changed = changed or now != row["progress"]
-                    if now >= quest["count"]:
+                    if now >= quest["count"] and not quest["shared"]:
                         changed = await self.finish(quest, ctx, uuid, period) or changed
+                if quest["shared"]:
+                    changed = await self._goal(quest, ctx, period) or changed
                 # Last period's unfinished rows say nothing any more.
                 self.db.execute(
                     "DELETE FROM quest_progress WHERE quest_id = ? AND period != ? "
@@ -1071,7 +1103,114 @@ class Quests:
             # Only the files of people still on a quest stay cached.
             for key in set(self._files) - self._read_since:
                 del self._files[key]
+            # Bars of server goals that ran out
+            going = {q["id"] for q in self.active() if q["shared"]}
+            for goal_id in set(self._bars) - going:
+                ctx = self.core.servers.get(self._bars[goal_id][0])
+                if ctx is not None:
+                    await self._remove_bar(ctx, goal_id)
+                else:
+                    del self._bars[goal_id]
         return changed
+
+    # -- server goals ------------------------------------------------------------------
+    async def _join_online(self, quest: dict[str, Any], ctx: ServerContext, period: str) -> None:
+        """Everyone online is on a server goal: their row counts from now."""
+        for player in self.db.query(
+            "SELECT p.uuid, (SELECT discord_id FROM discord_links l WHERE l.uuid = p.uuid) "
+            "AS discord_id FROM players p WHERE p.server_id = ? AND p.online = 1",
+            (ctx.server_id,),
+        ):
+            await self._row(quest, ctx, str(player["uuid"]), period, player["discord_id"])
+
+    def total(self, quest: dict[str, Any], period: str) -> int:
+        row = self.db.query_one(
+            "SELECT COALESCE(SUM(progress), 0) AS n FROM quest_progress "
+            "WHERE quest_id = ? AND period = ?",
+            (quest["id"], period),
+        )
+        return int(row["n"] if row else 0)
+
+    async def _goal(self, quest: dict[str, Any], ctx: ServerContext, period: str) -> bool:
+        """A server goal's total: when it gets there, everyone who helped
+        this period finishes together. The bar shows how far it is."""
+        total = self.total(quest, period)
+        reached = (
+            self.db.query_one(
+                "SELECT 1 FROM quest_progress WHERE quest_id = ? AND period = ? "
+                "AND finished_at IS NOT NULL",
+                (quest["id"], period),
+            )
+            is not None
+        )
+        changed = False
+        if not reached and total >= quest["count"]:
+            for helper in self.db.query(
+                "SELECT uuid FROM quest_progress WHERE quest_id = ? AND period = ? "
+                "AND progress > 0 ORDER BY progress DESC",
+                (quest["id"], period),
+            ):
+                changed = await self.finish(quest, ctx, helper["uuid"], period) or changed
+            reached = changed
+        if reached:
+            if quest["id"] in self._bars:
+                await self._remove_bar(ctx, quest["id"])
+        else:
+            await self._show_bar(ctx, quest, total)
+        return changed
+
+    @staticmethod
+    def _has_bar(ctx: ServerContext) -> bool:
+        version = ctx.server.mc_version
+        return (
+            ctx.config.server_type.dialect != "bedrock"
+            and bool(version)
+            and version_key(str(version)) >= version_key(BOSSBAR_FROM)
+        )
+
+    async def _show_bar(self, ctx: ServerContext, quest: dict[str, Any], total: int) -> None:
+        """Java's bossbar for a server goal, sent again only when the total
+        or the players online changed (new players see it then)."""
+        if not self._has_bar(ctx):
+            return
+        row = self.db.query_one(
+            "SELECT COUNT(*) AS n FROM players WHERE server_id = ? AND online = 1",
+            (ctx.server_id,),
+        )
+        online = int(row["n"] if row else 0)
+        shown = self._bars.get(quest["id"])
+        if shown == (ctx.server_id, total, online):
+            return
+        bar = f"commandblock:goal_{quest['id']}"
+        title = NOT_SENDABLE_RE.sub("", f"Together: {quest['title']}")
+        commands = [
+            (BAR_SET, f"value {min(total, quest['count'])}"),
+            (BAR_SET, "players @a"),
+        ]
+        if shown is None:  # first time since the agent started: made if it isn't there
+            commands[:0] = [
+                (BAR_ADD, json.dumps({"text": title})),
+                (BAR_SET, "color green"),
+                (BAR_SET, f"max {quest['count']}"),
+            ]
+        try:
+            for action, part in commands:
+                command = action.command.format(bar=bar, words=part, what=part)
+                await ctx.player_actions.send_built("server_goal", "", command, action)
+        except (PlayerActionError, CommandError) as exc:
+            log.warning("couldn't show the server goal bar on %s: %s", ctx.name, exc)
+            return
+        self._bars[quest["id"]] = (ctx.server_id, total, online)
+
+    async def _remove_bar(self, ctx: ServerContext, goal_id: int) -> None:
+        self._bars.pop(goal_id, None)
+        if not self._has_bar(ctx):
+            return
+        command = BAR_REMOVE.command.format(bar=f"commandblock:goal_{goal_id}")
+        try:
+            await ctx.player_actions.send_built("server_goal", "", command, BAR_REMOVE)
+        except (PlayerActionError, CommandError) as exc:
+            log.warning("couldn't remove the server goal bar on %s: %s", ctx.name, exc)
 
     async def finish(
         self, quest: dict[str, Any], ctx: ServerContext, uuid: str, period: str
@@ -1084,7 +1223,7 @@ class Quests:
         done = self.db.execute(
             "UPDATE quest_progress SET finished_at = ?, progress = MAX(progress, ?) "
             "WHERE quest_id = ? AND uuid = ? AND period = ? AND finished_at IS NULL",
-            (time.time(), quest["count"], quest["id"], uuid, period),
+            (time.time(), 0 if quest["shared"] else quest["count"], quest["id"], uuid, period),
         )
         if not done.rowcount:
             return False
@@ -1140,7 +1279,12 @@ class Quests:
         )
         if player and player["online"]:
             notes += self.opened_by(quest, uuid)
-            for words in [f"You finished quest {quest['id']}: {quest['title']}!", *notes]:
+            done_words = (
+                f"The server reached goal {quest['id']}: {quest['title']}! You helped."
+                if quest["shared"]
+                else f"You finished quest {quest['id']}: {quest['title']}!"
+            )
+            for words in [done_words, *notes]:
                 self.spawn(self.whisper(ctx, player["username"], words))
         await ctx.bus.publish(
             Event(
@@ -1568,6 +1712,11 @@ class Quests:
         current = row is not None and row["period"] == period_of(quest["repeat"])
         if roleplay.paused(ctx, quest):
             where = "paused"
+        elif quest["shared"]:
+            total = self.total(quest, period_of(quest["repeat"]))
+            where = (
+                "reached" if total >= quest["count"] else f"together {total} of {quest['count']}"
+            )
         elif row is None and self.locked(quest, [uuid]):
             where = "locked"
         elif row is None:

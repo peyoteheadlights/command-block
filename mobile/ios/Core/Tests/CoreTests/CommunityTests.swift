@@ -130,6 +130,25 @@ final class CommunityTests: XCTestCase {
         XCTAssertEqual(Community.questBody(form)["choice"], .bool(true))
     }
 
+    func testAServerGoalIsSentOnlyForAQuestThatStartsAtOnce() {
+        var form = QuestForm()
+        form.title = "Iron"
+        XCTAssertEqual(Community.questBody(form)["shared"], .bool(false))
+        form.shared = true
+        XCTAssertEqual(Community.questBody(form)["shared"], .bool(true))
+        form.after = 3
+        XCTAssertEqual(Community.questBody(form)["shared"], .bool(false))
+    }
+
+    func testAServerGoalShowsEveryonesTotalAndHowManyHelped() throws {
+        let page = try decode(QuestsPage.self, #"""
+        {"quests": [{"id": 1, "title": "Iron", "kind": "joins", "count": 20, "shared": true, "total": 7, "helpers": 2}]}
+        """#)
+        let goal = try XCTUnwrap(page.quests.first)
+        XCTAssertEqual(Community.goalLine(s, goal), "Together: 7 of 20 (2 helping)")
+        XCTAssertTrue(Community.questLine(s, goal, roles: [:]).hasPrefix("server goal"))
+    }
+
     func testAQuestCanHaveALastDayTypedLikeTheDesktops() {
         var form = QuestForm()
         form.title = "x"

@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
@@ -140,6 +141,12 @@ private fun LazyListScope.questsPart(
             Item("${quest.id}. ${quest.title}", subtitle = Community.questLine(vm.strings, quest, roles, page.money.name))
             if (quest.details.isNotBlank()) Note(quest.details, color = LocalColors.current.text3)
             if (quest.story.isNotBlank()) Note(t("quests.story_told", "story" to quest.story), color = LocalColors.current.text3)
+            Community.goalLine(vm.strings, quest)?.let { line ->
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    LinearProgressIndicator(progress = { ((quest.total ?: 0).toFloat() / quest.count.coerceAtLeast(1)).coerceAtMost(1f) }, modifier = Modifier.fillMaxWidth())
+                    Text(line)
+                }
+            }
             Note(Community.membersLine(vm.strings, quest), color = LocalColors.current.text3)
             quest.paused?.let { Note(it, color = LocalColors.current.warning) }
             Buttons(listOf(Press(t("quests.end"), { onEnd(quest) }, danger = true)), quests.busy != null)
@@ -306,7 +313,7 @@ private fun NewQuest(quests: QuestPages, page: QuestsPage, form: QuestForm, onCh
                     onChange(form.copy(repeat = it))
                 }
                 val none = "" to t("quests.starts_after_none")
-                Picker(
+                if (!form.shared) Picker(
                     t("quests.starts_after"),
                     page.quests.firstOrNull { it.id == form.after }?.let { "${it.id}. ${it.title}" } ?: none.second,
                     listOf(none) + page.quests.map { "${it.id}" to "${it.id}. ${it.title}" },
@@ -316,6 +323,10 @@ private fun NewQuest(quests: QuestPages, page: QuestsPage, form: QuestForm, onCh
                     Item(t("quests.choice"), trailing = { Switch(checked = form.choice, onCheckedChange = { onChange(form.copy(choice = it)) }) })
                 }
                 Text(t("quests.chain_hint"), color = colors.text3)
+                if (form.after == null) {
+                    Item(t("quests.shared"), trailing = { Switch(checked = form.shared, onCheckedChange = { onChange(form.copy(shared = it)) }) })
+                    Text(t("quests.shared_hint"), color = colors.text3)
+                }
                 Text(t("quests.rewards_title"), color = colors.text)
                 Text(t("quests.rewards_hint"), color = colors.text3)
                 if (page.bot && roles.isNotEmpty()) {

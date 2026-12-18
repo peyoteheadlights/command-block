@@ -110,6 +110,21 @@ class CommunityTest {
     }
 
     @Test
+    fun `a server goal is sent only for a quest that starts at once`() {
+        assertEquals("true", Community.questBody(QuestForm(title = "Iron", shared = true))["shared"]!!.jsonPrimitive.content)
+        assertEquals("false", Community.questBody(QuestForm(title = "Iron", shared = true, after = 3))["shared"]!!.jsonPrimitive.content)
+        assertEquals("false", Community.questBody(QuestForm(title = "Iron"))["shared"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `a server goal shows everyone's total and how many helped`() {
+        val goal = quests.quests.single().copy(shared = true, total = 7, helpers = 2, count = 20)
+        assertEquals("Together: 7 of 20 (2 helping)", Community.goalLine(strings, goal))
+        assertTrue(Community.questLine(strings, goal, quests.roleNames).startsWith("server goal"))
+        assertEquals(null, Community.goalLine(strings, quests.quests.single()))
+    }
+
+    @Test
     fun `a quest can have a last day, typed like the desktop's`() {
         assertEquals("2026-12-31", Community.questBody(QuestForm(title = "x", lastDay = " 2026-12-31 "))["ends"]!!.jsonPrimitive.content)
         assertEquals(JsonNull, Community.questBody(QuestForm(title = "x"))["ends"])

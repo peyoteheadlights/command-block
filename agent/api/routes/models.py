@@ -871,6 +871,8 @@ class NewQuest(BaseModel):
     after: int | None = Field(None, ge=1)
     story: str = Field("", max_length=600)
     choice: bool = False
+    # A server goal: everyone online adds to one total.
+    shared: bool = False
     # Made from a member's /quest suggest: that idea is answered and removed.
     suggestion_id: int | None = None
 

@@ -335,9 +335,15 @@ public struct Quest: Decodable, Equatable, Sendable, Identifiable {
     public var story: String
     /// A player takes only one of the choices that start after the same quest.
     public var choice: Bool
+    /// A server goal: everyone online adds to one total.
+    public var shared: Bool
+    /// A server goal's total this period, or nil for a quest of its own.
+    public var total: Int?
+    /// Players who added to it this period.
+    public var helpers: Int
 
     enum CodingKeys: String, CodingKey {
-        case id, title, details, kind, goal, count, rewards, joined, members, paused, story, choice
+        case id, title, details, kind, goal, count, rewards, joined, members, paused, story, choice, shared, total, helpers
         case repeatEvery = "repeat"
         case endsAt = "ends_at"
         case savedAt = "saved_at"
@@ -362,6 +368,9 @@ public struct Quest: Decodable, Equatable, Sendable, Identifiable {
         afterId = c.maybe(.afterId)
         story = c.value(.story, "")
         choice = c.value(.choice, false)
+        shared = c.value(.shared, false)
+        total = c.maybe(.total)
+        helpers = c.value(.helpers, 0)
     }
 }
 
@@ -1328,6 +1337,8 @@ public struct QuestForm: Equatable, Sendable {
     public var after: Int64? = nil
     public var story = ""
     public var choice = false
+    /// A server goal; it can't start after another quest.
+    public var shared = false
     // Roleplay rewards: each is sent only while its feature is on.
     public var money = 0
     public var rewardTitle = ""
@@ -1471,6 +1482,7 @@ public enum Community {
     /// The quest's line under its title: what to do, how often, until when, its rewards.
     public static func questLine(_ strings: Strings, _ quest: Quest, roles: [String: String], money: String = "Coins") -> String {
         var parts = [taskWords(strings, quest)]
+        if quest.shared { parts.insert(strings.t("quests.server_goal"), at: 0) }
         if quest.repeatEvery != "once" { parts.append(strings.t("quests.repeat.\(quest.repeatEvery)")) }
         if let ends = quest.endsAt { parts.append(strings.t("quests.until", ["time": Display.dateTime(strings, ends - 60)])) }
         if let after = quest.afterId {
@@ -1480,6 +1492,12 @@ public enum Community {
         let given = quest.rewards.map { rewardWords(strings, $0, roles: roles, money: money) }
         parts.append(strings.t("quests.rewards", ["rewards": given.isEmpty ? strings.t("quests.no_reward") : given.joined(separator: ", ")]))
         return parts.joined(separator: " · ")
+    }
+
+    /// A server goal's shared total, or nil for a quest of its own.
+    public static func goalLine(_ strings: Strings, _ quest: Quest) -> String? {
+        guard quest.shared else { return nil }
+        return strings.t("quests.together", ["total": quest.total ?? 0, "count": quest.count, "n": quest.helpers])
     }
 
     /// One step of a chain, set in by how deep it is.
@@ -1608,6 +1626,7 @@ public enum Community {
             "after": form.after.map { .number(Double($0)) } ?? .null,
             "story": .string(form.after == nil ? "" : form.story.trimmingCharacters(in: .whitespaces)),
             "choice": .bool(form.after != nil && form.choice),
+            "shared": .bool(form.after == nil && form.shared),
         ]
     }
 

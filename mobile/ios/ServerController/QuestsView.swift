@@ -157,6 +157,10 @@ struct QuestsView: View {
                 if !quest.story.isEmpty {
                     Hint(text: model.t("quests.story_told", ["story": quest.story]), palette: palette)
                 }
+                if let goal = Community.goalLine(model.strings, quest) {
+                    ProgressView(value: Double(min(quest.total ?? 0, quest.count)), total: Double(max(quest.count, 1)))
+                    Hint(text: goal, palette: palette)
+                }
                 Hint(text: Community.membersLine(model.strings, quest), palette: palette)
                 if let paused = quest.paused {
                     Text(hiding: paused).font(.footnote).foregroundStyle(palette.tone(.warning))
@@ -483,15 +487,21 @@ private struct NewQuestCard: View {
                 Picker(model.t("quests.repeat"), selection: $form.repeatEvery) {
                     ForEach(Community.REPEATS, id: \.self) { Text(model.t("quests.repeat_pick.\($0)")).tag($0) }
                 }
-                Picker(model.t("quests.starts_after"), selection: $form.after) {
-                    Text(model.t("quests.starts_after_none")).tag(Int64?.none)
-                    ForEach(page.quests) { quest in Text(hiding: "\(quest.id). \(quest.title)").tag(Optional(quest.id)) }
+                if !form.shared {
+                    Picker(model.t("quests.starts_after"), selection: $form.after) {
+                        Text(model.t("quests.starts_after_none")).tag(Int64?.none)
+                        ForEach(page.quests) { quest in Text(hiding: "\(quest.id). \(quest.title)").tag(Optional(quest.id)) }
+                    }
                 }
                 if form.after != nil {
                     field("quests.story", $form.story, 300)
                     Toggle(model.t("quests.choice"), isOn: $form.choice)
                 }
                 Hint(text: model.t("quests.chain_hint"), palette: palette)
+                if form.after == nil {
+                    Toggle(model.t("quests.shared"), isOn: $form.shared)
+                    Hint(text: model.t("quests.shared_hint"), palette: palette)
+                }
                 Text(model.t("quests.rewards_title")).foregroundStyle(palette.textPrimary)
                 Hint(text: model.t("quests.rewards_hint"), palette: palette)
                 if page.bot && !roles.isEmpty {

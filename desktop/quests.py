@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPlainTextEdit,
+    QProgressBar,
     QPushButton,
     QSpinBox,
     QVBoxLayout,
@@ -583,6 +584,8 @@ class QuestsPage(Page):
             parts.append(text(f"quests.repeat.{q['repeat']}"))
         if q.get("ends_at"):
             parts.append(text("quests.until", time=clock(q["ends_at"] - 60)))
+        if q.get("shared"):
+            parts.insert(0, text("quests.server_goal"))
         if q.get("after_id"):
             parts.append(text("quests.starts_after_n", id=q["after_id"]))
             if q.get("choice"):
@@ -594,6 +597,8 @@ class QuestsPage(Page):
             words.addWidget(label(q["details"], "muted"))
         if q.get("story"):
             words.addWidget(label(text("quests.story_told", story=q["story"]), "muted"))
+        if q.get("shared"):
+            words.addWidget(self.goal_bar(q))
         members = q.get("members") or []
         done = [m["name"] or m["discord_id"] for m in members if m.get("finished_at")]
         going = [
@@ -617,6 +622,23 @@ class QuestsPage(Page):
         end.clicked.connect(lambda _=False: self.end(q))
         h.addWidget(end, 0, Qt.AlignmentFlag.AlignTop)
         return row
+
+    @staticmethod
+    def goal_bar(q: dict) -> QProgressBar:
+        """A server goal's total, shared by everyone who helped."""
+        bar = QProgressBar()
+        bar.setRange(0, q["count"])
+        bar.setValue(q.get("total") or 0)
+        bar.setFormat(
+            text(
+                "quests.together",
+                total=q.get("total") or 0,
+                count=q["count"],
+                n=q.get("helpers", 0),
+            )
+        )
+        bar.setAccessibleName(bar.format())
+        return bar
 
     def chain_line(self, c: dict) -> QLabel:
         """One step of a chain, set in by how deep it is."""
@@ -809,6 +831,8 @@ class QuestsPage(Page):
         self.story = QLineEdit()
         self.story.setMaxLength(300)
         self.choice = QCheckBox(text("quests.choice"))
+        self.shared = QCheckBox(text("quests.shared"))
+        self.shared.toggled.connect(self.after_changed)
         self.after.currentIndexChanged.connect(self.after_changed)
         fields: list[tuple[str, QWidget]] = [
             ("quests.title", self.title),
@@ -837,6 +861,9 @@ class QuestsPage(Page):
         self.choice.setAccessibleName(text("quests.choice"))
         layout.addWidget(self.choice)
         layout.addWidget(label(text("quests.chain_hint"), "muted"))
+        self.shared.setAccessibleName(text("quests.shared"))
+        layout.addWidget(self.shared)
+        layout.addWidget(label(text("quests.shared_hint"), "muted"))
 
         layout.addWidget(label(text("quests.rewards_title"), "step"))
         layout.addWidget(label(text("quests.rewards_hint"), "muted"))
@@ -875,10 +902,13 @@ class QuestsPage(Page):
         self.after_changed()
 
     def after_changed(self, _index: int = 0) -> None:
-        """Story text and choice only go with a quest that starts after another."""
+        """Story text and choice only go with a quest that starts after
+        another; a server goal is open to everyone from the start."""
         chained = self.after.currentData() is not None
         self.story.setEnabled(chained)
         self.choice.setEnabled(chained)
+        self.shared.setEnabled(not chained)
+        self.after.setEnabled(not self.shared.isChecked())
 
     def kind_changed(self, _index: int = 0) -> None:
         kind = self.kind.currentData() or "playtime"
@@ -925,6 +955,7 @@ class QuestsPage(Page):
             "after": self.after.currentData(),
             "story": self.story.text() if self.story.isEnabled() else "",
             "choice": self.choice.isEnabled() and self.choice.isChecked(),
+            "shared": self.shared.isEnabled() and self.shared.isChecked(),
         }
 
         def done(data: dict) -> None:
@@ -935,6 +966,7 @@ class QuestsPage(Page):
             self.rewards.clear()
             self.ends_on.setChecked(False)
             self.choice.setChecked(False)
+            self.shared.setChecked(False)
             self.say(text("quests.made"))
             self.show_quests(data)
 

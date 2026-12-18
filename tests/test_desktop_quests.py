@@ -572,3 +572,25 @@ def test_a_quest_starts_after_another_and_the_chain_is_shown(qapp, quests_page):
     assert "Quest chains" in text and "opens after quest 1" in text
     assert "Told when it opens: Now make it yours." in text
     assert story.text() == ""  # the form is empty again
+
+
+def test_a_server_goal_is_made_and_shows_its_shared_bar(qapp, quests_page):
+    window, page, core = quests_page
+    title = named(page, QtWidgets.QLineEdit, "Title")
+    kind = named(page, QtWidgets.QComboBox, "What players do")
+    shared = named(page, QtWidgets.QCheckBox, "Server goal: everyone online works on it together")
+    after = named(page, QtWidgets.QComboBox, "Starts after")
+    title.setText("Mine iron together")
+    kind.setCurrentIndex(kind.findData("joins"))
+    shared.setChecked(True)
+    assert not after.isEnabled()  # a server goal can't wait for another quest
+    button(page, "Make quest").click()
+    wait_for_window(qapp, lambda: "1. Mine iron together" in shown_text(page))
+    assert "server goal" in shown_text(page)
+    bar = next(
+        b
+        for b in page.findChildren(QtWidgets.QProgressBar)
+        if b.accessibleName().startswith("Together")
+    )
+    assert bar.value() == 0 and bar.text() == "Together: 0 of 1 (0 helping)"
+    assert not shared.isChecked() and after.isEnabled()  # the form is empty again

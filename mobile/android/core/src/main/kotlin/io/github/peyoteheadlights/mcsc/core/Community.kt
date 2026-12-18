@@ -188,6 +188,12 @@ data class Quest(
     val story: String = "",
     /** A player takes only one of the choices that start after the same quest. */
     val choice: Boolean = false,
+    /** A server goal: everyone online adds to one total. */
+    val shared: Boolean = false,
+    /** A server goal's total this period, or null for a quest of its own. */
+    val total: Long? = null,
+    /** Players who added to it this period. */
+    val helpers: Int = 0,
 )
 
 /** One step of a quest chain; depth 0 is the first step. */
@@ -595,6 +601,8 @@ data class QuestForm(
     val after: Long? = null,
     val story: String = "",
     val choice: Boolean = false,
+    /** A server goal; it can't start after another quest. */
+    val shared: Boolean = false,
     // Roleplay rewards: each is sent only while its feature is on.
     val money: Int = 0,
     val rewardTitle: String = "",
@@ -731,6 +739,7 @@ object Community {
     /** The quest's line under its title: what to do, how often, until when, its rewards. */
     fun questLine(strings: Strings, quest: Quest, roles: Map<String, String>, money: String = "Coins"): String {
         val parts = mutableListOf(taskWords(strings, quest))
+        if (quest.shared) parts.add(0, strings.t("quests.server_goal"))
         if (quest.repeat != "once") parts += strings.t("quests.repeat.${quest.repeat}")
         quest.endsAt?.let { parts += strings.t("quests.until", "time" to Display.dateTime(strings, it - 60)) }
         quest.afterId?.let { parts += strings.t("quests.starts_after_n", "id" to it) }
@@ -739,6 +748,11 @@ object Community {
         parts += strings.t("quests.rewards", "rewards" to (given.joinToString(", ").ifEmpty { strings.t("quests.no_reward") }))
         return parts.joinToString(" · ")
     }
+
+    /** A server goal's shared total, or null for a quest of its own. */
+    fun goalLine(strings: Strings, quest: Quest): String? =
+        if (!quest.shared) null
+        else strings.t("quests.together", "total" to (quest.total ?: 0), "count" to quest.count, "n" to quest.helpers)
 
     /** One step of a chain, set in by how deep it is. */
     fun chainLine(strings: Strings, step: ChainStep): String {
@@ -844,6 +858,7 @@ object Community {
         put("after", form.after?.let(::JsonPrimitive) ?: JsonNull)
         put("story", if (form.after != null) form.story.trim() else "")
         put("choice", form.after != null && form.choice)
+        put("shared", form.after == null && form.shared)
     }
 
     /** The download card's words: each mod with its facts, then what Install turns on. */

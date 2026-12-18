@@ -3451,7 +3451,8 @@ class QuestsPage(Open):
         "saved_at (null unless from the stats files) and "
         "members (uuid, discord_id of the member who joined for them, name, progress, "
         "finished_at), after_id (the quest it starts after, or null), story (told to a player "
-        "when it opens) and choice (one path of a branch)"
+        "when it opens), choice (one path of a branch), shared (a server goal: everyone "
+        "online adds to one total) and total (a server goal's total this period, else null)"
     )
     chains: list[dict[str, Any]] = Field(
         default_factory=list,
