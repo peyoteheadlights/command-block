@@ -98,6 +98,18 @@ class CommunityTest {
     }
 
     @Test
+    fun `story and choice go only with a quest that starts after another`() {
+        val chained = Community.questBody(QuestForm(title = "Home", after = 3, story = " Build it. ", choice = true))
+        assertEquals("3", chained["after"]!!.jsonPrimitive.content)
+        assertEquals("Build it.", chained["story"]!!.jsonPrimitive.content)
+        assertEquals("true", chained["choice"]!!.jsonPrimitive.content)
+        val alone = Community.questBody(QuestForm(title = "Home", story = "Build it.", choice = true))
+        assertEquals(JsonNull, alone["after"])
+        assertEquals("", alone["story"]!!.jsonPrimitive.content)
+        assertEquals("false", alone["choice"]!!.jsonPrimitive.content)
+    }
+
+    @Test
     fun `a quest can have a last day, typed like the desktop's`() {
         assertEquals("2026-12-31", Community.questBody(QuestForm(title = "x", lastDay = " 2026-12-31 "))["ends"]!!.jsonPrimitive.content)
         assertEquals(JsonNull, Community.questBody(QuestForm(title = "x"))["ends"])

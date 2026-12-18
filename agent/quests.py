@@ -514,6 +514,12 @@ def check_quest(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:
                 roleplay_extras.entry_event(ctx, reward["event_id"])
             except roleplay_extras.ExtrasError as exc:
                 raise QuestError(str(exc)) from None
+    after = wanted.get("after")
+    if after is not None and (not str(after).isdigit() or len(str(after)) > 9):
+        raise QuestError("Pick the quest this one starts after.")
+    story = one_line(wanted.get("story"), DETAILS_MAX, "story")
+    if (story or wanted.get("choice")) and after is None:
+        raise QuestError("Story text and choices are for a quest that starts after another one.")
     return {
         "title": title,
         "details": one_line(wanted.get("details"), DETAILS_MAX, "details"),
@@ -523,6 +529,9 @@ def check_quest(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:
         "repeat": repeat,
         "ends_at": end_of(wanted.get("ends")),
         "rewards": rewards,
+        "after_id": int(after) if after is not None else None,
+        "story": story,
+        "choice": int(bool(wanted.get("choice"))),
     }
 
 
@@ -669,11 +678,81 @@ class Quests:
         )
         return int(row["n"] if row else 0)
 
+    # -- chains ----------------------------------------------------------------------
+    def locked(self, quest: dict[str, Any], uuids: list[str]) -> str | None:
+        """Why none of these accounts can take the quest yet, or None: the
+        quest it starts after isn't finished, or (a choice) another quest
+        of the same choice was taken."""
+        if quest.get("after_id") is None or not uuids:
+            return None
+        marks = ",".join("?" * len(uuids))
+        if quest["choice"]:
+            taken = self.db.query_one(
+                f"SELECT q.id, q.title FROM quests q JOIN quest_progress p ON p.quest_id = q.id "
+                f"WHERE q.after_id = ? AND q.choice = 1 AND q.id != ? AND p.uuid IN ({marks}) "
+                "LIMIT 1",
+                (quest["after_id"], quest["id"], *uuids),
+            )
+            if taken:
+                return f"You took quest {taken['id']}: {taken['title']}, so this path is closed."
+        if self.db.query_one(
+            f"SELECT 1 FROM quest_progress WHERE quest_id = ? AND uuid IN ({marks}) "
+            "AND finished_at IS NOT NULL LIMIT 1",
+            (quest["after_id"], *uuids),
+        ):
+            return None
+        before = self.db.query_one("SELECT title FROM quests WHERE id = ?", (quest["after_id"],))
+        title = before["title"] if before else ""
+        return f"Quest {quest['id']} opens after you finish quest {quest['after_id']}: {title}."
+
+    def opened_by(self, quest: dict[str, Any], uuid: str) -> list[str]:
+        """What to tell a player who just finished ``quest`` (once, the
+        first time): the quests that start after it, with their story."""
+        if self.db.query_one(
+            "SELECT 1 FROM quest_progress WHERE quest_id = ? AND uuid = ? "
+            "AND finished_at IS NOT NULL AND period != ?",
+            (quest["id"], uuid, period_of(quest["repeat"])),
+        ):
+            return []
+        nexts = [q for q in self.active(quest["server_id"]) if q["after_id"] == quest["id"]]
+        lines = []
+        for q in nexts:
+            pick = " (pick one path)" if q["choice"] else ""
+            lines.append(f"Quest {q['id']} is open now: {q['title']}{pick}.")
+            if q["story"]:
+                lines.append(q["story"])
+        return lines
+
+    @staticmethod
+    def chains(quests: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The quests that are in a chain, in chain order: id, title,
+        depth (0 for the first step), choice."""
+        ids = {q["id"] for q in quests}
+        after = {q["id"]: q["after_id"] if q["after_id"] in ids else None for q in quests}
+        followed = {a for a in after.values() if a is not None}
+        out: list[dict[str, Any]] = []
+
+        def add(quest_id: int, depth: int) -> None:
+            q = next(q for q in quests if q["id"] == quest_id)
+            out.append(
+                {"id": q["id"], "title": q["title"], "depth": depth, "choice": bool(q["choice"])}
+            )
+            for q2 in quests:
+                if after[q2["id"]] == quest_id:
+                    add(q2["id"], depth + 1)
+
+        for q in quests:
+            if after[q["id"]] is None and q["id"] in followed:
+                add(q["id"], 0)
+        return out
+
     # -- making and ending ------------------------------------------------------------
     async def make(self, ctx: ServerContext, wanted: dict[str, Any], by: str) -> dict[str, Any]:
         quest = check_quest(ctx, wanted)
         if len(self.active(ctx.server_id)) >= MAX_ACTIVE:
             raise QuestError(f"{ctx.name} has {MAX_ACTIVE} quests going on. End one first.")
+        if quest["after_id"] is not None:
+            self.get(ctx.server_id, quest["after_id"])
         suggestion = wanted.get("suggestion_id")
         asked = self.drop_suggestion(ctx.server_id, suggestion) if suggestion else None
         made = self.db.insert(
@@ -701,6 +780,23 @@ class Quests:
             )
         )
         return found
+
+    async def add_chain(self, ctx: ServerContext, starter: roleplay.StarterSet, by: str) -> None:
+        """A starter set's quest chain, unless it's going on already or
+        there's no room for all of it."""
+        going = self.active(ctx.server_id)
+        if not starter.chain or any(q["title"] == starter.chain[0]["title"] for q in going):
+            return
+        if len(going) + len(starter.chain) > MAX_ACTIVE:
+            return
+        made: list[int] = []
+        try:
+            for step in starter.chain:
+                after = step.get("after")
+                wanted = {**step, "after": made[after] if after is not None else None}
+                made.append((await self.make(ctx, wanted, by))["id"])
+        except QuestError:
+            log.warning("couldn't add the %s quest chain on %s", starter.name, ctx.name)
 
     def end(self, server_id: str, quest_id: Any) -> dict[str, Any]:
         """Ended, not deleted: finished quests still count for stacked
@@ -756,6 +852,9 @@ class Quests:
             raise QuestError(
                 f"You're on quest {quest['id']} already. /quest progress shows how far you are."
             )
+        why = self.locked(quest, uuids)
+        if why:
+            raise QuestError(why)
         async with self._lock:
             for uuid in uuids:
                 await self._row(quest, ctx, uuid, period_of(quest["repeat"]), member)
@@ -1040,6 +1139,7 @@ class Quests:
             player["username"] if player else "Someone",
         )
         if player and player["online"]:
+            notes += self.opened_by(quest, uuid)
             for words in [f"You finished quest {quest['id']}: {quest['title']}!", *notes]:
                 self.spawn(self.whisper(ctx, player["username"], words))
         await ctx.bus.publish(
@@ -1078,6 +1178,9 @@ class Quests:
                 "minutes, and when you leave). /quest progress shows how far you are."
             )
         uuids = self.linked(member)
+        why = self.locked(quest, uuids)
+        if why:
+            raise QuestError(why)
         period = period_of(quest["repeat"])
         async with self._lock:
             rows = [await self._row(quest, ctx, uuid, period, member) for uuid in uuids]
@@ -1465,6 +1568,8 @@ class Quests:
         current = row is not None and row["period"] == period_of(quest["repeat"])
         if roleplay.paused(ctx, quest):
             where = "paused"
+        elif row is None and self.locked(quest, [uuid]):
+            where = "locked"
         elif row is None:
             where = "not joined"
         elif current and row["finished_at"]:
@@ -1565,6 +1670,9 @@ class Quests:
         joined = self.db.query_one(
             "SELECT 1 FROM quest_progress WHERE quest_id = ? AND uuid = ?", (quest["id"], uuid)
         )
+        why = None if joined else self.locked(quest, [uuid])
+        if why:
+            return why
         link = self.db.query_one(
             "SELECT discord_id FROM discord_links WHERE uuid = ? ORDER BY linked_at LIMIT 1",
             (uuid,),

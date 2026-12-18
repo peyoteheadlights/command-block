@@ -1042,6 +1042,18 @@ MIGRATIONS: list[tuple[int, str]] = [
         );
         """,
     ),
+    (
+        37,
+        """
+        -- Quest chains: a quest opens for a player once they finished the
+        -- quest it starts after. story is told to them when it opens.
+        -- choice: one of a branch; a player takes only one of the quests
+        -- marked choice that start after the same quest.
+        ALTER TABLE quests ADD COLUMN after_id INTEGER;
+        ALTER TABLE quests ADD COLUMN story TEXT NOT NULL DEFAULT '';
+        ALTER TABLE quests ADD COLUMN choice INTEGER NOT NULL DEFAULT 0;
+        """,
+    ),
 ]
 
 

@@ -154,6 +154,9 @@ struct QuestsView: View {
                 if !quest.details.trimmingCharacters(in: .whitespaces).isEmpty {
                     Hint(text: quest.details, palette: palette)
                 }
+                if !quest.story.isEmpty {
+                    Hint(text: model.t("quests.story_told", ["story": quest.story]), palette: palette)
+                }
                 Hint(text: Community.membersLine(model.strings, quest), palette: palette)
                 if let paused = quest.paused {
                     Text(hiding: paused).font(.footnote).foregroundStyle(palette.tone(.warning))
@@ -163,6 +166,14 @@ struct QuestsView: View {
                         ending = Ending(kind: "quests.end", id: quest.id, title: quest.title)
                     },
                 ], palette: palette)
+            }
+        }
+        if !page.chains.isEmpty {
+            SectionTitle(text: model.t("quests.chains"), palette: palette)
+            CardBox(palette: palette) {
+                ForEach(page.chains) { step in
+                    Text(hiding: Community.chainLine(model.strings, step)).foregroundStyle(palette.textPrimary)
+                }
             }
         }
         if !page.claims.isEmpty {
@@ -472,6 +483,15 @@ private struct NewQuestCard: View {
                 Picker(model.t("quests.repeat"), selection: $form.repeatEvery) {
                     ForEach(Community.REPEATS, id: \.self) { Text(model.t("quests.repeat_pick.\($0)")).tag($0) }
                 }
+                Picker(model.t("quests.starts_after"), selection: $form.after) {
+                    Text(model.t("quests.starts_after_none")).tag(Int64?.none)
+                    ForEach(page.quests) { quest in Text(hiding: "\(quest.id). \(quest.title)").tag(Optional(quest.id)) }
+                }
+                if form.after != nil {
+                    field("quests.story", $form.story, 300)
+                    Toggle(model.t("quests.choice"), isOn: $form.choice)
+                }
+                Hint(text: model.t("quests.chain_hint"), palette: palette)
                 Text(model.t("quests.rewards_title")).foregroundStyle(palette.textPrimary)
                 Hint(text: model.t("quests.rewards_hint"), palette: palette)
                 if page.bot && !roles.isEmpty {

@@ -867,6 +867,10 @@ class NewQuest(BaseModel):
     repeat: Literal["once", "daily", "weekly", "monthly", "yearly"] = "once"
     ends: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     rewards: list[QuestReward] = Field(default_factory=list, max_length=5)
+    # A chain: opens for a player once they finished this quest.
+    after: int | None = Field(None, ge=1)
+    story: str = Field("", max_length=600)
+    choice: bool = False
     # Made from a member's /quest suggest: that idea is answered and removed.
     suggestion_id: int | None = None
 

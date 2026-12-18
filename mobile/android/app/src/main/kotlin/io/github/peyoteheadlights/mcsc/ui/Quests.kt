@@ -139,10 +139,15 @@ private fun LazyListScope.questsPart(
         Card {
             Item("${quest.id}. ${quest.title}", subtitle = Community.questLine(vm.strings, quest, roles, page.money.name))
             if (quest.details.isNotBlank()) Note(quest.details, color = LocalColors.current.text3)
+            if (quest.story.isNotBlank()) Note(t("quests.story_told", "story" to quest.story), color = LocalColors.current.text3)
             Note(Community.membersLine(vm.strings, quest), color = LocalColors.current.text3)
             quest.paused?.let { Note(it, color = LocalColors.current.warning) }
             Buttons(listOf(Press(t("quests.end"), { onEnd(quest) }, danger = true)), quests.busy != null)
         }
+    }
+    if (page.chains.isNotEmpty()) {
+        item { SectionTitle(t("quests.chains")) }
+        item { Card { Column(Modifier.padding(16.dp)) { page.chains.forEach { Text(Community.chainLine(vm.strings, it)) } } } }
     }
     if (page.claims.isNotEmpty()) item { SectionTitle(t("quests.claims")) }
     items(page.claims, key = { "c${it.id}" }) { claim ->
@@ -300,6 +305,17 @@ private fun NewQuest(quests: QuestPages, page: QuestsPage, form: QuestForm, onCh
                 Picker(t("quests.repeat"), t("quests.repeat_pick.${form.repeat}"), Community.REPEATS.map { it to t("quests.repeat_pick.$it") }) {
                     onChange(form.copy(repeat = it))
                 }
+                val none = "" to t("quests.starts_after_none")
+                Picker(
+                    t("quests.starts_after"),
+                    page.quests.firstOrNull { it.id == form.after }?.let { "${it.id}. ${it.title}" } ?: none.second,
+                    listOf(none) + page.quests.map { "${it.id}" to "${it.id}. ${it.title}" },
+                ) { onChange(form.copy(after = it.toLongOrNull())) }
+                if (form.after != null) {
+                    Field(t("quests.story"), form.story, 300) { onChange(form.copy(story = it)) }
+                    Item(t("quests.choice"), trailing = { Switch(checked = form.choice, onCheckedChange = { onChange(form.copy(choice = it)) }) })
+                }
+                Text(t("quests.chain_hint"), color = colors.text3)
                 Text(t("quests.rewards_title"), color = colors.text)
                 Text(t("quests.rewards_hint"), color = colors.text3)
                 if (page.bot && roles.isNotEmpty()) {

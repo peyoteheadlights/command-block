@@ -61,6 +61,7 @@ def page_of(ctx, principal: Principal) -> dict:
     from ...discord import layout
 
     quests, bot = ctx.core.quests, ctx.core.discord
+    board = quests.board(ctx.server_id)
     connected = bot is not None and bot.connected
     guilds = []
     if connected:
@@ -77,7 +78,8 @@ def page_of(ctx, principal: Principal) -> dict:
                     }
                 )
     return {
-        "quests": quests.board(ctx.server_id),
+        "quests": board,
+        "chains": quests.chains(board),
         "claims": [
             {k: v for k, v in c.items() if k not in ("channel_id", "discord_id")}
             for c in quests.claims(ctx.server_id)
@@ -593,6 +595,7 @@ async def apply_set(
         return {**page_of(ctx, principal), "card": card}
     audit(ctx, request, "roleplay_set_on", target=starter.name)
     _after_set(ctx, before)
+    await ctx.core.quests.add_chain(ctx, starter, principal.user)
     return {**page_of(ctx, principal), "skipped": skipped}
 
 
@@ -623,4 +626,5 @@ async def install_set(
         raise HTTPException(status_code=400, detail=detail) from None
     audit(ctx, request, "roleplay_set_on", target=starter.name)
     _after_set(ctx, before)
+    await ctx.core.quests.add_chain(ctx, starter, principal.user)
     return page_of(ctx, principal)

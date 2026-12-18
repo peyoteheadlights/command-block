@@ -3450,7 +3450,13 @@ class QuestsPage(Open):
         "paused (why nothing is counted now, or null), rewards, period, joined (players), "
         "saved_at (null unless from the stats files) and "
         "members (uuid, discord_id of the member who joined for them, name, progress, "
-        "finished_at)"
+        "finished_at), after_id (the quest it starts after, or null), story (told to a player "
+        "when it opens) and choice (one path of a branch)"
+    )
+    chains: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description="The quests in a chain, in chain order: id, title, depth (0 for the "
+        "first step) and choice",
     )
     claims: list[dict[str, Any]] = Field(
         description="/quest done and !claim claims waiting: id, quest_id, title, discord_name, note, "

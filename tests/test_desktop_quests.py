@@ -548,3 +548,27 @@ def test_mod_used_shows_the_preview_then_moves_after_move_is_pressed(
     assert kwargs["body"] == {"mod": "origins", "card": "c1", "confirm": True}
     swapped({"swapped": {"to": "Origins", "moved": 1, "again": 0, "left": []}})
     assert said == ["Now uses Origins. Data moved for 1 players, 0 players pick again."]
+
+
+def test_a_quest_starts_after_another_and_the_chain_is_shown(qapp, quests_page):
+    window, page, core = quests_page
+    title = named(page, QtWidgets.QLineEdit, "Title")
+    kind = named(page, QtWidgets.QComboBox, "What players do")
+    story = named(page, QtWidgets.QLineEdit, "Story told when it opens (optional)")
+    assert not story.isEnabled()  # only for a quest that starts after another
+    title.setText("Settle in")
+    kind.setCurrentIndex(kind.findData("joins"))
+    button(page, "Make quest").click()
+    wait_for_window(qapp, lambda: "1. Settle in" in shown_text(page))
+    after = named(page, QtWidgets.QComboBox, "Starts after")
+    after.setCurrentIndex(after.findData(1))
+    assert story.isEnabled()
+    title.setText("Build a home")
+    kind.setCurrentIndex(kind.findData("approval"))
+    story.setText("Now make it yours.")
+    button(page, "Make quest").click()
+    wait_for_window(qapp, lambda: "2. Build a home" in shown_text(page))
+    text = shown_text(page)
+    assert "Quest chains" in text and "opens after quest 1" in text
+    assert "Told when it opens: Now make it yours." in text
+    assert story.text() == ""  # the form is empty again

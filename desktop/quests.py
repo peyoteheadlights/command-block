@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
     QHBoxLayout,
+    QLabel,
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
@@ -369,6 +370,10 @@ class QuestsPage(Page):
         self.rows = QVBoxLayout()
         layout.addLayout(self.rows)
         self.column.addWidget(self.listed)
+        self.chains, layout = card(text("quests.chains"), box=False)
+        self.chain_rows = QVBoxLayout()
+        layout.addLayout(self.chain_rows)
+        self.column.addWidget(self.chains)
         self.claims, layout = card(text("quests.claims"), box=False)
         self.claim_rows = QVBoxLayout()
         layout.addLayout(self.claim_rows)
@@ -510,6 +515,9 @@ class QuestsPage(Page):
             [self.quest_row(q, roles) for q in data.get("quests") or []]
             or [label(text("quests.none"), "sub")],
         )
+        chains = data.get("chains") or []
+        self.chains.setVisible(bool(chains))
+        refill(self.chain_rows, [self.chain_line(c) for c in chains])
         claims = data.get("claims") or []
         self.claims.setVisible(bool(claims))
         refill(self.claim_rows, [self.claim_row(c) for c in claims])
@@ -575,11 +583,17 @@ class QuestsPage(Page):
             parts.append(text(f"quests.repeat.{q['repeat']}"))
         if q.get("ends_at"):
             parts.append(text("quests.until", time=clock(q["ends_at"] - 60)))
+        if q.get("after_id"):
+            parts.append(text("quests.starts_after_n", id=q["after_id"]))
+            if q.get("choice"):
+                parts.append(text("quests.one_path"))
         given = [reward_words(r, roles, self.coin_name()) for r in q.get("rewards") or []]
         parts.append(text("quests.rewards", rewards=", ".join(given) or text("quests.no_reward")))
         words.addWidget(label("  ·  ".join(parts), "sub"))
         if q.get("details"):
             words.addWidget(label(q["details"], "muted"))
+        if q.get("story"):
+            words.addWidget(label(text("quests.story_told", story=q["story"]), "muted"))
         members = q.get("members") or []
         done = [m["name"] or m["discord_id"] for m in members if m.get("finished_at")]
         going = [
@@ -603,6 +617,13 @@ class QuestsPage(Page):
         end.clicked.connect(lambda _=False: self.end(q))
         h.addWidget(end, 0, Qt.AlignmentFlag.AlignTop)
         return row
+
+    def chain_line(self, c: dict) -> QLabel:
+        """One step of a chain, set in by how deep it is."""
+        words = "    " * c["depth"] + ("↳ " if c["depth"] else "") + f"{c['id']}. {c['title']}"
+        if c["choice"]:
+            words += "  ·  " + text("quests.one_path")
+        return label(words, "sub" if c["depth"] else "step")
 
     def feature_row(self, f: dict) -> QFrame:
         """A roleplay feature: what it does, then why it's greyed or locked."""
@@ -784,6 +805,11 @@ class QuestsPage(Page):
         self.ends.setEnabled(False)
         self.ends_on.toggled.connect(self.ends.setEnabled)
         self.goal_hint = label(kind="muted")
+        self.after = QComboBox()
+        self.story = QLineEdit()
+        self.story.setMaxLength(300)
+        self.choice = QCheckBox(text("quests.choice"))
+        self.after.currentIndexChanged.connect(self.after_changed)
         fields: list[tuple[str, QWidget]] = [
             ("quests.title", self.title),
             ("quests.details", self.details),
@@ -791,6 +817,8 @@ class QuestsPage(Page):
             ("quests.goal", self.goal),
             ("quests.count", self.count),
             ("quests.repeat", self.repeat),
+            ("quests.starts_after", self.after),
+            ("quests.story", self.story),
         ]
         for i, (key, widget) in enumerate(fields):
             widget.setAccessibleName(text(key))
@@ -806,6 +834,9 @@ class QuestsPage(Page):
         when.addWidget(self.ends)
         when.addStretch()
         layout.addLayout(when)
+        self.choice.setAccessibleName(text("quests.choice"))
+        layout.addWidget(self.choice)
+        layout.addWidget(label(text("quests.chain_hint"), "muted"))
 
         layout.addWidget(label(text("quests.rewards_title"), "step"))
         layout.addWidget(label(text("quests.rewards_hint"), "muted"))
@@ -833,6 +864,21 @@ class QuestsPage(Page):
         self.kind.blockSignals(False)
         self.rewards.fill_roles(roles, bool(self.data.get("bot")))
         self.kind_changed()
+        after = self.after.currentData()
+        self.after.blockSignals(True)
+        self.after.clear()
+        self.after.addItem(text("quests.starts_after_none"), None)
+        for q in self.data.get("quests") or []:
+            self.after.addItem(f"{q['id']}. {q['title']}", q["id"])
+        self.after.setCurrentIndex(max(self.after.findData(after), 0))
+        self.after.blockSignals(False)
+        self.after_changed()
+
+    def after_changed(self, _index: int = 0) -> None:
+        """Story text and choice only go with a quest that starts after another."""
+        chained = self.after.currentData() is not None
+        self.story.setEnabled(chained)
+        self.choice.setEnabled(chained)
 
     def kind_changed(self, _index: int = 0) -> None:
         kind = self.kind.currentData() or "playtime"
@@ -876,15 +922,19 @@ class QuestsPage(Page):
             "ends": self.ends.date().toString("yyyy-MM-dd") if self.ends_on.isChecked() else None,
             "rewards": self.rewards.values(),
             "suggestion_id": self.suggestion,
+            "after": self.after.currentData(),
+            "story": self.story.text() if self.story.isEnabled() else "",
+            "choice": self.choice.isEnabled() and self.choice.isChecked(),
         }
 
         def done(data: dict) -> None:
             self.problem.hide()
             self.suggestion = None
-            for box in (self.title, self.details, self.goal):
+            for box in (self.title, self.details, self.goal, self.story):
                 box.clear()
             self.rewards.clear()
             self.ends_on.setChecked(False)
+            self.choice.setChecked(False)
             self.say(text("quests.made"))
             self.show_quests(data)
 

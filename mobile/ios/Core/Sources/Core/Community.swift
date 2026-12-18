@@ -329,12 +329,19 @@ public struct Quest: Decodable, Equatable, Sendable, Identifiable {
     public var members: [QuestMember]
     /// Why its reward is paused (a Mod used swap), or nil.
     public var paused: String?
+    /// The quest it starts after (a chain), or nil.
+    public var afterId: Int64?
+    /// Told to a player when it opens for them.
+    public var story: String
+    /// A player takes only one of the choices that start after the same quest.
+    public var choice: Bool
 
     enum CodingKeys: String, CodingKey {
-        case id, title, details, kind, goal, count, rewards, joined, members, paused
+        case id, title, details, kind, goal, count, rewards, joined, members, paused, story, choice
         case repeatEvery = "repeat"
         case endsAt = "ends_at"
         case savedAt = "saved_at"
+        case afterId = "after_id"
     }
 
     public init(from decoder: Decoder) throws {
@@ -352,6 +359,27 @@ public struct Quest: Decodable, Equatable, Sendable, Identifiable {
         savedAt = c.maybe(.savedAt)
         members = c.each(.members)
         paused = c.maybe(.paused)
+        afterId = c.maybe(.afterId)
+        story = c.value(.story, "")
+        choice = c.value(.choice, false)
+    }
+}
+
+/// One step of a quest chain; depth 0 is the first step.
+public struct ChainStep: Decodable, Equatable, Sendable, Identifiable {
+    public var id: Int64
+    public var title: String
+    public var depth: Int
+    public var choice: Bool
+
+    enum CodingKeys: String, CodingKey { case id, title, depth, choice }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(Int64.self, forKey: .id)
+        title = c.value(.title, "")
+        depth = c.value(.depth, 0)
+        choice = c.value(.choice, false)
     }
 }
 
@@ -1044,6 +1072,8 @@ public struct RoleplayRewards: Equatable, Sendable {
 
 public struct QuestsPage: Decodable, Equatable, Sendable {
     public var quests: [Quest]
+    /// The quests in a chain, in chain order.
+    public var chains: [ChainStep]
     public var claims: [QuestClaim]
     public var suggestions: [QuestIdea]
     /// The quest kinds this server can check.
@@ -1086,7 +1116,7 @@ public struct QuestsPage: Decodable, Equatable, Sendable {
     public var crossplay: Bool
 
     enum CodingKeys: String, CodingKey {
-        case quests, claims, suggestions, kinds, bot, guilds, suggested
+        case quests, chains, claims, suggestions, kinds, bot, guilds, suggested
         case rewards, features, sets, skipped, money, economy, moved, preview, swapped, titles, bosses
         case races, cards, said, jobs, skills, spells, card, guide, crossplay
         case playerIdeas = "player_ideas"
@@ -1097,6 +1127,7 @@ public struct QuestsPage: Decodable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         quests = c.each(.quests)
+        chains = c.each(.chains)
         claims = c.each(.claims)
         suggestions = c.each(.suggestions)
         kinds = c.value(.kinds, [])
@@ -1293,6 +1324,10 @@ public struct QuestForm: Equatable, Sendable {
     public var lastDay = ""
     /// The /quest suggest idea it was made from, answered once made.
     public var suggestionId: Int64? = nil
+    /// The quest it starts after (a chain); story and choice only go with one.
+    public var after: Int64? = nil
+    public var story = ""
+    public var choice = false
     // Roleplay rewards: each is sent only while its feature is on.
     public var money = 0
     public var rewardTitle = ""
@@ -1438,9 +1473,20 @@ public enum Community {
         var parts = [taskWords(strings, quest)]
         if quest.repeatEvery != "once" { parts.append(strings.t("quests.repeat.\(quest.repeatEvery)")) }
         if let ends = quest.endsAt { parts.append(strings.t("quests.until", ["time": Display.dateTime(strings, ends - 60)])) }
+        if let after = quest.afterId {
+            parts.append(strings.t("quests.starts_after_n", ["id": after]))
+            if quest.choice { parts.append(strings.t("quests.one_path")) }
+        }
         let given = quest.rewards.map { rewardWords(strings, $0, roles: roles, money: money) }
         parts.append(strings.t("quests.rewards", ["rewards": given.isEmpty ? strings.t("quests.no_reward") : given.joined(separator: ", ")]))
         return parts.joined(separator: " · ")
+    }
+
+    /// One step of a chain, set in by how deep it is.
+    public static func chainLine(_ strings: Strings, _ step: ChainStep) -> String {
+        var line = String(repeating: "    ", count: step.depth) + (step.depth > 0 ? "↳ " : "") + "\(step.id). \(step.title)"
+        if step.choice { line += " · " + strings.t("quests.one_path") }
+        return line
     }
 
     /// Who joined and who finished; Technical also says how far the rest are.
@@ -1559,6 +1605,9 @@ public enum Community {
             "ends": lastDay.isEmpty ? .null : .string(lastDay),
             "rewards": .array(given),
             "suggestion_id": form.suggestionId.map { .number(Double($0)) } ?? .null,
+            "after": form.after.map { .number(Double($0)) } ?? .null,
+            "story": .string(form.after == nil ? "" : form.story.trimmingCharacters(in: .whitespaces)),
+            "choice": .bool(form.after != nil && form.choice),
         ]
     }
 

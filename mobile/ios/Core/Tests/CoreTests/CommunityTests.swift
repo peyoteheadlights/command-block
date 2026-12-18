@@ -116,6 +116,20 @@ final class CommunityTests: XCTestCase {
         XCTAssertEqual(dig["rewards"], .array([]))
     }
 
+    func testStoryAndChoiceGoOnlyWithAQuestThatStartsAfterAnother() {
+        var form = QuestForm()
+        form.title = "Home"
+        form.story = " Build it. "
+        form.choice = true
+        XCTAssertEqual(Community.questBody(form)["after"], .null)
+        XCTAssertEqual(Community.questBody(form)["story"], .string(""))
+        XCTAssertEqual(Community.questBody(form)["choice"], .bool(false))
+        form.after = 3
+        XCTAssertEqual(Community.questBody(form)["after"], .number(3))
+        XCTAssertEqual(Community.questBody(form)["story"], .string("Build it."))
+        XCTAssertEqual(Community.questBody(form)["choice"], .bool(true))
+    }
+
     func testAQuestCanHaveALastDayTypedLikeTheDesktops() {
         var form = QuestForm()
         form.title = "x"

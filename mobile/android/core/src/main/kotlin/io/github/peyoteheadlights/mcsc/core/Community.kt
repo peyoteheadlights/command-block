@@ -182,6 +182,21 @@ data class Quest(
     val members: List<QuestMember> = emptyList(),
     /** Why its reward is paused (a Mod used swap), or null. */
     val paused: String? = null,
+    /** The quest it starts after (a chain), or null. */
+    @SerialName("after_id") val afterId: Long? = null,
+    /** Told to a player when it opens for them. */
+    val story: String = "",
+    /** A player takes only one of the choices that start after the same quest. */
+    val choice: Boolean = false,
+)
+
+/** One step of a quest chain; depth 0 is the first step. */
+@Serializable
+data class ChainStep(
+    val id: Long,
+    val title: String,
+    val depth: Int = 0,
+    val choice: Boolean = false,
 )
 
 @Serializable
@@ -452,6 +467,8 @@ data class CharacterCard(
 @Serializable
 data class QuestsPage(
     val quests: List<Quest> = emptyList(),
+    /** The quests in a chain, in chain order. */
+    val chains: List<ChainStep> = emptyList(),
     val claims: List<QuestClaim> = emptyList(),
     val suggestions: List<QuestIdea> = emptyList(),
     /** The quest kinds this server can check. */
@@ -574,6 +591,10 @@ data class QuestForm(
     val lastDay: String = "",
     /** The /quest suggest idea it was made from, answered once made. */
     val suggestionId: Long? = null,
+    /** The quest it starts after (a chain); story and choice only go with one. */
+    val after: Long? = null,
+    val story: String = "",
+    val choice: Boolean = false,
     // Roleplay rewards: each is sent only while its feature is on.
     val money: Int = 0,
     val rewardTitle: String = "",
@@ -712,9 +733,18 @@ object Community {
         val parts = mutableListOf(taskWords(strings, quest))
         if (quest.repeat != "once") parts += strings.t("quests.repeat.${quest.repeat}")
         quest.endsAt?.let { parts += strings.t("quests.until", "time" to Display.dateTime(strings, it - 60)) }
+        quest.afterId?.let { parts += strings.t("quests.starts_after_n", "id" to it) }
+        if (quest.afterId != null && quest.choice) parts += strings.t("quests.one_path")
         val given = quest.rewards.map { rewardWords(strings, it, roles, money) }
         parts += strings.t("quests.rewards", "rewards" to (given.joinToString(", ").ifEmpty { strings.t("quests.no_reward") }))
         return parts.joinToString(" · ")
+    }
+
+    /** One step of a chain, set in by how deep it is. */
+    fun chainLine(strings: Strings, step: ChainStep): String {
+        var line = "    ".repeat(step.depth) + (if (step.depth > 0) "↳ " else "") + "${step.id}. ${step.title}"
+        if (step.choice) line += " · " + strings.t("quests.one_path")
+        return line
     }
 
     /** Who joined and who finished; Technical also says how far each is. */
@@ -811,6 +841,9 @@ object Community {
         put("ends", form.lastDay.trim().takeIf { it.isNotEmpty() }?.let(::JsonPrimitive) ?: JsonNull)
         put("rewards", JsonArray(rewards(form.roleId, form.item, form.itemCount, form.xpLevels, form.levelXp) + roleplayPicked(form, roleplayRewards(page), page.money.maxReward)))
         put("suggestion_id", form.suggestionId?.let(::JsonPrimitive) ?: JsonNull)
+        put("after", form.after?.let(::JsonPrimitive) ?: JsonNull)
+        put("story", if (form.after != null) form.story.trim() else "")
+        put("choice", form.after != null && form.choice)
     }
 
     /** The download card's words: each mod with its facts, then what Install turns on. */
