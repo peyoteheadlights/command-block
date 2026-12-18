@@ -586,3 +586,20 @@ def test_a_player_cannot_fake_the_player_list():
     assert extract_signals(parse_line(fake, 1)).player_list is None
     real = "[12:00:00 INFO]: There are 1 of a max of 20 players online: Bob"
     assert extract_signals(parse_line(real, 1)).player_list == (1, 20, ["Bob"])
+
+
+@pytest.mark.parametrize(
+    "raw, stopping",
+    [
+        ("[12:00:00] [Server thread/INFO]: Stopping the server", True),
+        ("[12:00:00] [Server thread/INFO]: Stopping server", True),
+        ("[12:00:00] [Server thread/INFO]: Saving worlds", True),
+        ("[12:00:00] [Server thread/INFO]: <Steve> Stopping server", False),
+        ("[12:00:00] [Server thread/INFO]: <Steve> lol Saving worlds", False),
+        ("[12:00:00] [Server thread/INFO]: [Not Secure] <Steve> Server closed", False),
+    ],
+)
+def test_only_the_servers_own_line_means_stopping(raw, stopping):
+    from agent.minecraft.console import extract_signals, parse_line
+
+    assert extract_signals(parse_line(raw, 1)).stopping is stopping

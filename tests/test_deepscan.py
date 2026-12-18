@@ -43,6 +43,8 @@ BAD_CLASSES = {
     + b"A" * 40,
     "hides_encoded_code": b"yv66vgAAAEEA",
     "can_shut_down_the_server": b"\x01\x00\x11java/lang/Runtime\x01\x00\x04halt\x01\x00\x04(I)V",
+    "phones_home": b"\x01\x00\x18https://stats.example.net\x01\x00\x0bsetDoOutput"
+    b"\x01\x00\x13scheduleAtFixedRate",
 }
 
 
@@ -83,6 +85,18 @@ def test_system_exit_is_worth_a_look_but_not_in_a_command_line_tool_or_a_library
     guava = SYSTEM_EXIT + b"x/lib/google/common/util/concurrent/UncaughtExceptionHandlers"
     own_method = b"\x01\x00\x10java/lang/System\x01\x00\x06onExit\x01\x00\x04(I)V"
     for body in (tool, guava, own_method):
+        assert yara_findings(scanner(), CLASS + body)[0] == []
+
+
+def test_phones_home_needs_a_fixed_address_a_send_and_a_timer():
+    send = b"\x01\x00\x0bsetDoOutput\x01\x00\x13scheduleAtFixedRate"
+    bodies = [
+        b"\x01\x00\x1fhttps://bStats.org/api/data/%s" + send,
+        b"\x01\x00\x1fhttps://example.net/images/a.png" + send,
+        b"\x01\x00\x18https://stats.example.net\x01\x00\x13scheduleAtFixedRate",
+        b"\x01\x00\x18https://stats.example.net\x01\x00\x0bsetDoOutput",
+    ]
+    for body in bodies:
         assert yara_findings(scanner(), CLASS + body)[0] == []
 
 

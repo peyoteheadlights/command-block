@@ -680,7 +680,8 @@ object Community {
         return strings.t("quests.task.${quest.kind}", "count" to quest.count, "goal" to short(goal))
     }
 
-    fun rewardWords(strings: Strings, reward: JsonObject, roles: Map<String, String>): String {
+    /** A reward in words; [money] is the owner's name for the coins. */
+    fun rewardWords(strings: Strings, reward: JsonObject, roles: Map<String, String>, money: String = "Coins"): String {
         fun value(key: String) = (reward[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
         return strings.t(
             "quests.reward.${value("kind")}",
@@ -694,23 +695,24 @@ object Community {
             "skill" to value("skill"),
             "percent" to value("percent"),
             "minutes" to value("minutes"),
+            "money" to money,
         )
     }
 
     /** A reward not given yet: its quest, the reward, its state and what the server answered. */
-    fun waitingLine(strings: Strings, reward: WaitingReward, roles: Map<String, String>): String {
+    fun waitingLine(strings: Strings, reward: WaitingReward, roles: Map<String, String>, money: String = "Coins"): String {
         val value = runCatching { AgentJson.parseToJsonElement(reward.value) as? JsonObject }.getOrNull() ?: JsonObject(emptyMap())
-        var line = "${reward.title}: ${rewardWords(strings, value, roles)}  ·  ${strings.t("quests.reward_state.${reward.state}")}"
+        var line = "${reward.title}: ${rewardWords(strings, value, roles, money)}  ·  ${strings.t("quests.reward_state.${reward.state}")}"
         reward.answer?.takeIf { it.isNotBlank() }?.let { line += "  ·  $it" }
         return line
     }
 
     /** The quest's line under its title: what to do, how often, until when, its rewards. */
-    fun questLine(strings: Strings, quest: Quest, roles: Map<String, String>): String {
+    fun questLine(strings: Strings, quest: Quest, roles: Map<String, String>, money: String = "Coins"): String {
         val parts = mutableListOf(taskWords(strings, quest))
         if (quest.repeat != "once") parts += strings.t("quests.repeat.${quest.repeat}")
         quest.endsAt?.let { parts += strings.t("quests.until", "time" to Display.dateTime(strings, it - 60)) }
-        val given = quest.rewards.map { rewardWords(strings, it, roles) }
+        val given = quest.rewards.map { rewardWords(strings, it, roles, money) }
         parts += strings.t("quests.rewards", "rewards" to (given.joinToString(", ").ifEmpty { strings.t("quests.no_reward") }))
         return parts.joinToString(" · ")
     }
@@ -736,7 +738,9 @@ object Community {
      * [names] are the jobs or skills a job or skill quest can name here. */
     fun goalHint(strings: Strings, kind: String, kinds: List<String>, names: List<String> = emptyList()): String {
         var hint = strings.t("quests.goal_hint.$kind")
-        if (kind == "job" || kind == "skill") hint += " " + names.joinToString(", ")
+        if ((kind == "job" || kind == "skill") && names.isNotEmpty()) {
+            hint += " " + strings.t("quests.goal_hint.${kind}_names", "names" to names.joinToString(", "))
+        }
         if (kinds.isNotEmpty() && "stat" !in kinds) hint += " " + strings.t("quests.limited_kinds")
         return hint
     }

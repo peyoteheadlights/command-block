@@ -48,7 +48,7 @@ struct QuestsView: View {
                             SectionTitle(text: model.t("quests.rewards_waiting"), palette: palette)
                             CardBox(palette: palette) {
                                 ForEach(page.rewards) { reward in
-                                    Hint(text: Community.waitingLine(model.strings, reward, roles: page.roleNames), palette: palette)
+                                    Hint(text: Community.waitingLine(model.strings, reward, roles: page.roleNames, money: page.money.name), palette: palette)
                                 }
                             }
                         }
@@ -150,7 +150,7 @@ struct QuestsView: View {
                 Text(hiding: "\(quest.id). \(quest.title)")
                     .font(.headline)
                     .foregroundStyle(palette.textPrimary)
-                Hint(text: Community.questLine(model.strings, quest, roles: roles), palette: palette)
+                Hint(text: Community.questLine(model.strings, quest, roles: roles, money: page.money.name), palette: palette)
                 if !quest.details.trimmingCharacters(in: .whitespaces).isEmpty {
                     Hint(text: quest.details, palette: palette)
                 }

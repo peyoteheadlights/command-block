@@ -224,6 +224,21 @@ def test_jobsaddon_is_marked_for_players_and_brings_fabric_api(fabric):
     assert len(files(fabric)) == 2
 
 
+def test_turning_jobs_on_again_turns_fabric_api_back_on_too(fabric):
+    install(fabric, card_of(fabric))
+    assert fabric.put(JOBS, json={"on": False}).status_code == 200
+    mods = fabric.get("/api/mods").json()["mods"]
+    assert len(mods) == 2 and not any(m["enabled"] for m in mods)
+    card = card_of(fabric)
+    assert sorted((m["name"], m["state"]) for m in card["mods"]) == [
+        ("Fabric API", "turn_on"),
+        ("JobsAddon", "turn_on"),
+    ]
+    assert install(fabric, card).status_code == 200
+    assert all(m["enabled"] for m in fabric.get("/api/mods").json()["mods"])
+    assert jobs_on(fabric) is True
+
+
 def test_a_pay_boost_is_refused_on_a_mods_server(fabric):
     install(fabric, card_of(fabric))
     answer = fabric.post(

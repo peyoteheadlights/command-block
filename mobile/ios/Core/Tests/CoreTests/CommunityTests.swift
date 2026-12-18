@@ -68,6 +68,9 @@ final class CommunityTests: XCTestCase {
         // A role the bot hasn't read yet is Unknown, never a guess.
         let unknown = Community.rewardWords(s, quest.rewards[0], roles: [:])
         XCTAssertTrue(unknown.contains(s.t("value.unknown")), unknown)
+        // Coins use the owner's name for them.
+        let coins: [String: JSONValue] = ["kind": .string("money"), "amount": .number(50)]
+        XCTAssertEqual(Community.rewardWords(s, coins, roles: [:], money: "Gold"), "50 Gold")
     }
 
     func testTheMembersLineNamesWhoFinishedAndTechnicalSaysHowFarTheRestAre() throws {
@@ -424,6 +427,9 @@ final class CommunityTests: XCTestCase {
         let page = try roleplay()
         let hint = Community.goalHint(s, kind: "job", kinds: page.kinds, names: page.jobs)
         XCTAssertTrue(hint.contains("miner, farmer"), hint)
+        // No jobs read yet: the hint ends cleanly, with no empty list.
+        let none = Community.goalHint(s, kind: "job", kinds: page.kinds, names: [])
+        XCTAssertFalse(none.contains(s.t("quests.goal_hint.job_names", ["names": ""])), none)
     }
 
     func testAWaitingRewardSaysWhatItIsItsStateAndWhatTheServerAnswered() throws {

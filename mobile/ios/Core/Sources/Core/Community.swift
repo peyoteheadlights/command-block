@@ -1407,7 +1407,8 @@ public enum Community {
         return strings.t("quests.task.\(quest.kind)", ["count": quest.count, "goal": short(goal)])
     }
 
-    public static func rewardWords(_ strings: Strings, _ reward: [String: JSONValue], roles: [String: String]) -> String {
+    /// A reward in words; `money` is the owner's name for the coins.
+    public static func rewardWords(_ strings: Strings, _ reward: [String: JSONValue], roles: [String: String], money: String = "Coins") -> String {
         func value(_ key: String) -> String { reward[key]?.text ?? "" }
         return strings.t("quests.reward.\(value("kind"))", [
             "role": roles[value("role_id")] ?? strings.t("value.unknown"),
@@ -1420,23 +1421,24 @@ public enum Community {
             "skill": value("skill"),
             "percent": value("percent"),
             "minutes": value("minutes"),
+            "money": money,
         ])
     }
 
     /// A reward not given yet: its quest, the reward, its state and what the server answered.
-    public static func waitingLine(_ strings: Strings, _ reward: WaitingReward, roles: [String: String]) -> String {
+    public static func waitingLine(_ strings: Strings, _ reward: WaitingReward, roles: [String: String], money: String = "Coins") -> String {
         let value = (try? JSONDecoder().decode([String: JSONValue].self, from: Data(reward.value.utf8))) ?? [:]
-        var line = "\(reward.title): \(rewardWords(strings, value, roles: roles))  ·  \(strings.t("quests.reward_state.\(reward.state)"))"
+        var line = "\(reward.title): \(rewardWords(strings, value, roles: roles, money: money))  ·  \(strings.t("quests.reward_state.\(reward.state)"))"
         if let answer = reward.answer, !answer.trimmingCharacters(in: .whitespaces).isEmpty { line += "  ·  " + answer }
         return line
     }
 
     /// The quest's line under its title: what to do, how often, until when, its rewards.
-    public static func questLine(_ strings: Strings, _ quest: Quest, roles: [String: String]) -> String {
+    public static func questLine(_ strings: Strings, _ quest: Quest, roles: [String: String], money: String = "Coins") -> String {
         var parts = [taskWords(strings, quest)]
         if quest.repeatEvery != "once" { parts.append(strings.t("quests.repeat.\(quest.repeatEvery)")) }
         if let ends = quest.endsAt { parts.append(strings.t("quests.until", ["time": Display.dateTime(strings, ends - 60)])) }
-        let given = quest.rewards.map { rewardWords(strings, $0, roles: roles) }
+        let given = quest.rewards.map { rewardWords(strings, $0, roles: roles, money: money) }
         parts.append(strings.t("quests.rewards", ["rewards": given.isEmpty ? strings.t("quests.no_reward") : given.joined(separator: ", ")]))
         return parts.joined(separator: " · ")
     }
@@ -1462,7 +1464,9 @@ public enum Community {
     /// `names` are the jobs or skills a job or skill quest can name here.
     public static func goalHint(_ strings: Strings, kind: String, kinds: [String], names: [String] = []) -> String {
         var hint = strings.t("quests.goal_hint.\(kind)")
-        if kind == "job" || kind == "skill" { hint += " " + names.joined(separator: ", ") }
+        if (kind == "job" || kind == "skill") && !names.isEmpty {
+            hint += " " + strings.t("quests.goal_hint.\(kind)_names", ["names": names.joined(separator: ", ")])
+        }
         if !kinds.isEmpty && !kinds.contains("stat") { hint += " " + strings.t("quests.limited_kinds") }
         return hint
     }
