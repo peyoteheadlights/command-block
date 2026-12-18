@@ -13,7 +13,7 @@ from __future__ import annotations
 import base64
 import html
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from PySide6.QtCore import QDate, Qt
 from PySide6.QtGui import QPixmap
@@ -533,10 +533,12 @@ class QuestsPage(Page):
         more = label(text("quests.guide.more"), "sub")
         more.hide()
         learn = push(text("help.learn_more"), "plain")
-        learn.clicked.connect(lambda _=False: (more.show(), learn.hide()))
-        column = box.layout()
+        learn.clicked.connect(lambda _=False: more.show())
+        learn.clicked.connect(lambda _=False: learn.hide())
+        column = cast(QVBoxLayout, box.layout())
         column.insertWidget(1, more)
-        column.itemAt(column.count() - 1).layout().insertWidget(0, learn)
+        row = cast(QHBoxLayout, column.itemAt(column.count() - 1).layout())
+        row.insertWidget(0, learn)
         return box
 
     def role_names(self) -> dict[str, str]:

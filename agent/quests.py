@@ -431,7 +431,7 @@ def check_quest(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:
         raise QuestError("Pick what the quest asks for.")
     if kind not in allowed_kinds(ctx):
         raise QuestError(
-            roleplay.unmeasurable(ctx, kind)
+            roleplay.unmeasurable(ctx, str(kind))
             or f"{ctx.name} doesn't keep stats files or count items, so its quests are about "
             "playtime, joins or a moderator's approval."
         )
@@ -1013,7 +1013,7 @@ class Quests:
                 notes += [note] if note else []
                 if reward is None:
                     continue
-            if reward["kind"] == "level_xp":
+            if reward["kind"] == "level_xp" and member is not None:
                 levels.award(self.db, member, reward["amount"], "quest", f"{quest['id']}:{period}")
                 state = "done"
             self.db.execute(
@@ -1715,10 +1715,10 @@ class Quests:
             ] not in skillsmagic.spell_items(ctx):
                 continue  # another magic mod's item: waits for it to be back
             if reward["discord_id"] is None:
-                online = [self.player(ctx, reward["uuid"] or "")]
+                accounts = [self.player(ctx, reward["uuid"] or "")]
             else:
-                online = self.accounts(reward["discord_id"], ctx.server_id)
-            online = [a for a in online if a and a["online"]]
+                accounts = list(self.accounts(reward["discord_id"], ctx.server_id))
+            online = [a for a in accounts if a and a["online"]]
             if not online:
                 continue
             if reward["kind"] == "money" and kept_in is None:
