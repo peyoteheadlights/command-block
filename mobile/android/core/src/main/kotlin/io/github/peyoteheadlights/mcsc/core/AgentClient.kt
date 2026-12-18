@@ -1753,6 +1753,19 @@ class AgentClient(
         slow = true,
     )
 
+    /** Leaderboard settings; a value left null stays as it is. */
+    suspend fun saveBoards(serverId: String, names: Boolean, sidebar: String, seasons: String): QuestsPage = call(
+        request("${server(serverId)}/quests/boards")
+            .put(buildJsonObject { put("names", names); put("sidebar", sidebar); put("seasons", seasons) }.toBody()).build(),
+        QuestsPage.serializer(),
+    )
+
+    /** Ends the season; only asked after the owner confirmed. */
+    suspend fun endSeason(serverId: String): QuestsPage = call(
+        post("${server(serverId)}/quests/boards/season", buildJsonObject { put("confirm", true) }),
+        QuestsPage.serializer(),
+    )
+
     suspend fun summonBoss(serverId: String, boss: String, player: String): QuestsPage = call(
         post("${server(serverId)}/quests/bosses", buildJsonObject { put("boss", boss); put("player", player.trim()) }),
         QuestsPage.serializer(),

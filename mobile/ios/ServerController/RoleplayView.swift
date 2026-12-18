@@ -5,18 +5,20 @@ import SwiftUI
 enum RoleplayAsk: Identifiable {
     case turnOff(key: String, name: String)
     case moveMoney(key: String, name: String)
+    case endSeason
 
     var id: String {
         switch self {
         case .turnOff(let key, _): return "off:\(key)"
         case .moveMoney(let key, _): return "move:\(key)"
+        case .endSeason: return "season"
         }
     }
 }
 
 /// The Roleplay features (mirrors Roleplay.kt): starter sets, each feature with
 /// Turn on or off and the mods it can use, then Money, Boss events, titles,
-/// Races and character cards for the features that are on.
+/// the leaderboards, Races and character cards for the features that are on.
 struct RoleplayPart: View {
     let quests: QuestPages
     let page: QuestsPage
@@ -66,6 +68,9 @@ struct RoleplayPart: View {
                         .foregroundStyle(palette.textPrimary)
                 }
             }
+        }
+        if page.boards.season > 0 {
+            BoardsCard(quests: quests, boards: page.boards, palette: palette, ask: ask)
         }
         if on.contains("races") {
             RacesCard(quests: quests, races: page.races, palette: palette)
@@ -164,6 +169,64 @@ private struct FeatureCard: View {
         let quests = self.quests
         let strings = model.strings
         Task { await call(quests, strings) }
+    }
+}
+
+private struct BoardsCard: View {
+    let quests: QuestPages
+    let boards: Boards
+    let palette: Palette
+    let ask: (RoleplayAsk) -> Void
+
+    @Environment(AppModel.self) private var model
+    @State private var names = true
+    @State private var sidebar = ""
+    @State private var seasons = "manual"
+
+    var body: some View {
+        let strings = model.strings
+        let busy = quests.busy != nil
+        SectionTitle(text: model.t("quests.boards.title"), palette: palette)
+        CardBox(palette: palette) {
+            Text(hiding: model.t("quests.boards.season", ["number": boards.season, "since": Display.dateTime(strings, boards.startedAt)]))
+                .foregroundStyle(palette.textPrimary)
+            ForEach(boards.boards) { b in
+                if b.reason != nil {
+                    Hint(text: Community.boardLine(strings, b), palette: palette)
+                } else {
+                    Text(hiding: Community.boardLine(strings, b)).font(.footnote).foregroundStyle(palette.textPrimary)
+                }
+            }
+            Toggle(model.t("quests.boards.names"), isOn: $names)
+            if let why = boards.sidebarReason {
+                Hint(text: why, palette: palette)
+            } else {
+                Picker(model.t("quests.boards.sidebar"), selection: $sidebar) {
+                    Text(model.t("quests.boards.sidebar_off")).tag("")
+                    ForEach(boards.boards.filter { $0.reason == nil }) { Text(hiding: $0.name).tag($0.key) }
+                }
+            }
+            Picker(model.t("quests.boards.seasons"), selection: $seasons) {
+                Text(model.t("quests.boards.manual")).tag("manual")
+                Text(model.t("quests.boards.monthly")).tag("monthly")
+            }
+            ForEach(boards.past) { p in
+                Hint(text: Community.pastLine(strings, p), palette: palette)
+            }
+            Presses(presses: [
+                Press(title: model.t("quests.boards.save"), enabled: !busy) {
+                    let (names, sidebar, seasons) = (names, sidebar, seasons)
+                    let quests = self.quests
+                    Task { await quests.saveBoards(names: names, sidebar: sidebar, seasons: seasons, strings) }
+                },
+                Press(title: model.t("quests.boards.end"), danger: true, enabled: !busy) { ask(.endSeason) },
+            ], palette: palette)
+        }
+        .task(id: boards) {
+            names = boards.names
+            sidebar = boards.sidebar
+            seasons = boards.seasons
+        }
     }
 }
 

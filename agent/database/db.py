@@ -1062,6 +1062,33 @@ MIGRATIONS: list[tuple[int, str]] = [
         ALTER TABLE quests ADD COLUMN shared INTEGER NOT NULL DEFAULT 0;
         """,
     ),
+    (
+        39,
+        """
+        -- Leaderboards: the board settings of each server, and its seasons.
+        -- start: each board's numbers when the season started, as JSON
+        -- {board: {uuid: number}}; a board shows what was done since.
+        -- winners: the top players when the season ended, as JSON.
+        CREATE TABLE board_settings (
+            server_id TEXT PRIMARY KEY,
+            names INTEGER NOT NULL DEFAULT 1,
+            sidebar TEXT NOT NULL DEFAULT '',
+            seasons TEXT NOT NULL DEFAULT 'manual',
+            changed_at REAL,
+            changed_by TEXT
+        );
+        CREATE TABLE board_seasons (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            server_id TEXT NOT NULL,
+            number INTEGER NOT NULL,
+            started_at REAL NOT NULL,
+            ended_at REAL,
+            start TEXT NOT NULL DEFAULT '{}',
+            winners TEXT NOT NULL DEFAULT '[]'
+        );
+        CREATE INDEX board_seasons_server ON board_seasons (server_id, number);
+        """,
+    ),
 ]
 
 

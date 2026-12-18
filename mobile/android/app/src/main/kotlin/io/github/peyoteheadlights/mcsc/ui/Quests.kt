@@ -89,6 +89,14 @@ fun QuestsScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit) {
                         onConfirm = { asking = null; quests.moveMoney(ask.key, ask.name) },
                         onDismiss = { asking = null },
                     )
+                    RoleplayAsk.EndSeason -> Confirm(
+                        title = t("quests.boards.end_title"),
+                        body = t("quests.boards.end_body"),
+                        confirm = t("quests.boards.end"),
+                        danger = true,
+                        onConfirm = { asking = null; quests.endSeason() },
+                        onDismiss = { asking = null },
+                    )
                 }
             }
             quests.page.value?.let { RoleplayDialogs(quests, it) }

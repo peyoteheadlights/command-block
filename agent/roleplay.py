@@ -278,6 +278,8 @@ class StarterSet:
     # A quest chain added with the set: each step is a new quest, "after"
     # is the place in this list of the step it starts after.
     chain: tuple[dict[str, Any], ...] = ()
+    # "Show names on boards" (agent/leaderboards.py): None leaves it as it is.
+    names: bool | None = None
 
 
 def _step(title: str, details: str, kind: str, count: int = 1, **chain: Any) -> dict[str, Any]:
@@ -331,6 +333,7 @@ STARTER_SETS: dict[str, StarterSet] = {
                     story="Pick your path: explore the world, or build a farm.",
                 ),
             ),
+            names=False,
         ),
         StarterSet(
             "friends",
@@ -347,6 +350,7 @@ STARTER_SETS: dict[str, StarterSet] = {
                     story="You keep coming back! Now build a base with a friend.",
                 ),
             ),
+            names=True,
         ),
         StarterSet(
             "community",
@@ -363,6 +367,7 @@ STARTER_SETS: dict[str, StarterSet] = {
                     story="You know your way around now. Go and help someone else.",
                 ),
             ),
+            names=True,
         ),
         StarterSet(
             "fantasy",

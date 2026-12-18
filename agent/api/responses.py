@@ -3515,6 +3515,14 @@ class QuestsPage(Open):
         "max_cap (the highest daily_cap allowed), rename_locked (why the name can't change, "
         "or null) and shop_reason (why there's no coin shop on this server, or null)"
     )
+    boards: dict[str, Any] = Field(
+        description="Leaderboards and seasons: names (Show names on boards), sidebar (the "
+        "board on the in-game sidebar, or empty), seasons (monthly or manual), season (its "
+        "number), started_at, boards (key, name, title the top players get, reason it's "
+        "empty here or null, top: place, player, value), sidebar_reason (why the sidebar "
+        "can't be used here, or null) and past (number, started_at, ended_at, winners: "
+        "board, title, player, value)"
+    )
     economy: dict[str, Any] = Field(
         description="Where the money is kept: source (coins, or the economy plugin's key), "
         "sources (the economy plugins Command Block can pay into and read back on this "

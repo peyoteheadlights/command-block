@@ -924,6 +924,18 @@ class MoneySettings(BaseModel):
     shop: bool | None = None
 
 
+class BoardSettings(BaseModel):
+    # Left out: stays as it is. agent/leaderboards.py checks each value.
+    names: bool | None = None
+    sidebar: str | None = Field(None, max_length=20)
+    seasons: str | None = Field(None, max_length=20)
+
+
+class SeasonEnd(BaseModel):
+    # The apps ask first in every mode; without confirm nothing ends.
+    confirm: bool = False
+
+
 class MoneySource(BaseModel):
     # The apps ask first in every mode; without confirm nothing moves.
     source: str = Field(max_length=40)

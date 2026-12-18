@@ -181,8 +181,13 @@ def quest_line(quest: dict[str, Any]) -> str:
     return f"**{quest['id']}. {escape(quest['title'])}**: " + " · ".join(parts)
 
 
-def board(servers: list[tuple[str, list[dict[str, Any]]]], ideas: bool = False) -> str:
-    """The quests channel's message, edited when something changes."""
+def board(
+    servers: list[tuple[str, list[dict[str, Any]]]],
+    ideas: bool = False,
+    tops: list[tuple[str, list[tuple[str, list[str]]]]] | None = None,
+) -> str:
+    """The quests channel's message, edited when something changes. tops:
+    each server's leaderboards (agent/leaderboards.py), the top few of each."""
     lines = ["**Quests**", "Join one with /quest join and its number."]
     shown = 0
     for server, quests in servers:
@@ -214,6 +219,12 @@ def board(servers: list[tuple[str, list[dict[str, Any]]]], ideas: bool = False) 
             lines.append(f"-# {note}")
     if not shown:
         lines += ["", "No quests right now." + (" Got an idea? /quest suggest" if ideas else "")]
+    tops = tops or []
+    if any(boards for _, boards in tops):
+        lines += ["", "**Leaderboards** (this season, !top in the game)"]
+        for server, boards in tops:
+            for name, top in boards:
+                lines.append(f"{escape(server)}, {name}: " + ", ".join(escape(t) for t in top))
     words = "\n".join(lines)
     return words if len(words) <= 2000 else words[:1950].rsplit("\n", 1)[0] + "\n…and more."
 

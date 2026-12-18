@@ -94,6 +94,7 @@ struct QuestsView: View {
                         switch ask {
                         case .turnOff(let key, _): run { await $0.turnFeature(key, on: false, $1) }
                         case .moveMoney(let key, let name): run { await $0.moveMoney(key, name: name, $1) }
+                        case .endSeason: run { await $0.endSeason($1) }
                         }
                     }
                     Button(model.t("mobile.common.cancel"), role: .cancel) {}
@@ -102,6 +103,7 @@ struct QuestsView: View {
                     switch ask {
                     case .turnOff: Text(model.t("quests.feature.off_body"))
                     case .moveMoney(_, let name): Text(model.t("quests.money.move_body", ["name": name]))
+                    case .endSeason: Text(model.t("quests.boards.end_body"))
                     }
                 }
             )
@@ -121,6 +123,7 @@ struct QuestsView: View {
         switch ask {
         case .turnOff(_, let name): return model.t("quests.feature.off_title", ["name": name])
         case .moveMoney(_, let name): return model.t("quests.money.move_title", ["name": name])
+        case .endSeason: return model.t("quests.boards.end_title")
         case nil: return ""
         }
     }
@@ -129,6 +132,7 @@ struct QuestsView: View {
         switch ask {
         case .turnOff: return "quests.feature.turn_off"
         case .moveMoney: return "quests.money.move"
+        case .endSeason: return "quests.boards.end"
         }
     }
 

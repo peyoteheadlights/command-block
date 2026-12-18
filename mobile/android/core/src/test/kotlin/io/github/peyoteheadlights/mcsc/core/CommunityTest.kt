@@ -505,6 +505,20 @@ class CommunityTest {
                     assertEquals("""{"source":"essentials","confirm":true}""", it.body.readUtf8())
                 }
                 agent.server.enqueue(agent.json(page))
+                c.saveBoards("survival", names = false, sidebar = "coins", seasons = "monthly")
+                next().let {
+                    assertEquals("PUT", it.method)
+                    assertEquals("/api/servers/survival/quests/boards", it.path)
+                    assertEquals("""{"names":false,"sidebar":"coins","seasons":"monthly"}""", it.body.readUtf8())
+                }
+                agent.server.enqueue(agent.json(page))
+                c.endSeason("survival")
+                next().let {
+                    assertEquals("POST", it.method)
+                    assertEquals("/api/servers/survival/quests/boards/season", it.path)
+                    assertEquals("""{"confirm":true}""", it.body.readUtf8())
+                }
+                agent.server.enqueue(agent.json(page))
                 c.summonBoss("survival", "dragon", " Sam ")
                 next().let {
                     assertEquals("/api/servers/survival/quests/bosses", it.path)
@@ -527,6 +541,31 @@ class CommunityTest {
     }
 
     @Test
+    fun `the leaderboards read with their top places, why one is empty and past winners`() {
+        val page = json.decodeFromString(
+            QuestsPage.serializer(),
+            """{"boards": {"names": false, "sidebar": "", "seasons": "monthly", "season": 2, "started_at": 1700000000,
+                "boards": [
+                  {"key": "quests", "name": "Quests done", "title": "Quest Champion", "reason": null,
+                   "top": [{"place": 1, "player": "Sam", "value": 4}, {"place": 2, "player": "Ana", "value": 1}]},
+                  {"key": "coins", "name": "Coins", "title": "Richest", "reason": "Turn on Money in Roleplay features to fill this board.", "top": []},
+                  {"key": "bounties", "name": "Bounties", "title": "Hunter", "reason": null, "top": []}],
+                "sidebar_reason": null,
+                "past": [{"number": 1, "started_at": 1690000000, "ended_at": 1700000000,
+                          "winners": [{"board": "Quests done", "title": "Quest Champion", "player": "Sam", "value": 3}]}]}}""",
+        )
+        val boards = page.boards
+        assertEquals(2, boards.season)
+        assertEquals(false, boards.names)
+        assertEquals("Quests done: 1. Sam (4), 2. Ana (1)", Community.boardLine(strings, boards.boards[0]))
+        assertEquals("Coins: Turn on Money in Roleplay features to fill this board.", Community.boardLine(strings, boards.boards[1]))
+        assertEquals("Bounties: Nobody yet this season.", Community.boardLine(strings, boards.boards[2]))
+        assertEquals("Season 1: Sam (Quest Champion)", Community.pastLine(strings, boards.past.single()))
+        assertEquals("Season 3: no winners", Community.pastLine(strings, PastSeason(3)))
+        assertEquals(0, json.decodeFromString(QuestsPage.serializer(), "{}").boards.season)
+    }
+
+    @Test
     fun `every word the community screens use is in the table`() {
         val keys = listOf("mobile.start_request.started", "mobile.start_request.said_no", "page.quests", "mobile.quests.last_day_hint", "mobile.quests.when_hint", "mobile.discord.hint", "mobile.discord.token_hint") +
             Community.KINDS.map { "quests.kind.$it" } + Community.REPEATS.map { "quests.repeat_pick.$it" } +
@@ -536,7 +575,8 @@ class CommunityTest {
             listOf("waiting", "sending", "sent", "failed").map { "quests.reward_state.$it" } +
             listOf("vanilla", "plugins", "mods", "bedrock").map { "quests.guide.$it" } +
             listOf("title", "uses", "move", "not_moved", "preview_title", "preview_body", "player", "paused", "confirm", "done").map { "quests.swap.$it" } +
-            listOf("roleplay", "quests", "events").map { "quests.part.$it" }
+            listOf("roleplay", "quests", "events").map { "quests.part.$it" } +
+            listOf("title", "season", "names", "sidebar", "sidebar_off", "seasons", "manual", "monthly", "save", "saved", "end", "end_title", "end_body", "ended").map { "quests.boards.$it" }
         for (key in keys) assertTrue(key, strings.has(key))
     }
 }

@@ -174,6 +174,18 @@ extension AgentClient {
         return try await call("POST", room(serverId) + "/quests/money/source", body: try AgentClient.encode(body), slow: true, as: QuestsPage.self)
     }
 
+    /// Leaderboard settings: names on boards, the sidebar board and when a season ends.
+    public func saveBoards(serverId: String, names: Bool, sidebar: String, seasons: String) async throws -> QuestsPage {
+        let body: [String: JSONValue] = ["names": .bool(names), "sidebar": .string(sidebar), "seasons": .string(seasons)]
+        return try await call("PUT", room(serverId) + "/quests/boards", body: try AgentClient.encode(body), as: QuestsPage.self)
+    }
+
+    /// Ends the season; only asked after the owner confirmed.
+    public func endSeason(serverId: String) async throws -> QuestsPage {
+        let body: [String: JSONValue] = ["confirm": .bool(true)]
+        return try await call("POST", room(serverId) + "/quests/boards/season", body: try AgentClient.encode(body), as: QuestsPage.self)
+    }
+
     public func summonBoss(serverId: String, boss: String, player: String) async throws -> QuestsPage {
         let body = ["boss": boss, "player": player.trimmingCharacters(in: .whitespaces)]
         return try await call("POST", room(serverId) + "/quests/bosses", body: try AgentClient.encode(body), as: QuestsPage.self)

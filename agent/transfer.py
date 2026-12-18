@@ -88,6 +88,8 @@ DATA_TABLES = (
     "player_guide_copies",
     "roleplay_features",
     "money_settings",
+    "board_settings",
+    "board_seasons",
     "goal_counts",
     "titles_held",
     "boosts",

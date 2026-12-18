@@ -156,6 +156,15 @@ class QuestPages(
         }
     }
 
+    fun saveBoards(names: Boolean, sidebar: String, seasons: String) = quests("boards") { c ->
+        c.saveBoards(serverId, names, sidebar, seasons).also { note = Message("quests.boards.saved") }
+    }
+
+    /** Only after the owner confirmed: place 1 on each board gets its title, then the boards restart. */
+    fun endSeason() = quests("boards:end") { c ->
+        c.endSeason(serverId).also { note = Message("quests.boards.ended") }
+    }
+
     fun summonBoss(boss: String, player: String) = quests("boss") { it.summonBoss(serverId, boss, player) }
 
     fun saveRaces(races: List<Race>, nameTagOnly: Boolean) = quests("races") { c ->

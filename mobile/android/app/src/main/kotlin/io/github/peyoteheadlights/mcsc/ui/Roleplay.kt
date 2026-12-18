@@ -12,7 +12,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.github.peyoteheadlights.mcsc.core.Boards
 import io.github.peyoteheadlights.mcsc.core.Community
+import io.github.peyoteheadlights.mcsc.core.Display
 import io.github.peyoteheadlights.mcsc.core.QuestForm
 import io.github.peyoteheadlights.mcsc.core.QuestsPage
 import io.github.peyoteheadlights.mcsc.core.Race
@@ -22,12 +24,13 @@ import io.github.peyoteheadlights.mcsc.core.RoleplayFeature
 internal sealed interface RoleplayAsk {
     data class TurnOff(val key: String, val name: String) : RoleplayAsk
     data class MoveMoney(val key: String, val name: String) : RoleplayAsk
+    data object EndSeason : RoleplayAsk
 }
 
 /**
  * The Roleplay features: starter sets, each feature with Turn on or off and
- * the mods it can use, then Money, Boss events, titles, Races and character
- * cards for the features that are on.
+ * the mods it can use, then Money, Boss events, titles, the leaderboards,
+ * Races and character cards for the features that are on.
  */
 internal fun LazyListScope.roleplayPart(vm: AppViewModel, quests: QuestPages, page: QuestsPage, onAsk: (RoleplayAsk) -> Unit) {
     val busy = quests.busy != null
@@ -54,6 +57,7 @@ internal fun LazyListScope.roleplayPart(vm: AppViewModel, quests: QuestPages, pa
         item { SectionTitle(t("quests.titles_held")) }
         item { Card { for (held in page.titles) Note(t("quests.title_held", "player" to held.player, "title" to held.title)) } }
     }
+    if (page.boards.season > 0) item { BoardsCard(quests, page.boards, onAsk) }
     if ("races" in on) item { RacesCard(quests, page) }
     val cards = page.cards.filter { it.name.isNotBlank() || it.role.isNotBlank() || it.story.isNotBlank() }
     if ("character_cards" in on && cards.isNotEmpty()) {
@@ -159,6 +163,42 @@ private fun MoneyCard(quests: QuestPages, page: QuestsPage, onAsk: (RoleplayAsk)
                     quests.busy != null,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun BoardsCard(quests: QuestPages, boards: Boards, onAsk: (RoleplayAsk) -> Unit) {
+    val colors = LocalColors.current
+    val strings = LocalStrings.current
+    var names by remember(boards.names) { mutableStateOf(boards.names) }
+    var sidebar by remember(boards.sidebar) { mutableStateOf(boards.sidebar) }
+    var seasons by remember(boards.seasons) { mutableStateOf(boards.seasons) }
+    val sides = listOf("" to t("quests.boards.sidebar_off")) + boards.boards.filter { it.reason == null }.map { it.key to it.name }
+    val lengths = listOf("manual" to t("quests.boards.manual"), "monthly" to t("quests.boards.monthly"))
+    Column {
+        SectionTitle(t("quests.boards.title"))
+        Card {
+            Note(t("quests.boards.season", "number" to boards.season, "since" to Display.dateTime(strings, boards.startedAt)))
+            for (b in boards.boards) Note(Community.boardLine(strings, b), color = if (b.reason != null) colors.text3 else colors.text2)
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Tick(t("quests.boards.names"), checked = names) { names = it }
+                val noSidebar = boards.sidebarReason
+                if (noSidebar != null) {
+                    Text(noSidebar, color = colors.text3)
+                } else {
+                    Picker(t("quests.boards.sidebar"), sides.find { it.first == sidebar }?.second ?: sides.first().second, sides) { sidebar = it }
+                }
+                Picker(t("quests.boards.seasons"), lengths.find { it.first == seasons }?.second ?: lengths.first().second, lengths) { seasons = it }
+                for (p in boards.past) Text(Community.pastLine(strings, p), color = colors.text3)
+            }
+            Buttons(
+                listOf(
+                    Press(t("quests.boards.save"), { quests.saveBoards(names, sidebar, seasons) }),
+                    Press(t("quests.boards.end"), { onAsk(RoleplayAsk.EndSeason) }, danger = true),
+                ),
+                quests.busy != null,
+            )
         }
     }
 }

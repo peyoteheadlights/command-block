@@ -91,7 +91,10 @@ def test_guide_in_chat_and_from_the_companion_mod_gives_a_new_copy(agent):  # no
     assert len(books(ctx, "Alex")) == 3
     assert told(ctx, "Alex") == ["Here's the player guide."] * 2
     call(agent, core_of(agent).quests.asked, ctx, ALEX, "help")
-    assert told(ctx, "Alex")[-1] == "/quests guide gives you the player guide."
+    assert told(ctx, "Alex")[-2:] == [
+        "/quests guide gives you the player guide.",
+        "/quests top shows the leaderboards.",
+    ]
 
 
 def test_only_the_owner_and_manage_quests_change_it(agent):  # noqa: F811

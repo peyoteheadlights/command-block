@@ -201,6 +201,23 @@ final class QuestPages {
         }
     }
 
+    func saveBoards(names: Bool, sidebar: String, seasons: String, _ strings: Strings) async {
+        await quests("boards", strings) { [weak self] client, id in
+            let read = try await client.saveBoards(serverId: id, names: names, sidebar: sidebar, seasons: seasons)
+            self?.note = strings.t("quests.boards.saved")
+            return read
+        }
+    }
+
+    /// Only after the owner confirmed: place 1 on each board gets its title, then the boards restart.
+    func endSeason(_ strings: Strings) async {
+        await quests("boards:end", strings) { [weak self] client, id in
+            let read = try await client.endSeason(serverId: id)
+            self?.note = strings.t("quests.boards.ended")
+            return read
+        }
+    }
+
     func summonBoss(_ boss: String, player: String, _ strings: Strings) async {
         await quests("boss", strings) { client, id in try await client.summonBoss(serverId: id, boss: boss, player: player) }
     }

@@ -437,6 +437,8 @@ class QuestsPage(Page):
         self.title_rows = label(kind="muted")
         layout.addWidget(self.title_rows)
         self.column.addWidget(self.titles)
+        self.boards_card = self.boards_form()
+        self.column.addWidget(self.boards_card)
         self.column.addStretch()
 
     def load(self) -> None:
@@ -548,6 +550,7 @@ class QuestsPage(Page):
         self.show_money(data)
         self.show_bosses(data)
         self.show_races(data)
+        self.show_boards(data.get("boards") or {})
 
     def guide_box(self, data: dict) -> QWidget:
         """The guide box "How quests work on this server", by the server's type, with
@@ -1255,6 +1258,125 @@ class QuestsPage(Page):
 
         body = {"boss": self.boss.currentData(), "player": self.boss_player.text()}
         self.ask("POST", "/quests/bosses", done, failed, body=body)
+
+    # ------------------------------------------------------------ Leaderboards and seasons
+    def boards_form(self) -> QFrame:
+        """The top 10 of each board this season, the board settings, and
+        End season. Works on every server, so always shown."""
+        frame, layout = card(text("quests.boards.title"))
+        self.boards_season = label(kind="sub")
+        layout.addWidget(self.boards_season)
+        self.board_rows = QVBoxLayout()
+        layout.addLayout(self.board_rows)
+        self.boards_names = QCheckBox(text("quests.boards.names"))
+        layout.addWidget(self.boards_names)
+        grid = QGridLayout()
+        self.boards_sidebar = QComboBox()
+        self.boards_seasons = QComboBox()
+        self.boards_seasons.addItem(text("quests.boards.manual"), "manual")
+        self.boards_seasons.addItem(text("quests.boards.monthly"), "monthly")
+        for i, (key, widget) in enumerate(
+            (
+                ("quests.boards.sidebar", self.boards_sidebar),
+                ("quests.boards.seasons", self.boards_seasons),
+            )
+        ):
+            widget.setAccessibleName(text(key))
+            grid.addWidget(label(text(key), "sub"), 0, i)
+            grid.addWidget(widget, 1, i)
+            grid.setColumnStretch(i, 1)
+        layout.addLayout(grid)
+        self.boards_notes = QVBoxLayout()
+        layout.addLayout(self.boards_notes)
+        self.boards_past = label(kind="muted")
+        layout.addWidget(self.boards_past)
+        self.boards_problem = label(kind="problem")
+        self.boards_problem.hide()
+        layout.addWidget(self.boards_problem)
+        save = push(text("quests.boards.save"), "primary")
+        save.clicked.connect(self.save_boards)
+        end = push(text("quests.boards.end"))
+        end.clicked.connect(self.end_season)
+        row = QHBoxLayout()
+        row.addWidget(save)
+        row.addWidget(end)
+        row.addStretch()
+        layout.addLayout(row)
+        frame.hide()
+        return frame
+
+    def show_boards(self, boards: dict) -> None:
+        self.boards_card.setVisible(bool(boards))
+        if not boards:
+            return
+        self.boards_season.setText(
+            text("quests.boards.season", number=boards["season"], since=clock(boards["started_at"]))
+        )
+        rows = []
+        for b in boards["boards"]:
+            top = ", ".join(
+                text("quests.boards.place", place=r["place"], player=r["player"], value=r["value"])
+                for r in b["top"]
+            )
+            words = b["reason"] or top or text("quests.boards.empty")
+            rows.append(label(f"{b['name']}: {words}", "muted" if b["reason"] else "sub"))
+        refill(self.board_rows, rows)
+        self.boards_names.setChecked(boards["names"])
+        self.boards_seasons.setCurrentIndex(max(self.boards_seasons.findData(boards["seasons"]), 0))
+        self.boards_sidebar.clear()
+        self.boards_sidebar.addItem(text("quests.boards.sidebar_off"), "")
+        for b in boards["boards"]:
+            if not b["reason"]:
+                self.boards_sidebar.addItem(b["name"], b["key"])
+        self.boards_sidebar.setCurrentIndex(max(self.boards_sidebar.findData(boards["sidebar"]), 0))
+        self.boards_sidebar.setEnabled(not boards.get("sidebar_reason"))
+        refill(
+            self.boards_notes,
+            [label(boards["sidebar_reason"], "muted")] if boards.get("sidebar_reason") else [],
+        )
+        past = [
+            text(
+                "quests.boards.past",
+                number=p["number"],
+                winners=", ".join(f"{w['player']} ({w['title']})" for w in p["winners"])
+                or text("quests.boards.no_winners"),
+            )
+            for p in boards.get("past") or []
+        ]
+        self.boards_past.setText("\n".join(past))
+        self.boards_past.setVisible(bool(past))
+
+    def save_boards(self) -> None:
+        body = {
+            "names": self.boards_names.isChecked(),
+            "sidebar": self.boards_sidebar.currentData() or "",
+            "seasons": self.boards_seasons.currentData(),
+        }
+        self.ask_boards("PUT", "/quests/boards", body, text("quests.boards.saved"))
+
+    def end_season(self) -> None:
+        """Always asks first: titles are given and the boards start again."""
+        if not self.window_.confirm(
+            text("quests.boards.end_title"),
+            text("quests.boards.end_body"),
+            text("quests.boards.end"),
+        ):
+            return
+        self.ask_boards(
+            "POST", "/quests/boards/season", {"confirm": True}, text("quests.boards.ended")
+        )
+
+    def ask_boards(self, method: str, path: str, body: dict, said: str) -> None:
+        def done(data: dict) -> None:
+            self.boards_problem.hide()
+            self.say(said)
+            self.show_quests(data)
+
+        def failed(exc: Exception) -> None:
+            self.boards_problem.setText(str(exc))
+            self.boards_problem.show()
+
+        self.ask(method, path, done, failed, body=body)
 
     # ------------------------------------------------------------ Races and character cards
     def race_form(self) -> QFrame:

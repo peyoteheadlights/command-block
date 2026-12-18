@@ -675,9 +675,15 @@ class Bot:
             names = self.server_names(gid)
             if not channel or not names:
                 continue
+            tops = []
+            for sid in sorted(names):
+                ctx = self.core.servers.get(sid)
+                if ctx is not None:
+                    tops.append((names[sid], await quests.boards.tops(ctx)))
             words = progress.board(
                 [(names[sid], quests.board(sid)) for sid in sorted(names)],
                 ideas=any(quests.ideas_on(sid) for sid in names),
+                tops=tops,
             )
             post = boards.get(channel) or {}
             if post.get("words") == words:

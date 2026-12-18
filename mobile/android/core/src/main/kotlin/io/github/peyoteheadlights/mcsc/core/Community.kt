@@ -390,6 +390,45 @@ data class Economy(
 )
 
 @Serializable
+data class BoardRow(val place: Int, val player: String, val value: Long = 0)
+
+/** One leaderboard; [reason] says why it is empty on this server. */
+@Serializable
+data class Board(
+    val key: String,
+    val name: String,
+    val title: String = "",
+    val reason: String? = null,
+    val top: List<BoardRow> = emptyList(),
+)
+
+@Serializable
+data class SeasonWinner(val board: String = "", val title: String = "", val player: String = "", val value: Long = 0)
+
+@Serializable
+data class PastSeason(
+    val number: Int,
+    @SerialName("started_at") val startedAt: Double = 0.0,
+    @SerialName("ended_at") val endedAt: Double? = null,
+    val winners: List<SeasonWinner> = emptyList(),
+)
+
+/** The leaderboards and the season they count. */
+@Serializable
+data class Boards(
+    val names: Boolean = true,
+    /** The board on the players' sidebar, "" for none. */
+    val sidebar: String = "",
+    /** "manual" or "monthly". */
+    val seasons: String = "manual",
+    val season: Int = 0,
+    @SerialName("started_at") val startedAt: Double = 0.0,
+    val boards: List<Board> = emptyList(),
+    @SerialName("sidebar_reason") val sidebarReason: String? = null,
+    val past: List<PastSeason> = emptyList(),
+)
+
+@Serializable
 data class CoinsMoved(
     val moved: Int = 0,
     val left: List<String> = emptyList(),
@@ -500,6 +539,8 @@ data class QuestsPage(
     /** After a Mod used swap. */
     val swapped: Swapped? = null,
     val titles: List<TitleHeld> = emptyList(),
+    /** Empty (season 0) from an agent without leaderboards. */
+    val boards: Boards = Boards(),
     val bosses: List<Boss> = emptyList(),
     @SerialName("entry_events") val entryEvents: List<EntryEvent> = emptyList(),
     val races: Races = Races(),
@@ -753,6 +794,21 @@ object Community {
     fun goalLine(strings: Strings, quest: Quest): String? =
         if (!quest.shared) null
         else strings.t("quests.together", "total" to (quest.total ?: 0), "count" to quest.count, "n" to quest.helpers)
+
+    /** One leaderboard: its top places, why it is empty, or that nobody is on it yet. */
+    fun boardLine(strings: Strings, board: Board): String {
+        val top = board.top.joinToString(", ") {
+            strings.t("quests.boards.place", "place" to it.place, "player" to it.player, "value" to it.value)
+        }
+        return "${board.name}: ${board.reason ?: top.ifEmpty { strings.t("quests.boards.empty") }}"
+    }
+
+    /** An ended season and who got its titles. */
+    fun pastLine(strings: Strings, season: PastSeason): String = strings.t(
+        "quests.boards.past",
+        "number" to season.number,
+        "winners" to season.winners.joinToString(", ") { "${it.player} (${it.title})" }.ifEmpty { strings.t("quests.boards.no_winners") },
+    )
 
     /** One step of a chain, set in by how deep it is. */
     fun chainLine(strings: Strings, step: ChainStep): String {

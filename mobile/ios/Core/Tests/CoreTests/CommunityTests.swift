@@ -534,6 +534,35 @@ final class CommunityTests: XCTestCase {
         StubAgent.json(page)
         _ = try await c.resetRace(serverId: "survival", uuid: "u1")
         check(9, "DELETE", "/api/servers/survival/quests/races/picks/u1")
+        StubAgent.json(page)
+        _ = try await c.saveBoards(serverId: "survival", names: false, sidebar: "coins", seasons: "monthly")
+        check(10, "PUT", "/api/servers/survival/quests/boards", "{\"names\":false,\"seasons\":\"monthly\",\"sidebar\":\"coins\"}")
+        StubAgent.json(page)
+        _ = try await c.endSeason(serverId: "survival")
+        check(11, "POST", "/api/servers/survival/quests/boards/season", "{\"confirm\":true}")
+    }
+
+    func testTheLeaderboardsReadWithTheirTopPlacesWhyOneIsEmptyAndPastWinners() throws {
+        let page = try decode(QuestsPage.self, #"""
+        {"boards": {"names": false, "sidebar": "", "seasons": "monthly", "season": 2, "started_at": 1700000000,
+          "boards": [
+            {"key": "quests", "name": "Quests done", "title": "Quest Champion", "reason": null,
+             "top": [{"place": 1, "player": "Sam", "value": 4}, {"place": 2, "player": "Ana", "value": 1}]},
+            {"key": "coins", "name": "Coins", "title": "Richest", "reason": "Turn on Money in Roleplay features to fill this board.", "top": []},
+            {"key": "bounties", "name": "Bounties", "title": "Hunter", "reason": null, "top": []}],
+          "sidebar_reason": null,
+          "past": [{"number": 1, "started_at": 1690000000, "ended_at": 1700000000,
+                    "winners": [{"board": "Quests done", "title": "Quest Champion", "player": "Sam", "value": 3}]}]}}
+        """#)
+        let boards = page.boards
+        XCTAssertEqual(boards.season, 2)
+        XCTAssertFalse(boards.names)
+        XCTAssertEqual(Community.boardLine(s, boards.boards[0]), "Quests done: 1. Sam (4), 2. Ana (1)")
+        XCTAssertEqual(Community.boardLine(s, boards.boards[1]), "Coins: Turn on Money in Roleplay features to fill this board.")
+        XCTAssertEqual(Community.boardLine(s, boards.boards[2]), "Bounties: Nobody yet this season.")
+        XCTAssertEqual(Community.pastLine(s, try XCTUnwrap(boards.past.first)), "Season 1: Sam (Quest Champion)")
+        XCTAssertEqual(Community.pastLine(s, PastSeason(number: 3)), "Season 3: no winners")
+        XCTAssertEqual(try decode(QuestsPage.self, "{}").boards.season, 0)
     }
 
     func testEveryWordTheCommunityScreensUseIsInTheTable() {
@@ -550,6 +579,8 @@ final class CommunityTests: XCTestCase {
         keys += ["vanilla", "plugins", "mods", "bedrock"].map { "quests.guide.\($0)" }
         keys += ["title", "uses", "move", "not_moved", "preview_title", "preview_body", "player", "paused", "confirm", "done"].map { "quests.swap.\($0)" }
         keys += ["roleplay", "quests", "events"].map { "quests.part.\($0)" }
+        keys += ["title", "season", "names", "sidebar", "sidebar_off", "seasons", "manual", "monthly", "save", "saved", "end", "end_title", "end_body", "ended"]
+            .map { "quests.boards.\($0)" }
         for key in keys { XCTAssertTrue(s.has(key), key) }
     }
 }

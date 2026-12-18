@@ -826,6 +826,118 @@ public struct Economy: Decodable, Equatable, Sendable {
     }
 }
 
+public struct BoardRow: Decodable, Equatable, Sendable {
+    public var place: Int
+    public var player: String
+    public var value: Int
+
+    enum CodingKeys: String, CodingKey { case place, player, value }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        place = try c.decode(Int.self, forKey: .place)
+        player = try c.decode(String.self, forKey: .player)
+        value = c.value(.value, 0)
+    }
+}
+
+/// One leaderboard; `reason` says why it is empty on this server.
+public struct Board: Decodable, Equatable, Sendable, Identifiable {
+    public var key: String
+    public var name: String
+    public var title: String
+    public var reason: String?
+    public var top: [BoardRow]
+    public var id: String { key }
+
+    enum CodingKeys: String, CodingKey { case key, name, title, reason, top }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = try c.decode(String.self, forKey: .key)
+        name = try c.decode(String.self, forKey: .name)
+        title = c.value(.title, "")
+        reason = c.maybe(.reason)
+        top = c.each(.top)
+    }
+}
+
+public struct SeasonWinner: Decodable, Equatable, Sendable {
+    public var board: String
+    public var title: String
+    public var player: String
+    public var value: Int
+
+    enum CodingKeys: String, CodingKey { case board, title, player, value }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        board = c.value(.board, "")
+        title = c.value(.title, "")
+        player = c.value(.player, "")
+        value = c.value(.value, 0)
+    }
+}
+
+public struct PastSeason: Decodable, Equatable, Sendable, Identifiable {
+    public var number: Int
+    public var startedAt: Double = 0
+    public var endedAt: Double? = nil
+    public var winners: [SeasonWinner] = []
+    public var id: Int { number }
+
+    enum CodingKeys: String, CodingKey {
+        case number, winners
+        case startedAt = "started_at"
+        case endedAt = "ended_at"
+    }
+
+    public init(number: Int) { self.number = number }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        number = try c.decode(Int.self, forKey: .number)
+        startedAt = c.value(.startedAt, 0)
+        endedAt = c.maybe(.endedAt)
+        winners = c.each(.winners)
+    }
+}
+
+/// The leaderboards and the season they count.
+public struct Boards: Decodable, Equatable, Sendable {
+    public var names = true
+    /// The board on the players' sidebar, "" for none.
+    public var sidebar = ""
+    /// "manual" or "monthly".
+    public var seasons = "manual"
+    /// 0 from an agent without leaderboards.
+    public var season = 0
+    public var startedAt: Double = 0
+    public var boards: [Board] = []
+    public var sidebarReason: String? = nil
+    public var past: [PastSeason] = []
+
+    enum CodingKeys: String, CodingKey {
+        case names, sidebar, seasons, season, boards, past
+        case startedAt = "started_at"
+        case sidebarReason = "sidebar_reason"
+    }
+
+    public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        names = c.value(.names, true)
+        sidebar = c.value(.sidebar, "")
+        seasons = c.value(.seasons, "manual")
+        season = c.value(.season, 0)
+        startedAt = c.value(.startedAt, 0)
+        boards = c.each(.boards)
+        sidebarReason = c.maybe(.sidebarReason)
+        past = c.each(.past)
+    }
+}
+
 public struct CoinsMoved: Decodable, Equatable, Sendable {
     public var moved: Int
     public var left: [String]
@@ -1108,6 +1220,7 @@ public struct QuestsPage: Decodable, Equatable, Sendable {
     /// After a Mod used swap.
     public var swapped: Swapped?
     public var titles: [TitleHeld]
+    public var boards: Boards
     public var bosses: [Boss]
     public var entryEvents: [EntryEvent]
     public var races: Races
@@ -1126,7 +1239,7 @@ public struct QuestsPage: Decodable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case quests, chains, claims, suggestions, kinds, bot, guilds, suggested
-        case rewards, features, sets, skipped, money, economy, moved, preview, swapped, titles, bosses
+        case rewards, features, sets, skipped, money, economy, moved, preview, swapped, titles, boards, bosses
         case races, cards, said, jobs, skills, spells, card, guide, crossplay
         case playerIdeas = "player_ideas"
         case playerGuide = "player_guide"
@@ -1155,6 +1268,7 @@ public struct QuestsPage: Decodable, Equatable, Sendable {
         preview = c.maybe(.preview)
         swapped = c.maybe(.swapped)
         titles = c.each(.titles)
+        boards = c.value(.boards, Boards())
         bosses = c.each(.bosses)
         entryEvents = c.each(.entryEvents)
         races = c.value(.races, Races())
@@ -1498,6 +1612,20 @@ public enum Community {
     public static func goalLine(_ strings: Strings, _ quest: Quest) -> String? {
         guard quest.shared else { return nil }
         return strings.t("quests.together", ["total": quest.total ?? 0, "count": quest.count, "n": quest.helpers])
+    }
+
+    /// One leaderboard: its top places, why it is empty, or that nobody is on it yet.
+    public static func boardLine(_ strings: Strings, _ board: Board) -> String {
+        let top = board.top.map {
+            strings.t("quests.boards.place", ["place": $0.place, "player": $0.player, "value": $0.value])
+        }.joined(separator: ", ")
+        return "\(board.name): \(board.reason ?? (top.isEmpty ? strings.t("quests.boards.empty") : top))"
+    }
+
+    /// An ended season and who got its titles.
+    public static func pastLine(_ strings: Strings, _ season: PastSeason) -> String {
+        let winners = season.winners.map { "\($0.player) (\($0.title))" }.joined(separator: ", ")
+        return strings.t("quests.boards.past", ["number": season.number, "winners": winners.isEmpty ? strings.t("quests.boards.no_winners") : winners])
     }
 
     /// One step of a chain, set in by how deep it is.

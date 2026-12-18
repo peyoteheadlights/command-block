@@ -45,6 +45,7 @@ from . import (
     economy,
     joblevels,
     landclaims,
+    leaderboards,
     levels,
     modswap,
     playerguide,
@@ -126,11 +127,21 @@ CHECK_EVERY = 60.0  # seconds between progress checks, with or without the bot
 # Said in the game's chat by a player with no Discord: "!quests" lists the
 # quests, "!claim <number>" joins one or says it's done, and "!shop" and
 # "!buy <number>" are the coin shop (agent/coins.py), "!suggest <idea>"
-# sends a quest idea, "!guide" gives the player guide (agent/playerguide.py), and "!race", "!card", "!roll" and "!me" are for
-# roleplay (agent/characters.py). Anything else starting with "!" is left
+# sends a quest idea, "!guide" gives the player guide (agent/playerguide.py),
+# "!top" shows the leaderboards (agent/leaderboards.py), and "!race", "!card",
+# "!roll" and "!me" are for roleplay (agent/characters.py). Anything else starting with "!" is left
 # alone (other add-ons use "!" too).
 ROLEPLAY_COMMANDS = ("!race", "!card", "!roll", "!me")
-CHAT_COMMANDS = ("!quests", "!claim", "!suggest", "!guide", "!shop", "!buy", *ROLEPLAY_COMMANDS)
+CHAT_COMMANDS = (
+    "!quests",
+    "!claim",
+    "!suggest",
+    "!guide",
+    "!top",
+    "!shop",
+    "!buy",
+    *ROLEPLAY_COMMANDS,
+)
 CHAT_EVERY = 2.0  # seconds between one player's chat commands
 # Bedrock players on a Geyser server get a Floodgate menu instead of typing:
 # /quests with no words asks for it, and each button sends the same words
@@ -140,12 +151,19 @@ FORM = Action("quests form {name} {menu}", done=())
 FORM_MOST = 16_000  # characters of the encoded menu the Companion mod takes
 MENU_PARTS = 39  # guide parts, with a Back button: the menu holds 40
 # How the answers name the commands: chat, or the Companion mod's /quests.
-CHAT_SAY = {"list": "!quests", "claim": "!claim", "suggest": "!suggest", "guide": "!guide"}
+CHAT_SAY = {
+    "list": "!quests",
+    "claim": "!claim",
+    "suggest": "!suggest",
+    "guide": "!guide",
+    "top": "!top",
+}
 SLASH_SAY = {
     "list": "/quests",
     "claim": "/quests claim",
     "suggest": "/quests suggest",
     "guide": "/quests guide",
+    "top": "/quests top",
 }
 # Characters a console command can't carry; a private message drops them.
 NOT_SENDABLE_RE = re.compile(r"[`;&|<>$\r\n\0]")
@@ -573,6 +591,7 @@ class Quests:
         self.coins = coins.Coins(self)
         self.extras = roleplay_extras.Extras(self)
         self.characters = characters.Characters(self)
+        self.boards = leaderboards.Boards(self)
         # A reward still "sending" was cut off by a stop: maybe given, maybe
         # not, so it is never sent again (same as no answer below).
         self.db.execute(
@@ -593,6 +612,7 @@ class Quests:
                 await self.check()
             except Exception:
                 log.exception("couldn't check quest progress")
+            await self.boards.tick()
 
     def stop(self) -> None:
         self.core.bus.unsubscribe(self.handle)
@@ -1679,12 +1699,15 @@ class Quests:
                 lines = [await self._chat_suggest(ctx, player, " ".join(words[1:]), say)]
             elif words[0].lower() == "!guide":
                 lines = [await playerguide.give(ctx, str(player["uuid"]), player["username"])]
+            elif words[0].lower() == "!top":
+                lines = await self.boards.heard(ctx, player, words, say["top"])
             else:
                 lines = [f"{say['list']} lists the quests here. {say['claim']} 1 claims quest 1."]
                 if self.ideas_on(ctx.server_id):
                     lines.append(f"{say['suggest']} and your idea sends a quest idea.")
                 if playerguide.is_on(ctx):
                     lines.append(f"{say['guide']} gives you the player guide.")
+                lines.append(f"{say['top']} shows the leaderboards.")
         except (QuestError, playerguide.GuideError, PlayerActionError, CommandError) as exc:
             lines = [str(exc)]
         for line in lines:
@@ -1739,7 +1762,7 @@ class Quests:
                 if quests
                 else f"There are no quests on {ctx.name} right now."
             )
-            buttons = [  # MAX_ACTIVE quests and two more fit in a menu
+            buttons = [  # MAX_ACTIVE quests and three more fit in a menu
                 {"text": self._quest_line(ctx, quest, uuid), "words": f"claim {quest['id']}"}
                 for quest in quests
             ]
@@ -1749,6 +1772,7 @@ class Quests:
                 )
             if playerguide.is_on(ctx):
                 buttons.append({"text": "How to play", "words": "howtoplay"})
+            buttons.append({"text": "Leaderboards", "words": "top"})
             title = f"Quests on {ctx.name}"
         else:
             if not playerguide.is_on(ctx):
@@ -1888,9 +1912,11 @@ class Quests:
     # -- rewards -------------------------------------------------------------------------
     def rewards(self, server_id: str, states=("waiting", "sending", "sent", "failed")) -> list:
         marks = ",".join("?" * len(states))
-        # Event rewards (agent/game_events.py) wait here too, with an event_id.
+        # Event rewards (agent/game_events.py) wait here too, with an event_id,
+        # and season titles (agent/leaderboards.py) with neither.
         return self.db.query(
-            "SELECT r.*, COALESCE(q.title, e.title) AS title FROM quest_rewards r "
+            "SELECT r.*, COALESCE(q.title, e.title, 'Leaderboard season') AS title "
+            "FROM quest_rewards r "
             "LEFT JOIN quests q ON q.id = r.quest_id LEFT JOIN game_events e ON e.id = r.event_id "
             f"WHERE r.server_id = ? AND r.state IN ({marks}) ORDER BY r.created_at",
             (server_id, *states),
@@ -1916,6 +1942,7 @@ class Quests:
         if event.type == "server_started" and event.server_id:
             self.coins.forget(event.server_id)
             self.extras.forget(event.server_id)
+            self.boards.forget(event.server_id)
         if event.type == "player_joined" and event.server_id in self.core.servers:
             ctx = self.core.servers[event.server_id]
             self.spawn(self.give_waiting(ctx))
