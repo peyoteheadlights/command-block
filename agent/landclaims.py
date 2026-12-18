@@ -32,7 +32,7 @@ PARENT_RE = re.compile(r"^Parent Claim ID:\s*['\"]?(-?\d+)['\"]?\s*$", re.M)
 # words yet, so this stays "sent" rather than claiming it worked.
 # Claims per owner, kept for a few seconds so one check reads the folder once.
 OWNERS_FOR = 20.0
-_owners: dict[Path, tuple[float | None, int | None, dict[str, int]]] = {}
+_owners: dict[Path, tuple[float | None, list[str] | None, dict[str, int]]] = {}
 PLUGIN_REWARDS = {"claim_blocks": Action("adjustbonusclaimblocks {name} {amount}", done=())}
 
 
@@ -64,19 +64,22 @@ def count(ctx: ServerContext, uuid: str) -> int | None:
 def _from_plugin(folder: Path, uuid: str) -> int | None:
     if not folder.is_dir():
         return None  # MySQL, or GriefPrevention hasn't started yet
-    now, changed = time.monotonic(), folder.stat().st_mtime_ns
+    paths = sorted(folder.glob("*.yml"))
+    # The file names, not the folder's change time: Windows doesn't always
+    # update a folder's time when a file is added.
+    now, names = time.monotonic(), [path.name for path in paths]
     read_at, seen, owners = _owners.get(folder, (None, None, {}))
     # One read serves every player in a check, unless a claim file was added
     # or removed since.
-    if read_at is None or now - read_at > OWNERS_FOR or seen != changed:
+    if read_at is None or now - read_at > OWNERS_FOR or seen != names:
         owners = {}
-        for path in folder.glob("*.yml"):
+        for path in paths:
             found = path.read_text(encoding="utf-8")
             owner, parent = OWNER_RE.search(found), PARENT_RE.search(found)
             if owner and (not parent or parent.group(1) == "-1"):
                 key = owner.group(1).lower()
                 owners[key] = owners.get(key, 0) + 1
-        _owners[folder] = (now, changed, owners)
+        _owners[folder] = (now, names, owners)
     return owners.get(uuid.lower(), 0)
 
 

@@ -147,9 +147,10 @@ private fun MoneyCard(quests: QuestPages, page: QuestsPage, onAsk: (RoleplayAsk)
                     money.shopReason?.let { Text(it, color = colors.text3) }
                 }
                 if (kept == null && money.shopItems.isNotEmpty()) {
-                    val items = money.shopItems.joinToString(", ") {
+                    // map is inline, so t() may be called inside it; joinToString's lambda is not.
+                    val items = money.shopItems.map {
                         t("quests.money.item", "count" to it.count, "item" to it.item.removePrefix("minecraft:").replace('_', ' '), "price" to it.price)
-                    }
+                    }.joinToString(", ")
                     Text(t("quests.money.items", "items" to items, "name" to name), color = colors.text3)
                 }
                 Count(t("quests.money.daily_cap"), cap, 1..(money.maxCap.takeIf { it > 0 } ?: 100_000)) { cap = it }

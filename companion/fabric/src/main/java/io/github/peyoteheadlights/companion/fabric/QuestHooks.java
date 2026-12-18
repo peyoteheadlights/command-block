@@ -72,7 +72,7 @@ final class QuestHooks {
             BlockPos pos = player.blockPosition();
             // Every structure here, not just the first: a mineshaft can run through a dungeon.
             for (Structure structure : structures.getAllStructuresAt(pos).keySet()) {
-                StructureStart start = structures.getStructureWithPieceAt(pos, structure);
+                StructureStart start = structures.getStructureWithPieceAt(pos, holder -> holder.value() == structure);
                 if (!start.isValid()) {
                     continue;
                 }

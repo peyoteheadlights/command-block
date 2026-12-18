@@ -300,7 +300,10 @@ class MeetingPointTunnel(
         /** The app key: HMAC-SHA256 keyed with [digest] (agent/security/auth.py meeting_key). */
         internal fun meetingKey(digest: String): String {
             val mac = Mac.getInstance("HmacSHA256")
-            mac.init(SecretKeySpec(digest.toByteArray(), "HmacSHA256"))
+            // Java refuses an empty key. HMAC pads a short key with zeros to 64 bytes,
+            // so 64 zero bytes give the same answer as Python's empty key.
+            val secret = digest.toByteArray().takeIf { it.isNotEmpty() } ?: ByteArray(64)
+            mac.init(SecretKeySpec(secret, "HmacSHA256"))
             return mac.doFinal(MEETING_AS.toByteArray()).joinToString("") { "%02x".format(it) }
         }
 
