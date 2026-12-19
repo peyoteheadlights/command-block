@@ -67,12 +67,12 @@ final class QuestHooks {
     static void explore(List<ServerPlayer> players) {
         long now = System.currentTimeMillis();
         for (ServerPlayer player : players) {
-            ServerLevel level = (ServerLevel) player.level();
+            ServerLevel level = player.level();
             StructureManager structures = level.structureManager();
             BlockPos pos = player.blockPosition();
             // Every structure here, not just the first: a mineshaft can run through a dungeon.
             for (Structure structure : structures.getAllStructuresAt(pos).keySet()) {
-                StructureStart start = structures.getStructureWithPieceAt(pos, structure);
+                StructureStart start = structures.getStructureWithPieceAt(pos, holder -> holder.value() == structure);
                 if (!start.isValid()) {
                     continue;
                 }
