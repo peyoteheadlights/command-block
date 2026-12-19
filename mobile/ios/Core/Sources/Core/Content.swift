@@ -497,6 +497,9 @@ public enum Modpacks {
 /// The Game settings form (game-settings.js): which fields, in which
 /// groups, their words, and what Save sends.
 public enum GameForm {
+    /// Where the view distance slider stops (chunks), as on the desktop.
+    public static let viewDistanceMarks = [2, 6, 10, 16, 24, 32]
+
     /// Each key's label and hint. Bedrock's allow-list shares the whitelist's label.
     public static let LABELS: [String: (label: String, hint: String)] = [
         "difficulty": ("game.difficulty", "game.difficulty_hint"),

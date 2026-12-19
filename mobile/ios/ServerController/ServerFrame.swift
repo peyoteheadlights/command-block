@@ -18,6 +18,8 @@ struct ServerFrame<Content: View>: View {
         content(palette)
             .scrollContentBackground(.hidden)
             .background(palette.sheet.ignoresSafeArea())
+            // Switches, sliders and pickers in the server's colour.
+            .tint(palette.accentInk)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .binder(current: serverId)

@@ -185,7 +185,22 @@ private fun Field(vm: AppViewModel, field: GameSetting, value: String, locked: B
                     }
                 }
             }
-            else -> if (field.key in Motd.KEYS) MotdField(vm, field, value, locked, problem, label, onChange) else OutlinedTextField(
+            else -> if (field.key == "view-distance" && value.toIntOrNull() != null) {
+                val chunks = value.toInt()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(label, color = colors.text, modifier = Modifier.weight(1f))
+                    Text(value, color = colors.text)
+                }
+                SnapSlider(
+                    value = chunks,
+                    // The saved value stays a stop, so opening the page never changes it.
+                    marks = (GameForm.VIEW_DISTANCE_MARKS.filter { it in (field.min ?: 0)..(field.max ?: Int.MAX_VALUE) } + chunks).distinct().sorted(),
+                    label = label,
+                    say = { it.toString() },
+                    onChange = { onChange(it.toString()) },
+                    enabled = !locked,
+                )
+            } else if (field.key in Motd.KEYS) MotdField(vm, field, value, locked, problem, label, onChange) else OutlinedTextField(
                 value = value,
                 onValueChange = { typed -> onChange(field.maxLength?.let { typed.take(it) } ?: typed) },
                 label = { Text(label) },

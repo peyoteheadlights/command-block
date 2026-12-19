@@ -40,11 +40,20 @@ data class McscColors(
     val accentText: Color,
     val accentInk: Color,
     val accentBand: Color,
+    val accentSoft: Color,
+    val accentEdge: Color,
     val success: Color,
+    val successSoft: Color,
     val warning: Color,
+    val warningSoft: Color,
     val danger: Color,
+    val dangerSoft: Color,
     val onDanger: Color,
     val neutral: Color,
+    val consoleBg: Color,
+    /** The plain line between things, and the stronger one around a sheet. */
+    val edge: Color,
+    val edgeStrong: Color,
     /** The line around a box: the server's color, half see-through. */
     val border: Color,
     /** The band behind the sheet (the top bar), and the words on it. */
@@ -56,6 +65,14 @@ data class McscColors(
         Tone.WARNING -> warning
         Tone.DANGER -> danger
         Tone.NEUTRAL -> text2
+    }
+
+    /** The pale background of a tag in [tone]. */
+    fun soft(tone: Tone): Color = when (tone) {
+        Tone.SUCCESS -> successSoft
+        Tone.WARNING -> warningSoft
+        Tone.DANGER -> dangerSoft
+        Tone.NEUTRAL -> sunken
     }
 }
 
@@ -80,11 +97,19 @@ fun colorsFor(tokens: Map<String, String>, look: Map<String, String>): McscColor
         accentText = c("accent-text"),
         accentInk = c("accent-ink"),
         accentBand = c("accent-band"),
+        accentSoft = c("accent-soft"),
+        accentEdge = c("accent-edge"),
         success = c("success"),
+        successSoft = c("success-soft"),
         warning = c("warning"),
+        warningSoft = c("warning-soft"),
         danger = c("danger"),
+        dangerSoft = c("danger-soft"),
         onDanger = c("on-danger"),
         neutral = c("neutral"),
+        consoleBg = c("console-bg"),
+        edge = c("border"),
+        edgeStrong = c("border-strong"),
         border = c("accent-ring").copy(alpha = 0.5f),
         band = c("band"),
         bandText = c("band-text"),
@@ -92,12 +117,13 @@ fun colorsFor(tokens: Map<String, String>, look: Map<String, String>): McscColor
 }
 
 /** Archivo, the heading font, from the app's own files (shared/fonts). */
-private fun headings(assets: AssetManager): Typography {
-    val archivo = FontFamily(
-        Font("fonts/Archivo-Medium.ttf", assets, FontWeight.Medium),
-        Font("fonts/Archivo-SemiBold.ttf", assets, FontWeight.SemiBold),
-        Font("fonts/Archivo-Bold.ttf", assets, FontWeight.Bold),
-    )
+private fun archivo(assets: AssetManager) = FontFamily(
+    Font("fonts/Archivo-Medium.ttf", assets, FontWeight.Medium),
+    Font("fonts/Archivo-SemiBold.ttf", assets, FontWeight.SemiBold),
+    Font("fonts/Archivo-Bold.ttf", assets, FontWeight.Bold),
+)
+
+private fun headings(archivo: FontFamily): Typography {
     val base = Typography()
     return base.copy(
         headlineLarge = base.headlineLarge.copy(fontFamily = archivo, fontWeight = FontWeight.Bold),
@@ -110,6 +136,7 @@ private fun headings(assets: AssetManager): Typography {
 }
 
 val LocalColors = staticCompositionLocalOf<McscColors> { error("McscTheme is missing") }
+val LocalType = staticCompositionLocalOf<CbType> { error("McscTheme is missing") }
 val LocalStrings = staticCompositionLocalOf<Strings> { error("McscTheme is missing") }
 
 /** True when the phone's "Remove animations" setting is on: nothing glides,
@@ -128,7 +155,9 @@ fun McscTheme(shared: SharedData, theme: String, serverColor: String? = null, co
         colorsFor(tokens, ServerColors.binder(serverColor, tokens, theme))
     }
     val context = LocalContext.current
-    val typography = remember(context) { headings(context.assets) }
+    val font = remember(context) { archivo(context.assets) }
+    val typography = remember(font) { headings(font) }
+    val type = remember(font) { CbType(font) }
     // "Remove animations" sets Android's animation scale to 0.
     val reduceMotion = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     val scheme = if (colors.dark) {
@@ -160,7 +189,7 @@ fun McscTheme(shared: SharedData, theme: String, serverColor: String? = null, co
             secondaryContainer = colors.accentBand, onSecondaryContainer = colors.text,
         )
     }
-    CompositionLocalProvider(LocalColors provides colors, LocalReduceMotion provides reduceMotion) {
+    CompositionLocalProvider(LocalColors provides colors, LocalType provides type, LocalReduceMotion provides reduceMotion) {
         MaterialTheme(colorScheme = scheme, typography = typography, content = content)
     }
 }

@@ -67,6 +67,8 @@ class ServerRow(Open):
     capabilities: dict[str, bool] | None = Field(
         None, description="What this server's type can do; false means not applicable"
     )
+    game_port: GamePort | None = None
+    tps: float | None = Field(None, description="null until it has been measured")
 
 
 class AllServersResult(Open):

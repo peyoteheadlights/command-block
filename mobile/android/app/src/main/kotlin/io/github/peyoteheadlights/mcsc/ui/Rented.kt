@@ -207,22 +207,23 @@ class RentedPages(
 }
 
 /** "Rented servers" on All servers: each with its host and state, and Connect for the owner. */
-fun LazyListScope.rentedSection(vm: AppViewModel, onOpen: (String) -> Unit, onConnect: () -> Unit) {
+fun LazyListScope.rentedSection(vm: AppViewModel, onOpen: (String) -> Unit, onConnect: () -> Unit, compact: Boolean = false) {
     val rows = vm.rented.list.value?.servers.orEmpty()
     val owner = Rented.mayConnect(vm.me)
-    if (rows.isEmpty() && !owner) return
-    item(key = "rented") { SectionTitle(t("desktop.rented.heading_list")) }
+    // On an upright phone Connect is a button under the list, so the heading only shows over rows.
+    if (rows.isEmpty() && (!owner || compact)) return
+    item(key = "rented") { if (compact) SectionHeading(t("mobile.servers.rented")) else SectionTitle(t("desktop.rented.heading_list")) }
     items(rows, key = { "rented:${it.id}" }) { row ->
         Card {
             Item(
                 row.name,
                 subtitle = listOfNotNull(row.host, row.stateReason?.takeIf { row.state == States.UNKNOWN }).joinToString(" · "),
-                trailing = { StateText(row.state) },
+                trailing = { StatusMark(row.state) },
                 onClick = { onOpen(row.id) },
             )
         }
     }
-    if (owner) item(key = "rented:connect") { Card { Item(t("desktop.rented.connect"), onClick = onConnect) } }
+    if (owner && !compact) item(key = "rented:connect") { Card { Item(t("desktop.rented.connect"), onClick = onConnect) } }
 }
 
 /** One rented server: status, Start/Stop/Restart/Kill, console, the host's backups. */

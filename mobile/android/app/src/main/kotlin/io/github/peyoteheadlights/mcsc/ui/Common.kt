@@ -9,6 +9,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Path
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -66,13 +69,11 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
-import io.github.peyoteheadlights.mcsc.core.Display
 import io.github.peyoteheadlights.mcsc.core.ServerColors
 import kotlinx.coroutines.delay
 
@@ -120,8 +121,9 @@ fun rememberNow(every: Long = 15_000): Double {
     return value
 }
 
-/** How round the sheet's and a box's corners are, and how thick a box's edge. */
+/** How round a box's and the sheet's corners are, and how thick a box's edge. */
 val Corner = 14.dp
+val SheetCorner = 22.dp
 val Edge = 1.5.dp
 
 /**
@@ -171,11 +173,24 @@ fun Bar(title: String, onBack: (() -> Unit)? = null, actions: @Composable () -> 
                 actionIconContentColor = colors.bandText,
             ),
         )
+        // The sheet's rounded top, with its edge drawn along the curve.
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(Corner)
-                .background(colors.sheet, RoundedCornerShape(topStart = Corner, topEnd = Corner)),
+                .height(SheetCorner)
+                .background(colors.sheet, RoundedCornerShape(topStart = SheetCorner, topEnd = SheetCorner))
+                .drawBehind {
+                    val half = Edge.toPx() / 2
+                    val round = SheetCorner.toPx()
+                    val top = Path().apply {
+                        moveTo(half, size.height)
+                        arcTo(Rect(half, half, 2 * round - half, 2 * round - half), 180f, 90f, false)
+                        lineTo(size.width - round, half)
+                        arcTo(Rect(size.width - 2 * round + half, half, size.width - half, 2 * round - half), 270f, 90f, false)
+                        lineTo(size.width - half, size.height)
+                    }
+                    drawPath(top, colors.edgeStrong, style = Stroke(Edge.toPx()))
+                },
         )
     }
 }
@@ -205,7 +220,7 @@ fun Card(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> U
     val colors = LocalColors.current
     Surface(
         color = colors.surface,
-        shape = RoundedCornerShape(Corner),
+        shape = RoundedCornerShape(16.dp),
         border = BorderStroke(Edge, colors.border),
         shadowElevation = 2.dp,
         modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -308,14 +323,17 @@ fun Item(
     trailing: (@Composable () -> Unit)? = null,
     /** A sentence that only explains the row, behind an info dot. */
     info: String? = null,
+    /** The arrow at the end of a row that opens something. */
+    chevron: Boolean = true,
 ) {
     val colors = LocalColors.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .let { if (onClick != null) it.clickable(role = Role.Button, onClick = onClick) else it }
+            .heightIn(min = 52.dp)
+            // TalkBack reads the row as one thing.
+            .let { if (onClick != null) it.clickable(role = Role.Button, onClick = onClick) else it.semantics(mergeDescendants = true) {} }
             .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
         if (leading != null) {
@@ -338,7 +356,7 @@ fun Item(
         when {
             trailing != null -> trailing()
             external -> Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = colors.text3)
-            onClick != null -> Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = colors.text3)
+            onClick != null && chevron -> Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = colors.text3)
         }
     }
 }
@@ -395,23 +413,6 @@ fun ServerDot(color: String?) {
             .size(14.dp)
             .background(hexColor(badge?.first) ?: LocalColors.current.neutral, CircleShape),
     )
-}
-
-/** The status mark: a dot in the state's color and its word. */
-@Composable
-fun StateText(label: String?) {
-    val words = Display.state(label)
-    val color = LocalColors.current.tone(words.tone)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(8.dp).background(color, CircleShape))
-        Spacer(Modifier.width(6.dp))
-        Text(
-            t(words.key),
-            color = color,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-        )
-    }
 }
 
 @Composable

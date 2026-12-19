@@ -164,6 +164,20 @@ private struct GameField: View {
                 .disabled(locked)
                 .foregroundStyle(palette.textPrimary)
             default:
+                if field.key == "view-distance", let chunks = Int(value) {
+                    HStack {
+                        Text(label).foregroundStyle(palette.textPrimary)
+                        Spacer()
+                        Text(hiding: value).foregroundStyle(palette.textPrimary).monospacedDigit()
+                    }
+                    SnapSlider(
+                        value: chunks,
+                        // The saved value stays a stop, so opening the page never changes it.
+                        marks: Set(GameForm.viewDistanceMarks.filter { $0 >= (field.min ?? 0) && $0 <= (field.max ?? Int.max) } + [chunks]).sorted(),
+                        label: label, say: { String($0) }, palette: palette, change: { change(String($0)) }
+                    )
+                    .disabled(locked)
+                } else {
                 Text(label)
                     .foregroundStyle(palette.textPrimary)
                 if Motd.keys.contains(field.key) {
@@ -177,6 +191,7 @@ private struct GameField: View {
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .disabled(locked)
+                }
                 }
             }
             if let problem = problem {

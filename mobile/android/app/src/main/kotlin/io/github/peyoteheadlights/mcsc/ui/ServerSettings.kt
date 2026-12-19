@@ -18,7 +18,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
@@ -556,10 +555,13 @@ private fun MemoryCard(vm: AppViewModel, setup: SetupPages, canEdit: Boolean, be
         }
         val chosen = setup.memoryChoice ?: Memory.start(memory)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Slider(
-                value = chosen.toFloat(),
-                onValueChange = setup::slideMemory,
-                valueRange = memory.minMb.toFloat()..(memory.totalMb ?: memory.minMb).toFloat(),
+            // Stops at every whole GB.
+            SnapSlider(
+                value = chosen,
+                marks = Memory.marks(memory),
+                label = t("memory.label"),
+                say = Memory::gb,
+                onChange = { setup.slideMemory(it.toFloat()) },
                 enabled = canEdit,
                 modifier = Modifier.weight(1f),
             )

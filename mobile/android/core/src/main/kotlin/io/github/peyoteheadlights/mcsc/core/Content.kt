@@ -453,6 +453,9 @@ object Modpacks {
 /** The Game settings form (game-settings.js): which fields, in which
  * groups, their words, and what Save sends. */
 object GameForm {
+    /** Where the view distance slider stops (chunks), as on the desktop. */
+    val VIEW_DISTANCE_MARKS = listOf(2, 6, 10, 16, 24, 32)
+
     /** Each key's label and hint. Bedrock's allow-list shares the whitelist's label. */
     val LABELS = mapOf(
         "difficulty" to ("game.difficulty" to "game.difficulty_hint"),

@@ -117,7 +117,7 @@ fun ServerScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onOpen:
             Card(Modifier.padding(top = 8.dp)) {
                 // The status mark (a dot and its word), then for how long.
                 Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)) {
-                    StateText(label)
+                    StatusMark(label)
                     Display.uptime(vm.strings, state, status?.uptime)?.let {
                         Text(it, color = colors.text2, style = MaterialTheme.typography.bodyMedium)
                     }

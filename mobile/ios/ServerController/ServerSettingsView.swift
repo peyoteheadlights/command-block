@@ -311,12 +311,12 @@ extension ServerSettingsView {
             if Memory.slider(memory) {
                 let chosen = setup.memoryChoice ?? Memory.start(memory)
                 HStack {
-                    Slider(
-                        value: Binding(get: { Double(chosen) }, set: { setup.slideMemory($0) }),
-                        in: Double(memory.minMb)...Double(max(memory.minMb, memory.totalMb ?? memory.minMb))
+                    // Stops at every whole GB.
+                    SnapSlider(
+                        value: chosen, marks: Memory.marks(memory), label: model.t("memory.label"),
+                        say: Memory.gb, palette: palette, change: { setup.slideMemory(Double($0)) }
                     )
                     .disabled(!canEdit)
-                    .accessibilityValue(Memory.gb(chosen))
                     Text(Memory.gb(chosen)).foregroundStyle(palette.textPrimary).monospacedDigit()
                 }
                 Text(Memory.nowLine(model.strings, memory)).foregroundStyle(palette.textSecondary)

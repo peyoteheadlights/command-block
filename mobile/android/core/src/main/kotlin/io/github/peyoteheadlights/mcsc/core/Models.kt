@@ -117,7 +117,14 @@ data class ServerRow(
     val test: Boolean = false,
     /** Who it's for (first run's question): "community" servers may get the Store. */
     @SerialName("played_by") val playedBy: String? = null,
+    @SerialName("game_port") val gamePort: GamePort? = null,
+    /** Game speed (ticks per second); null until the server has reported it. */
+    val tps: Double? = null,
 )
+
+/** The port players join on; null until the agent knows it. */
+@Serializable
+data class GamePort(val port: Int? = null)
 
 /** Does the server answer on its game port? ok is null until checked. */
 @Serializable

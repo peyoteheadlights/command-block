@@ -192,13 +192,17 @@ final class RentedPages {
 
 /// "Rented servers" on All servers: each with its host and state, and Connect for the owner.
 struct RentedSection: View {
+    /// An upright phone: its own heading, and Connect sits with New server below.
+    var compact = false
+
     @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let rows = model.rented.list.value?.servers ?? []
         let owner = Rented.mayConnect(model.me)
-        if !rows.isEmpty || owner {
-            Section(model.t("desktop.rented.heading_list")) {
+        if !rows.isEmpty || (owner && !compact) {
+            Section {
                 ForEach(rows) { row in
                     NavigationLink(value: ServerRoute.rented(row.id)) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -209,8 +213,14 @@ struct RentedSection: View {
                         }
                     }
                 }
-                if owner {
+                if owner && !compact {
                     NavigationLink(model.t("desktop.rented.connect"), value: ServerRoute.connectRented)
+                }
+            } header: {
+                if compact {
+                    SectionHeading(text: model.t("mobile.servers.rented"), palette: model.basePalette(colorScheme))
+                } else {
+                    Text(model.t("desktop.rented.heading_list"))
                 }
             }
         }
