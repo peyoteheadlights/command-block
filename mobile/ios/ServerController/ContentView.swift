@@ -91,14 +91,25 @@ struct ContentView: View {
     @State private var linkUrl = ""
     @State private var farRadius = ""
     @State private var web: WebLink?
+    @State private var find = ""
+    /// The mod whose sheet is open, by file name.
+    @State private var openMod: String?
+    /// A step picked in the mod's sheet, run once the sheet has closed.
+    @State private var waiting: (() -> Void)?
+    @State private var searching = false
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
 
     private var content: ContentPages { model.pages(serverId).content }
     private var row: ServerRow? { model.servers.first(where: { $0.id == serverId }) }
+    private var compact: Bool { CompactPhone(horizontal: horizontal, vertical: vertical).on }
 
     var body: some View {
         @Bindable var content = self.content
         let kind = Content.kind(row)
-        ServerFrame(serverId: serverId, title: model.t((kind ?? .mods).titleKey)) { palette in
+        // Mods and Plugins get the paper look on an upright phone.
+        let phone = compact && (kind == .mods || kind == .plugins)
+        ServerFrame(serverId: serverId, title: phone ? "" : model.t((kind ?? .mods).titleKey)) { palette in
             ScrollView {
                 TimelineView(.periodic(from: .now, by: 30)) { context in
                     VStack(alignment: .leading, spacing: 12) {
@@ -110,7 +121,11 @@ struct ContentView: View {
                         case .some(.packs):
                             packs(content, palette)
                         case .some(let kind):
-                            mods(content, kind, palette, now: context.date.timeIntervalSince1970)
+                            if phone {
+                                phoneMods(content, kind, palette, now: context.date.timeIntervalSince1970)
+                            } else {
+                                mods(content, kind, palette, now: context.date.timeIntervalSince1970)
+                            }
                         }
                     }
                     .padding(16)
@@ -172,8 +187,31 @@ struct ContentView: View {
             } message: { _ in
                 Text(model.t("desktop.mods.link_pick_body"))
             }
-            .sheet(item: $content.versions) { ask in
+            // On an upright phone the versions are in the mod's own sheet.
+            .sheet(item: Binding(get: { phone ? nil : content.versions }, set: { content.versions = $0 })) { ask in
                 VersionsSheet(content: content, ask: ask, palette: palette)
+            }
+            .cbBottomSheet(
+                isPresented: Binding(get: { openMod != nil }, set: { if !$0 { openMod = nil } }),
+                palette: palette,
+                onDismiss: {
+                    content.versions = nil
+                    let step = waiting
+                    waiting = nil
+                    step?()
+                }
+            ) {
+                if let mod = content.mods.value?.mods.first(where: { $0.filename == openMod }) {
+                    modSheet(content, mod, palette)
+                }
+            }
+            .navigationDestination(isPresented: $searching) {
+                ModrinthView(serverId: serverId)
+            }
+            // The mod's sheet closes when the phone turns sideways or the mod is gone.
+            .onChange(of: phone) { _, now in if !now { openMod = nil } }
+            .onChange(of: content.mods.value?.mods.map(\.filename)) { _, names in
+                if let open = openMod, !(names ?? []).contains(open) { openMod = nil }
             }
             .fileImporter(
                 isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } }),
@@ -186,10 +224,11 @@ struct ContentView: View {
                 }
             }
         }
-        .runningDialogs(content, model, shown: content.sheet == nil)
-        .sheet(item: $content.sheet, onDismiss: { content.sheetClosed() }) { sheet in
+        // While Add from Modrinth is open, its page shows these.
+        .runningDialogs(content, model, shown: content.sheet == nil && !searching)
+        .sheet(item: Binding(get: { searching ? nil : content.sheet }, set: { content.sheet = $0 }), onDismiss: { content.sheetClosed() }) { sheet in
             NavigationStack {
-                sheetBody(content, sheet)
+                ContentSheetBody(content: content, sheet: sheet)
             }
             .runningDialogs(content, model, shown: true)
         }
@@ -835,20 +874,384 @@ struct ContentView: View {
 
             jarScan(content, changes, palette, now: now)
             deepScan(content, palette, word: kind == .plugins ? "plugins" : "mods", now: now)
-
-            SectionTitle(text: model.t("mods.change_history"), palette: palette)
-            if let problem = content.history.problem {
-                Hint(text: problem.message(strings), palette: palette)
-            } else if let rows = content.history.value?.history {
-                if rows.isEmpty {
-                    EmptyCard(title: model.t("mods.no_history"), palette: palette)
-                }
-                ForEach(Array(rows.prefix(50).enumerated()), id: \.offset) { _, row in
-                    historyCard(row, palette, now: now)
-                }
-            }
+            history(content, palette, now: now)
         } else if read.problem == nil {
             ProgressView().frame(maxWidth: .infinity)
+        }
+    }
+
+    /// The last 50 adds, updates and removes.
+    @ViewBuilder
+    private func history(_ content: ContentPages, _ palette: Palette, now: Double) -> some View {
+        SectionTitle(text: model.t("mods.change_history"), palette: palette)
+        if let problem = content.history.problem {
+            Hint(text: problem.message(model.strings), palette: palette)
+        } else if let rows = content.history.value?.history {
+            if rows.isEmpty {
+                EmptyCard(title: model.t("mods.no_history"), palette: palette)
+            }
+            ForEach(Array(rows.prefix(50).enumerated()), id: \.offset) { _, row in
+                historyCard(row, palette, now: now)
+            }
+        }
+    }
+
+    // MARK: - Mods and plugins on an upright phone
+
+    /// The title, a find box over the list, Add from Modrinth and Add a
+    /// file, what's missing, then each mod as a row (Update at its end) that
+    /// opens its sheet. The other cards follow without their lead lines.
+    @ViewBuilder
+    private func phoneMods(_ content: ContentPages, _ kind: ContentKind, _ palette: Palette, now: Double) -> some View {
+        let read = content.mods
+        let label = content.serverLabel
+        let changes = Content.changes(canManage: model.can(Permissions.MODS_MANAGE), label: label, can: content.serverCan)
+        let idle = content.busy == nil
+        let strings = model.strings
+        let ways = runningWays(model, content)
+
+        PageTitle(title: model.t(kind.titleKey), palette: palette)
+        changesCard(content, changes, label, ways, palette)
+        taskNote(content, palette)
+        SaidRow(said: content.said, palette: palette)
+
+        if let problem = read.problem {
+            Hint(text: model.t("mobile.content.unknown"), palette: palette)
+            ProblemCard(problem: problem, palette: palette) { await content.loadMods() }
+        }
+        if let list = read.value {
+            if !list.mods.isEmpty {
+                findBox(palette)
+            }
+            if changes == .ready || !ways.isEmpty {
+                Button { searching = true } label: {
+                    Label(model.t("mobile.content.search_title"), systemImage: CbIcon.plus)
+                }
+                .buttonStyle(CbButtonStyle(kind: .primary, palette: palette, big: true))
+                Button { picking = .jar } label: {
+                    Label(model.t("mobile.content.add_file"), systemImage: CbIcon.upload)
+                }
+                .buttonStyle(CbButtonStyle(kind: .tonal, palette: palette, big: true))
+                .disabled(!idle)
+            }
+
+            let missing = Content.missing(content.dependencies)
+            // Unread is said as such, never shown as "nothing missing".
+            if content.dependencies == nil {
+                Hint(text: model.t("mobile.content.missing_unknown"), palette: palette)
+            }
+            if !missing.isEmpty {
+                missingPanel(content, missing, install: changes == .ready, enabled: idle, palette)
+            }
+            if !list.needsYou.isEmpty {
+                needsYouCard(content, list.needsYou, ready: idle, palette)
+            }
+
+            HStack {
+                SectionHeading(
+                    text: kind == .plugins ? model.t("page.plugins") + " · \(list.mods.count)" : strings.tn("mods.installed", count: list.mods.count),
+                    palette: palette
+                )
+                if changes == .ready && idle && !list.mods.isEmpty {
+                    Button(model.t(UpdateAll.offered(list) ? "mobile.content.update_all" : "mobile.content.check_updates")) {
+                        Task { await content.openUpdateAll() }
+                    }
+                    .font(CbType.button)
+                    .foregroundStyle(palette.accentInk)
+                }
+            }
+            // Plugins only ever run on the server, so the filter is for mods.
+            if kind == .mods && !list.mods.isEmpty {
+                sidesFilter(content)
+            }
+            if kind == .mods, let everywhere = content.everywhere {
+                everywhereList(content, everywhere, palette)
+            } else if list.mods.isEmpty {
+                EmptyCard(title: model.t("mods.none"), hint: nil, palette: palette)
+            } else {
+                let words = find.trimmingCharacters(in: .whitespaces)
+                let shown = Sides.shown(list.mods, content.sideFilter).filter { mod in
+                    words.isEmpty || [mod.name, mod.filename, mod.description ?? ""].contains { $0.localizedCaseInsensitiveContains(words) }
+                }
+                if shown.isEmpty {
+                    Hint(text: model.t("sides.none_filtered"), palette: palette)
+                } else {
+                    CardBox(palette: palette) {
+                        ForEach(shown) { mod in
+                            modRow(content, mod, changes, palette)
+                        }
+                    }
+                }
+            }
+            if !list.oddSetups.isEmpty {
+                CardBox(palette: palette) {
+                    Text(hiding: model.t("sides.odd_title")).foregroundStyle(palette.tone(.warning))
+                    ForEach(list.oddSetups, id: \.text) { odd in
+                        Text(hiding: "• " + odd.text).font(.footnote).foregroundStyle(palette.tone(.warning))
+                    }
+                }
+            }
+            playersOnly(content, list.playerOnly, list.playerOnlyOptions, kind, changes, palette)
+
+            if list.storedSeparately {
+                Hint(text: model.t("mods.stored_separately"), palette: palette)
+            }
+            if let pack = list.modpack {
+                linkedPackCard(content, pack, ready: changes == .ready && idle, palette)
+            }
+            if changes == .ready || !ways.isEmpty {
+                addFiles(content, palette, compact: true)
+            }
+            if model.can(Permissions.MODS_MANAGE) {
+                makeModpackCard(content, ready: idle, palette)
+                downloadLinkCard(content, ready: idle, palette)
+                modrinthCard(content, ready: idle, palette)
+            }
+            antiCheatCard(content, ready: idle, palette)
+            farViewCard(content, ready: idle, palette)
+            if let fit = list.fit {
+                stillFitCard(content, list, fit, kind, ready: changes == .ready && idle, palette)
+            }
+            if !list.overlaps.isEmpty {
+                sameJobCard(content, list, ready: changes == .ready && idle, palette)
+            }
+            jarScan(content, changes, palette, now: now)
+            deepScan(content, palette, word: kind == .plugins ? "plugins" : "mods", now: now)
+            history(content, palette, now: now)
+        } else if read.problem == nil {
+            ProgressView().frame(maxWidth: .infinity)
+        }
+    }
+
+    /// The box that narrows the list to the mods whose name has its words.
+    private func findBox(_ palette: Palette) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: CbIcon.search)
+                .foregroundStyle(palette.textSecondary)
+                .accessibilityHidden(true)
+            TextField(model.t("mods.search"), text: Binding(get: { find }, set: { find = String($0.prefix(100)) }))
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+        }
+        .padding(.horizontal, 12)
+        .frame(minHeight: 48)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(palette.border, lineWidth: 1))
+    }
+
+    /// Needed but missing, on the warning colour, with Install the missing ones.
+    private func missingPanel(_ content: ContentPages, _ missing: [DependencyItem], install: Bool, enabled: Bool, _ palette: Palette) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: CbIcon.warn)
+                    .foregroundStyle(palette.warning)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.t("mobile.content.missing_title"))
+                        .fontWeight(.semibold)
+                        .foregroundStyle(palette.textPrimary)
+                    ForEach(missing, id: \.modId) { dep in
+                        Text(hiding: (dep.name.isEmpty ? dep.modId : dep.name) + ((dep.reason ?? dep.rangeText).map { ": " + $0 } ?? ""))
+                            .font(CbType.small)
+                            .foregroundStyle(palette.textSecondary)
+                    }
+                }
+            }
+            .accessibilityElement(children: .combine)
+            if install {
+                Button(model.t("mobile.content.install_missing")) {
+                    Task { await content.planMissing() }
+                }
+                .buttonStyle(CbButtonStyle(kind: .primary, palette: palette, big: true))
+                .disabled(!enabled)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.soft(.warning), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    /// One mod: its name, what it does (and its version in Technical), Update at its end.
+    private func modRow(_ content: ContentPages, _ mod: Mod, _ changes: Changes, _ palette: Palette) -> some View {
+        let name = mod.name.isEmpty ? mod.filename : mod.name
+        let status = Content.status(mod)
+        let ways = runningWays(model, content, mod)
+        let ready = (changes == .ready || !ways.isEmpty) && content.busy == nil
+        let parts: [String?] = [
+            mod.description.flatMap { $0.isEmpty ? nil : String($0.prefix(100)) },
+            model.technical && !mod.version.isEmpty ? mod.version : nil,
+            status.tone != .success && status.key != "value.unknown" ? model.t(status.key) : nil,
+        ]
+        let details = parts.compactMap { $0 }.joined(separator: " · ")
+        return HStack(spacing: 12) {
+            Button { openMod = mod.filename } label: {
+                HStack(spacing: 12) {
+                    ModIcon(icons: model.icons, url: nil, palette: palette)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(hiding: name)
+                            .foregroundStyle(palette.textPrimary)
+                        if !details.isEmpty {
+                            Text(hiding: details)
+                                .font(CbType.small)
+                                .foregroundStyle(palette.textSecondary)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            if mod.updateAvailable != nil && changes != .notAllowed {
+                Button(model.t("mods.update")) { content.updating = mod }
+                    .buttonStyle(CbButtonStyle(kind: .tonal, palette: palette))
+                    .accessibilityLabel(model.t("mods.update") + ", " + name)
+                    .disabled(!ready)
+            }
+        }
+    }
+
+    /// One mod's sheet: what it is, Update, Turn off, who needs it, Remove,
+    /// and the versions kept to go back to. A step runs once the sheet has
+    /// closed, so its own question can open.
+    private func modSheet(_ content: ContentPages, _ mod: Mod, _ palette: Palette) -> some View {
+        let strings = model.strings
+        let name = mod.name.isEmpty ? mod.filename : mod.name
+        let changes = Content.changes(canManage: model.can(Permissions.MODS_MANAGE), label: content.serverLabel, can: content.serverCan)
+        let idle = content.busy == nil
+        let ways = runningWays(model, content, mod)
+        let ready = (changes == .ready || !ways.isEmpty) && idle
+        let stopped = changes == .ready && idle
+        let then: (@escaping () -> Void) -> Void = { step in
+            waiting = step
+            openMod = nil
+        }
+        let head: [String?] = [Sides.words(strings, mod), mod.version.isEmpty ? model.t("value.unknown") : mod.version, model.t(Content.status(mod).key)]
+        let versions = content.versions.flatMap { $0.mod.filename == mod.filename ? $0.versions : nil }
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 14) {
+                    ModIcon(icons: model.icons, url: nil, palette: palette)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(hiding: name)
+                            .font(CbType.h1)
+                            .foregroundStyle(palette.textPrimary)
+                            .accessibilityAddTraits(.isHeader)
+                        Text(hiding: head.compactMap { $0 }.joined(separator: " · "))
+                            .font(CbType.small)
+                            .foregroundStyle(palette.textSecondary)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Content.problems(mod), id: \.self) { problem in
+                        Text(hiding: problem)
+                            .font(CbType.small)
+                            .foregroundStyle(palette.tone(mod.status == "error" ? .danger : .warning))
+                    }
+                    if let newer = Content.newer(strings, mod) {
+                        Text(hiding: newer).font(CbType.small).foregroundStyle(palette.accentInk)
+                    }
+                    if let check = ModChecks.line(strings, mod) {
+                        Text(hiding: check).font(CbType.small).foregroundStyle(palette.textTertiary)
+                    }
+                    if mod.addedByYou == true {
+                        Text(hiding: model.t("linked.added_by_you")).font(CbType.small).foregroundStyle(palette.textTertiary)
+                    }
+                    if let held = Content.held(strings, mod) {
+                        Text(hiding: held).font(CbType.small).foregroundStyle(palette.textTertiary)
+                    }
+                    if model.technical {
+                        Text(hiding: Content.technical(strings, mod)).font(CbType.small).foregroundStyle(palette.textTertiary)
+                    }
+                }
+                if changes != .notAllowed {
+                    if mod.updateAvailable != nil {
+                        Button(model.t("mods.update")) { then { content.updating = mod } }
+                            .buttonStyle(CbButtonStyle(kind: .primary, palette: palette, big: true))
+                            .disabled(!ready)
+                    }
+                    Button(model.t(mod.enabled ? "mods.turn_off" : "mods.turn_on")) {
+                        then {
+                            Task { await content.withWay(ways) { how in await content.setEnabled(mod, !mod.enabled, strings, how: how) } }
+                        }
+                    }
+                    .buttonStyle(CbButtonStyle(kind: .tonal, palette: palette, big: true))
+                    .disabled(!ready)
+                    if !Sides.picks(mod).isEmpty {
+                        Button(model.t("sides.who")) { then { choosingSide = SideAsk(mod: mod, ready: stopped) } }
+                            .buttonStyle(CbButtonStyle(kind: .tonal, palette: palette, big: true))
+                            .disabled(!idle)
+                    }
+                    Button(model.t("mods.remove")) {
+                        then { Task { await content.askRemove(mod, strings) } }
+                    }
+                    .buttonStyle(CbButtonStyle(kind: .danger, palette: palette, big: true))
+                    .disabled(!ready)
+                }
+                if !mod.modId.isEmpty {
+                    SectionHeading(text: strings.t("mods.versions_title", ["name": name]), palette: palette)
+                        .padding(.top, 8)
+                    if let problem = versions?.problem {
+                        Text(problem.message(strings)).font(CbType.small).foregroundStyle(palette.danger)
+                    } else if let list = versions?.value?.versions {
+                        CardBox(palette: palette) {
+                            if list.isEmpty {
+                                Text(model.t("mods.no_versions")).foregroundStyle(palette.textSecondary)
+                            }
+                            ForEach(list) { version in
+                                versionRow(content, mod, version, canUse: changes == .ready, idle: idle, palette, then: then)
+                            }
+                        }
+                    } else {
+                        Hint(text: model.t("mobile.common.loading"), palette: palette)
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 28)
+            .padding(.bottom, 12)
+        }
+        .task(id: mod.filename) {
+            if !mod.modId.isEmpty { await content.showVersions(mod) }
+        }
+    }
+
+    /// A kept copy: its version and date, Current or Use this version (which asks first).
+    private func versionRow(
+        _ content: ContentPages, _ mod: Mod, _ version: ModVersion, canUse: Bool, idle: Bool, _ palette: Palette,
+        then: @escaping (@escaping () -> Void) -> Void
+    ) -> some View {
+        let strings = model.strings
+        let label = version.version ?? version.filename
+        let parts: [String?] = [Display.dateTime(strings, version.createdAt), version.exists ? nil : model.t("mods.file_missing")]
+        return HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(hiding: label).foregroundStyle(palette.textPrimary)
+                Text(hiding: parts.compactMap { $0 }.joined(separator: " · "))
+                    .font(CbType.small)
+                    .foregroundStyle(palette.textSecondary)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            if version.isCurrent {
+                Tag(text: model.t("mods.current"), palette: palette)
+            } else if canUse && Content.canRollBack(version) {
+                Button(model.t("mods.rollback")) {
+                    then {
+                        asking = ContentConfirm(
+                            title: strings.t("mods.rollback_title", ["version": label]),
+                            body: strings.t("mods.rollback_body"),
+                            confirm: strings.t("mods.rollback"),
+                            danger: false
+                        ) {
+                            Task { await content.rollBack(mod, version, strings) }
+                        }
+                    }
+                }
+                .buttonStyle(CbButtonStyle(kind: .tonal, palette: palette))
+                .accessibilityLabel(model.t("mods.rollback") + ", " + label)
+                .disabled(!idle)
+            }
         }
     }
 
@@ -893,21 +1296,8 @@ struct ContentView: View {
         }
     }
 
-    /// A running install, Update all or modpack import, with the step the live feed last said.
-    @ViewBuilder
     private func taskNote(_ content: ContentPages, _ palette: Palette) -> some View {
-        if let busy = content.busy,
-           busy == "update_all" || busy == "modpack" || busy == "missing" || busy.hasPrefix("install:") || busy.hasPrefix("update:") {
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                if let step = UpdateAll.progress(content.task, serverId: serverId) {
-                    Text(model.t("mobile.content.update_all_working", ["step": step]))
-                } else {
-                    Text(model.t("mobile.content.working"))
-                }
-            }
-            .foregroundStyle(palette.textPrimary)
-        }
+        TaskNote(content: content, serverId: serverId, palette: palette)
     }
 
     /// Server / Players / Both, and "On all servers".
@@ -1203,23 +1593,31 @@ struct ContentView: View {
     }
 
     /// A .jar from the phone, or a Modrinth modpack imported into this server.
+    /// `compact`: Add a file is already at the top of the page, so only the rest, without the lead line.
     @ViewBuilder
-    private func addFiles(_ content: ContentPages, _ palette: Palette) -> some View {
+    private func addFiles(_ content: ContentPages, _ palette: Palette, compact: Bool = false) -> some View {
         let busy = content.busy
-        SectionTitle(text: model.t("mobile.content.add_file"), palette: palette)
+        let pick = Press(title: model.t("mobile.content.modpack_choose"), enabled: busy == nil) { picking = .modpack }
+        let presses: [Press] = compact ? [pick] : [
+            Press(title: model.t("mobile.content.add_file"), enabled: busy == nil) { picking = .jar }, pick,
+        ]
+        if compact {
+            SectionHeading(text: model.t("pack.name"), palette: palette)
+        } else {
+            SectionTitle(text: model.t("mobile.content.add_file"), palette: palette)
+        }
         CardBox(palette: palette) {
-            Text(model.t("mobile.content.add_file_hint"))
-                .foregroundStyle(palette.textPrimary)
+            if !compact {
+                Text(model.t("mobile.content.add_file_hint"))
+                    .foregroundStyle(palette.textPrimary)
+            }
             if busy == "upload" || busy == "modpack" {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Hint(text: model.t("mobile.content.reading"), palette: palette)
                 }
             }
-            Presses(presses: [
-                Press(title: model.t("mobile.content.add_file"), enabled: busy == nil) { picking = .jar },
-                Press(title: model.t("mobile.content.modpack_choose"), enabled: busy == nil) { picking = .modpack },
-            ], palette: palette)
+            Presses(presses: presses, palette: palette)
             TextField(model.t("desktop.mods.link_placeholder"), text: Binding(get: { linkUrl }, set: { linkUrl = String($0.prefix(500)) }))
                 .textFieldStyle(.roundedBorder)
                 .textInputAutocapitalization(.never)
@@ -1605,11 +2003,14 @@ struct ContentView: View {
             }
         }
     }
+}
 
-    // MARK: - Sheets
+/// The step-by-step sheet the content page has open.
+private struct ContentSheetBody: View {
+    let content: ContentPages
+    let sheet: ContentSheet
 
-    @ViewBuilder
-    private func sheetBody(_ content: ContentPages, _ sheet: ContentSheet) -> some View {
+    var body: some View {
         switch sheet {
         case .updateAll:
             UpdateAllSheet(content: content)
@@ -1627,6 +2028,30 @@ struct ContentView: View {
     }
 }
 
+/// A running install, Update all or modpack import, with the step the live feed last said.
+private struct TaskNote: View {
+    let content: ContentPages
+    let serverId: String
+    let palette: Palette
+
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if let busy = content.busy,
+           busy == "update_all" || busy == "modpack" || busy == "missing" || busy.hasPrefix("install:") || busy.hasPrefix("update:") {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                if let step = UpdateAll.progress(content.task, serverId: serverId) {
+                    Text(model.t("mobile.content.update_all_working", ["step": step]))
+                } else {
+                    Text(model.t("mobile.content.working"))
+                }
+            }
+            .foregroundStyle(palette.textPrimary)
+        }
+    }
+}
+
 /// The picked file's own copy in the app's temporary folder.
 enum PickedCopy {
     static func make(_ url: URL) throws -> PickedFile {
@@ -1640,7 +2065,7 @@ enum PickedCopy {
     }
 }
 
-/// A Modrinth picture from the phone's cache, or a plain square while there is none.
+/// A Modrinth picture from the phone's cache, or a cube while there is none.
 private struct ModIcon: View {
     let icons: IconCache
     let url: String?
@@ -1653,7 +2078,9 @@ private struct ModIcon: View {
             if let image = image {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
-                palette.sunken
+                palette.sunken.overlay {
+                    Image(systemName: CbIcon.mods).foregroundStyle(palette.textSecondary)
+                }
             }
         }
         .frame(width: 40, height: 40)
@@ -2533,6 +2960,137 @@ private struct DeepScanPlan: View {
                 }
                 Hint(text: model.t("deepscan.schedule_note"), palette: palette)
             }
+        }
+    }
+}
+
+/// Add from Modrinth on an upright phone: a search box, then each find as
+/// a row with Install at its end. A row opens the mod's page.
+struct ModrinthView: View {
+    let serverId: String
+
+    @Environment(AppModel.self) private var model
+    @State private var query = ""
+    @State private var web: WebLink?
+
+    private var content: ContentPages { model.pages(serverId).content }
+
+    var body: some View {
+        @Bindable var content = self.content
+        ServerFrame(serverId: serverId, title: "") { palette in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    PageTitle(title: model.t("mobile.content.search_title"), palette: palette)
+                    searchBox(palette)
+                    TaskNote(content: content, serverId: serverId, palette: palette)
+                    SaidRow(said: content.said, palette: palette)
+                    if let read = content.found {
+                        if let problem = read.problem {
+                            ProblemRow(text: problem.message(model.strings), palette: palette)
+                        }
+                        if read.loading && read.value == nil {
+                            Hint(text: model.t("mods.searching"), palette: palette)
+                        }
+                        if let found = read.value {
+                            if found.hits.isEmpty {
+                                Hint(text: model.t("mods.nothing_found"), palette: palette)
+                            } else {
+                                CardBox(palette: palette) {
+                                    ForEach(found.hits) { hit in
+                                        hitRow(hit, palette)
+                                    }
+                                }
+                            }
+                            if found.more {
+                                Button(model.t("mobile.content.more")) {
+                                    Task { await content.searchMore() }
+                                }
+                                .buttonStyle(CbButtonStyle(kind: .plain, palette: palette, big: true))
+                                .disabled(read.loading)
+                            }
+                        }
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
+            }
+            .sheet(item: $web) { page in
+                SafariView(url: page.url).ignoresSafeArea()
+            }
+        }
+        .runningDialogs(content, model, shown: content.sheet == nil)
+        .sheet(item: $content.sheet, onDismiss: { content.sheetClosed() }) { sheet in
+            NavigationStack {
+                ContentSheetBody(content: content, sheet: sheet)
+            }
+            .runningDialogs(content, model, shown: true)
+        }
+    }
+
+    private func searchBox(_ palette: Palette) -> some View {
+        let blank = query.trimmingCharacters(in: .whitespaces).isEmpty
+        return HStack(spacing: 8) {
+            Image(systemName: CbIcon.search)
+                .foregroundStyle(palette.textSecondary)
+                .accessibilityHidden(true)
+            TextField(model.t("mods.search_placeholder"), text: $query)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .onChange(of: query) { if query.count > 100 { query = String(query.prefix(100)) } }
+                .onSubmit { if !blank { Task { await content.search(query) } } }
+            Button { Task { await content.search(query) } } label: {
+                Image(systemName: CbIcon.send)
+                    .frame(width: 44, height: 44)
+            }
+            .foregroundStyle(palette.accentInk)
+            .accessibilityLabel(model.t("mods.search"))
+            .disabled(blank)
+        }
+        .padding(.leading, 12)
+        .frame(minHeight: 48)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(palette.border, lineWidth: 1))
+    }
+
+    private func hitRow(_ hit: ModrinthHit, _ palette: Palette) -> some View {
+        let title = hit.title.isEmpty ? hit.slug : hit.title
+        let parts: [String?] = [
+            hit.description.map { String($0.prefix(100)) }.flatMap { $0.isEmpty ? nil : $0 },
+            Install.downloads(model.strings, hit.downloads),
+        ]
+        let details = parts.compactMap { $0 }.joined(separator: " · ")
+        let info = HStack(spacing: 12) {
+            ModIcon(icons: model.icons, url: hit.iconUrl, palette: palette)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(hiding: title)
+                    .foregroundStyle(palette.textPrimary)
+                if !details.isEmpty {
+                    Text(hiding: details)
+                        .font(CbType.small)
+                        .foregroundStyle(palette.textSecondary)
+                        .lineLimit(2)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        return HStack(spacing: 12) {
+            // Only a hit with a Modrinth page opens one when tapped.
+            if let page = Install.page(hit.page) {
+                Button { web = WebLink(url: page) } label: { info }
+                    .buttonStyle(.plain)
+            } else {
+                info
+            }
+            Button(model.t("mods.install")) {
+                Task { await content.openProject(hit) }
+            }
+            .buttonStyle(CbButtonStyle(kind: .tonal, palette: palette))
+            .accessibilityLabel(model.t("mods.install") + ", " + title)
+            .disabled(content.busy != nil)
         }
     }
 }

@@ -2,7 +2,11 @@ package io.github.peyoteheadlights.mcsc.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,10 +42,11 @@ fun StoreScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onSettin
     LaunchedEffect(serverId) { pages.loadStore() }
     val read = pages.store
     val view = read.value
+    val compact = compactPhone()
 
     ServerFrame(
         vm, serverId,
-        title = t("desktop.store.title"),
+        title = if (compact) "" else t("desktop.store.title"),
         onBack = onBack,
         refreshing = read.loading,
         onRefresh = pages::loadStore,
@@ -74,6 +79,10 @@ fun StoreScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onSettin
             }
         },
     ) {
+        if (compact) {
+            storePage(vm, serverId, key, { key = it.take(200) }, onSettings, { asking = "own" }) { remind = it }
+            return@ServerFrame
+        }
         item { Note(t("desktop.store.hint")) }
         read.problem?.let { item { ProblemNote(it, onRetry = pages::loadStore) } }
         if (view == null) {
@@ -137,4 +146,118 @@ fun StoreScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onSettin
             }
         }
     }
+}
+
+/**
+ * The Store on a phone held upright: the store and its ranks in one row,
+ * the packages with their prices, Add your own package, then the Tebex key
+ * with Check my store and Open Tebex, and the steps to copy.
+ */
+private fun LazyListScope.storePage(
+    vm: AppViewModel,
+    serverId: String,
+    key: String,
+    onKey: (String) -> Unit,
+    onSettings: () -> Unit,
+    onOwn: () -> Unit,
+    onRemind: (List<String>) -> Unit,
+) {
+    val pages = vm.pages(serverId)
+    val read = pages.store
+    item { PageTitle(t("desktop.store.title")) }
+    read.problem?.let { item { ProblemNote(it, onRetry = pages::loadStore) } }
+    val view = read.value
+    if (view == null) {
+        if (read.problem == null) item { Note(t("mobile.common.loading")) }
+        return
+    }
+    val usable = Store.usable(view)
+    item {
+        val colors = LocalColors.current
+        when {
+            !view.offered -> ListGroup(rows = listOf { ListRow(view.reason.orEmpty(), leading = { StoreIcon() }) })
+            view.needsType -> ListGroup(rows = listOf { ListRow(t("desktop.store.needs_type"), t("perf.open_settings"), onClick = onSettings, leading = { StoreIcon() }) })
+            else -> Column {
+                val ranks = view.ranks.filter { it.made }.joinToString(", ") { it.name }
+                ListGroup(
+                    rows = listOf {
+                        ListRow(
+                            view.store.link?.let { t("desktop.store.link", "link" to it) }
+                                ?: t(if (view.connected) "desktop.store.connected" else "desktop.store.not_connected"),
+                            listOfNotNull(
+                                view.store.link?.let { t(if (view.connected) "desktop.store.connected" else "desktop.store.not_connected") },
+                                t("desktop.store.ranks", "ranks" to ranks).takeIf { ranks.isNotEmpty() },
+                                t("desktop.store.buy", "command" to view.buyCommand),
+                            ).joinToString("\n"),
+                            leading = { StoreIcon() },
+                        )
+                    },
+                )
+                view.offlineWarning?.let { Note(it, color = colors.danger, modifier = Modifier.padding(horizontal = 4.dp)) }
+                if (view.ranksByHand) Note(t("desktop.store.ranks_by_hand"))
+            }
+        }
+    }
+    item { SaidNote(pages.storeSaid) }
+    view.packages?.let { packages ->
+        item { SectionHeading(t("desktop.store.packages")) }
+        item {
+            ListGroup(
+                rows = if (packages.isEmpty()) listOf { ListRow(t("desktop.store.no_packages")) }
+                else packages.map { p ->
+                    @Composable {
+                        val price = Store.price(view, p)
+                        ListRow(
+                            p.name,
+                            p.rank?.let { id -> "✓ " + (view.ranks.firstOrNull { it.id == id }?.name ?: id) },
+                            trailing = if (price != null) { { Text(price, style = LocalType.current.body, color = LocalColors.current.text) } } else null,
+                        )
+                    }
+                },
+            )
+        }
+    }
+    if (usable) {
+        item {
+            CbButton(t("desktop.store.own_package"), onOwn, Modifier.fillMaxWidth().padding(16.dp), icon = CbIcons.plus, big = true)
+        }
+    }
+    item {
+        val context = LocalContext.current
+        val strings = vm.strings
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (usable) {
+                PasswordField(key, onKey, t("desktop.store.key"))
+                CbButton(
+                    t("desktop.store.connect"), { pages.connectStore(key, strings) { onKey("") } },
+                    Modifier.fillMaxWidth(), enabled = !pages.storeBusy && key.isNotBlank(),
+                )
+                CbButton(
+                    t("desktop.store.check"), { pages.checkStore(strings, onRemind) },
+                    Modifier.fillMaxWidth(), ButtonKind.TONAL, enabled = !pages.storeBusy && view.keySaved,
+                )
+            }
+            CbButton(t("desktop.store.open_tebex"), { openLink(context, view.openTebex) }, Modifier.fillMaxWidth(), ButtonKind.PLAIN, icon = CbIcons.link)
+        }
+    }
+    if (usable) {
+        item {
+            val clipboard = LocalClipboardManager.current
+            SectionHeading(t("desktop.store.checklist"), t("desktop.copy")) { clipboard.setText(AnnotatedString(view.checklist)) }
+        }
+        item {
+            ListGroup(rows = listOf {
+                Text(
+                    view.checklist, fontFamily = FontFamily.Monospace, style = LocalType.current.small,
+                    color = LocalColors.current.text, modifier = Modifier.padding(16.dp),
+                )
+            })
+        }
+    }
+}
+
+/** The store picture at the start of the store's row. */
+@Composable
+private fun StoreIcon() {
+    Icon(CbIcons.store, contentDescription = null, tint = LocalColors.current.accentInk, modifier = Modifier.size(24.dp))
 }

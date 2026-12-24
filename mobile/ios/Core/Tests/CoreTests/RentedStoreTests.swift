@@ -74,6 +74,8 @@ final class RentedStoreTests: XCTestCase {
         let packages = try XCTUnwrap(view.packages)
         XCTAssertEqual(Store.packageLine(view, packages[0]), "✓ Supporter  5 EUR")
         XCTAssertEqual(Store.packageLine(view, packages[1]), "Kit  4.99 EUR")
+        XCTAssertEqual(Store.price(view, packages[1]), "4.99 EUR")
+        XCTAssertEqual(view.ranks.first?.id, "supporter")
         XCTAssertEqual(view.remind, ["Kit"])
     }
 

@@ -213,6 +213,9 @@ enum CbIcon {
     static let bad = "xmark"
     static let skip = "minus"
     static let send = "paperplane.fill"
+    static let upload = "square.and.arrow.up"
+    static let link = "link"
+    static let warn = "exclamationmark.triangle"
 }
 
 /// An upright phone: these get the paper look; iPads and phones on their
@@ -369,8 +372,10 @@ struct SnapSlider: View {
 
 extension View {
     /// A sheet from the bottom, sized to what it holds, on the page's paper.
-    func cbBottomSheet<Sheet: View>(isPresented: Binding<Bool>, palette: Palette, @ViewBuilder content: @escaping () -> Sheet) -> some View {
-        sheet(isPresented: isPresented) {
+    func cbBottomSheet<Sheet: View>(
+        isPresented: Binding<Bool>, palette: Palette, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Sheet
+    ) -> some View {
+        sheet(isPresented: isPresented, onDismiss: onDismiss) {
             content()
                 .presentationDetents([.medium, .large])
                 .presentationCornerRadius(26)

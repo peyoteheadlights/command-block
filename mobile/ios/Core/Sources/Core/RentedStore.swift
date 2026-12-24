@@ -221,6 +221,8 @@ public enum Rented {
 // MARK: - Store
 
 public struct StoreRank: Decodable, Equatable, Sendable {
+    /// The rank a package gives, matched by StorePackage.rank.
+    public var id: String?
     public var name: String
     public var made: Bool
 }
@@ -320,12 +322,16 @@ public enum Store {
 
     /// "Supporter  4.99 EUR", with ✓ when the package matches a Store rank.
     public static func packageLine(_ view: StoreView, _ p: StorePackage) -> String {
-        let price = p.price.map { n -> String in
+        let mark = p.rank != nil ? "✓ " : ""
+        return (mark + p.name + "  " + (price(view, p) ?? "")).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// "4.99 EUR", or nil when Tebex gave no price.
+    public static func price(_ view: StoreView, _ p: StorePackage) -> String? {
+        p.price.map { n -> String in
             let plain = n == n.rounded() && n.isFinite ? String(Int64(n)) : String(n)
             return (plain + " " + (view.store.currency ?? "")).trimmingCharacters(in: .whitespaces)
-        } ?? ""
-        let mark = p.rank != nil ? "✓ " : ""
-        return (mark + p.name + "  " + price).trimmingCharacters(in: .whitespaces)
+        }
     }
 }
 

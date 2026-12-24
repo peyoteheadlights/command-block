@@ -55,10 +55,14 @@ object Store {
 
     /** "Supporter  4.99 EUR", with ✓ when the package matches a Store rank. */
     fun packageLine(view: StoreView, p: StorePackage): String {
-        val price = p.price?.let { "${plain(it)} ${view.store.currency.orEmpty()}".trimEnd() }.orEmpty()
+        val price = price(view, p).orEmpty()
         val mark = if (p.rank != null) "✓ " else ""
         return "$mark${p.name}  $price".trimEnd()
     }
+
+    /** "4.99 EUR", or null when Tebex gave no price. */
+    fun price(view: StoreView, p: StorePackage): String? =
+        p.price?.let { "${plain(it)} ${view.store.currency.orEmpty()}".trimEnd() }
 
     /** 5.0 as "5", 4.99 as "4.99" (Python's :g). */
     private fun plain(n: Double): String =

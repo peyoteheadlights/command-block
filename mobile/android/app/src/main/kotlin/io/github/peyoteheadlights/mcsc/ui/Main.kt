@@ -64,7 +64,7 @@ private val TABS = listOf(
 )
 
 /** Full-screen forms pushed over a tab: no bottom bar under them. */
-private val FORMS = setOf("servers/add", "rented-connect", "server/{id}/schedules/add")
+private val FORMS = setOf("servers/add", "rented-connect", "server/{id}/schedules/add", "server/{id}/content/modrinth")
 
 /** The tab a screen belongs to. */
 private fun tabOf(route: String?): String = when {
@@ -217,7 +217,15 @@ fun Main(vm: AppViewModel) {
                 }
                 composable("server/{id}/content") { back ->
                     val id = back.serverId()
-                    ContentScreen(vm, id, onBack = { nav.popBackStack() }, onChangeType = { nav.navigate("server/${Uri.encode(id)}/settings") })
+                    ContentScreen(
+                        vm, id,
+                        onBack = { nav.popBackStack() },
+                        onChangeType = { nav.navigate("server/${Uri.encode(id)}/settings") },
+                        onModrinth = { nav.navigate("server/${Uri.encode(id)}/content/modrinth") },
+                    )
+                }
+                composable("server/{id}/content/modrinth") { back ->
+                    ModrinthScreen(vm, back.serverId(), onBack = { nav.popBackStack() })
                 }
                 composable("server/{id}/game") { back ->
                     GameSettingsScreen(vm, back.serverId(), onBack = { nav.popBackStack() })
