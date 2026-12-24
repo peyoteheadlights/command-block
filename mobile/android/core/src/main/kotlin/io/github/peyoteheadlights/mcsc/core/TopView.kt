@@ -1,13 +1,19 @@
 package io.github.peyoteheadlights.mcsc.core
 
 /**
- * The top view's rules that don't need a screen: the binder tips back and
- * every server's tab stands behind it, one step apart. On a phone it opens
- * by pulling the band (the top bar) down.
+ * The top view's rules that don't need a screen: every server is a sheet
+ * with its tab, stacked one step apart, and the open page shrinks into the
+ * front one. On a phone it opens by pulling the band (the top bar) down.
  */
 object TopView {
-    /** Degrees the page tips back. */
-    const val TIP = 14f
+    /** A sheet's width, a tab's height, and how far apart the sheets
+     * stand, in dp (points on iPhone). */
+    const val SHEET = 358f
+    const val TAB_HEIGHT = 36f
+    const val STEP = 96f
+
+    /** The All servers tab is wider: it has an icon too. */
+    const val WIDE_TAB = 150f
 
     /** The design's time for a binder move, with its curve cubic-bezier(0.22, 1, 0.36, 1). */
     const val MILLIS = 620
@@ -26,4 +32,10 @@ object TopView {
      * far the finger went (down is positive), [distance] the whole way. */
     fun opens(wasOpen: Boolean, pulled: Float, distance: Float): Boolean =
         if (wasOpen) pulled > -distance * ENOUGH else pulled > distance * ENOUGH
+
+    /** Where a tab starts on its sheet, in three even columns: the front
+     * sheet's on the left, the next one a third in, the next on the right,
+     * then round again. [width] is the sheet's width, [tab] the tab's own. */
+    fun tabLeft(depth: Int, width: Float, tab: Float): Float =
+        minOf(listOf(0f, width / 3, width * 2 / 3)[depth % 3], width - tab)
 }

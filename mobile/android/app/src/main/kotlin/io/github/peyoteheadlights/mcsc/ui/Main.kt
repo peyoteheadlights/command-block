@@ -35,11 +35,16 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavBackStackEntry
@@ -85,6 +90,17 @@ fun Main(vm: AppViewModel) {
         nav.navigate("server/${android.net.Uri.encode(id)}") { launchSingleTop = true }
     }
 
+    // A tab in the top view: back to the list, then into that server.
+    val link = remember(nav) {
+        TopViewLink(
+            openServer = { id ->
+                nav.popBackStack("servers", inclusive = false)
+                if (id != null) nav.navigate("server/${Uri.encode(id)}") { launchSingleTop = true }
+            },
+            addServer = { nav.navigate("servers/add") },
+        )
+    }
+
     Scaffold(
         containerColor = colors.sheet,
         bottomBar = {
@@ -94,17 +110,24 @@ fun Main(vm: AppViewModel) {
                 val serverId = entry?.arguments?.getString("id")?.takeIf { route?.startsWith("server/") == true }
                 val color = serverId?.let { id -> vm.servers.list.firstOrNull { it.id == id }?.color }
                 McscTheme(vm.shared, themeName(vm.theme), serverColor = color) {
-                    BottomBar(picked = tabOf(route), unread = vm.alerts.unread, onPick = { open(nav, it) })
+                    // It slides away while the top view is open, over the desk's copper end.
+                    Box(Modifier.background(LocalColors.current.deskWarm).clipToBounds()) {
+                        val away by remember(link) { derivedStateOf { (link.binder?.at?.value ?: 0f) > 0f } }
+                        Box(
+                            Modifier
+                                .graphicsLayer { translationY = (link.binder?.at?.value ?: 0f) * size.height }
+                                // Off screen, TalkBack skips it.
+                                .then(if (away) Modifier.clearAndSetSemantics {} else Modifier),
+                        ) {
+                            BottomBar(picked = tabOf(route), unread = vm.alerts.unread, onPick = { open(nav, it) })
+                        }
+                    }
                 }
             }
         },
     ) { padding ->
-        // A tab in the top view: back to the list, then into that server.
-        val openServer: (String?) -> Unit = { id ->
-            nav.popBackStack("servers", inclusive = false)
-            if (id != null) nav.navigate("server/${Uri.encode(id)}") { launchSingleTop = true }
-        }
-        CompositionLocalProvider(LocalOpenServer provides openServer) {
+        CompositionLocalProvider(LocalTopView provides link) {
+            // A page opened from the top view grows out of its sheet instead of sliding.
             val still = LocalReduceMotion.current
             NavHost(
                 nav,
@@ -113,10 +136,10 @@ fun Main(vm: AppViewModel) {
                 // A page slides in from the right over the last one, which
                 // moves a third of the way left; back is the same backwards.
                 // Changing tabs and "Remove animations" don't slide.
-                enterTransition = { if (slides(still)) slideInHorizontally(tween(SLIDE_MILLIS)) { it } else EnterTransition.None },
-                exitTransition = { if (slides(still)) slideOutHorizontally(tween(SLIDE_MILLIS)) { -it / 3 } else ExitTransition.None },
-                popEnterTransition = { if (slides(still)) slideInHorizontally(tween(SLIDE_MILLIS)) { -it / 3 } else EnterTransition.None },
-                popExitTransition = { if (slides(still)) slideOutHorizontally(tween(SLIDE_MILLIS)) { it } else ExitTransition.None },
+                enterTransition = { if (slides(still || link.grow)) slideInHorizontally(tween(SLIDE_MILLIS)) { it } else EnterTransition.None },
+                exitTransition = { if (slides(still || link.grow)) slideOutHorizontally(tween(SLIDE_MILLIS)) { -it / 3 } else ExitTransition.None },
+                popEnterTransition = { if (slides(still || link.grow)) slideInHorizontally(tween(SLIDE_MILLIS)) { -it / 3 } else EnterTransition.None },
+                popExitTransition = { if (slides(still || link.grow)) slideOutHorizontally(tween(SLIDE_MILLIS)) { it } else ExitTransition.None },
             ) {
                 composable("servers") {
                     ServersScreen(

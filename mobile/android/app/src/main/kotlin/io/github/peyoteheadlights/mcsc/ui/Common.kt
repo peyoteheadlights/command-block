@@ -137,7 +137,7 @@ val Edge = 1.5.dp
 fun Bar(title: String, onBack: (() -> Unit)? = null, actions: @Composable () -> Unit = {}) {
     val colors = LocalColors.current
     val binder = LocalBinder.current
-    val servers = t("page.servers")
+    val servers = t("mobile.top.show")
     Column(Modifier.background(colors.band).then(binder?.let { Modifier.pulls(it) } ?: Modifier)) {
         TopAppBar(
             title = {

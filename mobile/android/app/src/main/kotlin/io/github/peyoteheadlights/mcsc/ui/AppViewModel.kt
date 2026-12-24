@@ -615,6 +615,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         ServerPages(serverId, viewModelScope, { client() }, { prefs.lastProblem = it.key }, ::refreshServers)
     }
 
+    /** A server's pages only if a screen has already made them, so a
+     * glance (the top view) reads what is there without fetching more. */
+    fun loadedPages(serverId: String): ServerPages? = pagesBy[serverId]
+
     fun canDo(permission: String): Boolean = me?.can(permission) == true
 
     fun refreshServer(serverId: String) {

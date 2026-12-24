@@ -32,4 +32,15 @@ class TopViewTest {
         assertFalse(TopView.opens(wasOpen = true, pulled = -90f, distance = 300f))
         assertTrue(TopView.opens(wasOpen = true, pulled = 120f, distance = 300f))
     }
+
+    @Test
+    fun `tabs take three even columns and stay on their sheet`() {
+        val third = 358f / 3
+        assertEquals(0f, TopView.tabLeft(0, 358f, third))
+        assertEquals(third, TopView.tabLeft(1, 358f, third))
+        assertEquals(358f - third, TopView.tabLeft(2, 358f, third))
+        assertEquals(0f, TopView.tabLeft(3, 358f, third))
+        // A wide tab in the right column ends at the sheet's edge.
+        assertEquals(208f, TopView.tabLeft(2, 358f, 150f))
+    }
 }

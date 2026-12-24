@@ -155,6 +155,9 @@ final class AppModel {
     /// mcsc://modrinth?..., the browser coming back from Sign in with Modrinth.
     var modrinthReturn: URL? = nil
     var serversPath: [ServerRoute] = []
+    /// Set when a tab in the top view opens another screen: its page starts
+    /// in its sheet and grows out of it.
+    @ObservationIgnored var topViewGrow = false
 
     init() {
         strings = Strings(Bundled.english)
@@ -606,6 +609,12 @@ final class AppModel {
     }
 
     // MARK: - One server's screens
+
+    /// A server's screens if they were opened already, for a glance that
+    /// reads what is there without fetching.
+    func loadedPages(_ serverId: String) -> ServerPages? {
+        pagesById[serverId]
+    }
 
     /// What the Console, Chat, Players, Activity and Crashes screens show.
     func pages(_ serverId: String) -> ServerPages {

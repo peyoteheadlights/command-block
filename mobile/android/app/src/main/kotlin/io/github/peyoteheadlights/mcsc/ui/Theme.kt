@@ -29,6 +29,9 @@ import io.github.peyoteheadlights.mcsc.data.SharedData
 data class McscColors(
     val dark: Boolean,
     val desk: Color,
+    /** The desk's blue and copper ends, for the top view's gradient. */
+    val deskCool: Color,
+    val deskWarm: Color,
     val sheet: Color,
     val surface: Color,
     val sunken: Color,
@@ -86,6 +89,8 @@ fun colorsFor(tokens: Map<String, String>, look: Map<String, String>): McscColor
     return McscColors(
         dark = dark,
         desk = c("desk"),
+        deskCool = c("desk-cool"),
+        deskWarm = c("desk-warm"),
         sheet = c("paper"),
         surface = c("surface"),
         sunken = c("surface-sunken"),

@@ -141,7 +141,7 @@ fun PaperPage(
 fun PageTitle(title: String, sub: String? = null) {
     val colors = LocalColors.current
     val binder = LocalBinder.current
-    val servers = t("page.servers")
+    val servers = t("mobile.top.show")
     Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 8.dp)) {
         Text(
             title,

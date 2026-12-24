@@ -73,6 +73,9 @@ struct Palette {
     var danger: Color { color("--danger", .red) }
     var success: Color { color("--success", .green) }
     var desk: Color { color("--desk", Color(uiColor: .systemGroupedBackground)) }
+    /// The desk's blue and copper ends, for the top view's gradient.
+    var deskCool: Color { color("--desk-cool", desk) }
+    var deskWarm: Color { color("--desk-warm", desk) }
     var neutral: Color { color("--neutral", .gray) }
     /// The line around a box: the server's color, half see-through.
     var edge: Color { color("--accent-ring", .gray).opacity(0.5) }
