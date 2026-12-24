@@ -214,7 +214,7 @@ struct ServersListView: View {
                 case .page(let id, .backups):
                     BackupsView(serverId: id)
                 case .page(let id, .world):
-                    WorldRestoreView(serverId: id)
+                    if compact { BackupsView(serverId: id, toWorld: true) } else { WorldRestoreView(serverId: id) }
                 case .page(let id, .schedules):
                     SchedulesView(serverId: id)
                 case .page(let id, .events):
@@ -241,6 +241,8 @@ struct ServersListView: View {
                     ConnectPanelView()
                 case .add:
                     AddServerView()
+                case .addSchedule(let id):
+                    AddScheduleView(serverId: id)
                 }
             }
         }

@@ -39,6 +39,7 @@ fun LazyListScope.worldImportCards(
     timeline: WorldTimeline?,
     bedrock: Boolean,
     actions: WorldImportActions,
+    leads: Boolean = true,
 ) {
     val strings = vm.strings
     if (WorldImport.canImport(vm.me) && timeline != null) {
@@ -48,7 +49,7 @@ fun LazyListScope.worldImportCards(
             val blocked = WorldImport.blocked(strings, timeline)
             val free = blocked == null && world.busy == null
             Card {
-                Note(t(if (bedrock) "import.lead_bedrock" else "import.lead"), color = colors.text, modifier = Modifier.padding(top = 10.dp))
+                if (leads) Note(t(if (bedrock) "import.lead_bedrock" else "import.lead"), color = colors.text, modifier = Modifier.padding(top = 10.dp))
                 if (blocked != null) Note(blocked, color = colors.warning)
                 world.sending?.let { (name, done, size) ->
                     val part = if (size != null && size > 0) " ${done * 100 / size}%" else " " + Display.bytes(strings, done)
@@ -88,7 +89,7 @@ fun LazyListScope.worldImportCards(
         item {
             val colors = LocalColors.current
             Card {
-                Note(t("season.lead"), color = colors.text, modifier = Modifier.padding(top = 10.dp))
+                if (leads) Note(t("season.lead"), color = colors.text, modifier = Modifier.padding(top = 10.dp))
                 OutlinedTextField(
                     value = world.seasonSeed,
                     onValueChange = { world.seasonSeed = it.take(32) },
@@ -116,7 +117,7 @@ fun LazyListScope.worldImportCards(
         item {
             val colors = LocalColors.current
             Card {
-                Note(t(if (bedrock) "download.lead_bedrock" else "download.lead"), color = colors.text, modifier = Modifier.padding(top = 10.dp))
+                if (leads) Note(t(if (bedrock) "download.lead_bedrock" else "download.lead"), color = colors.text, modifier = Modifier.padding(top = 10.dp))
                 world.downloading?.let { (name, done, size) ->
                     val part = if (size != null && size > 0) " ${done * 100 / size}%" else " " + Display.bytes(strings, done)
                     Note(t("mobile.backups.downloading", "name" to name) + part)

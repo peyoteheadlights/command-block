@@ -203,6 +203,7 @@ enum CbIcon {
     static let copy = "doc.on.doc"
     static let restart = "arrow.clockwise"
     static let plus = "plus"
+    static let play = "play.fill"
     static let cloud = "cloud"
     static let shield = "shield"
     static let bulb = "lightbulb"

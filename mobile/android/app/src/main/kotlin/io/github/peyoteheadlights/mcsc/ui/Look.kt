@@ -6,6 +6,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -61,6 +63,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -71,6 +74,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
@@ -131,6 +136,7 @@ object CbIcons {
     val send = Icons.AutoMirrored.Rounded.Send
     val download = Icons.Rounded.Download
     val qr = Icons.Rounded.QrCodeScanner
+    val play = Icons.Rounded.PlayArrow
 }
 
 /** A phone held upright: the new one-column look. Tablets and phones on
@@ -220,6 +226,19 @@ fun ListRow(
 ) = Item(title, subtitle = subtitle, onClick = onClick, leading = leading, trailing = trailing, chevron = false)
 
 enum class ButtonKind { PRIMARY, TONAL, PLAIN, DANGER }
+
+/** A [ListRow] with a switch at its end; the whole row flips it, and
+ * TalkBack reads it as one switch. */
+@Composable
+fun SwitchRow(title: String, checked: Boolean, enabled: Boolean = true, subtitle: String? = null, onChange: (Boolean) -> Unit) {
+    Box(
+        Modifier
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .clearAndSetSemantics { contentDescription = listOfNotNull(title, subtitle).joinToString(", ") },
+    ) {
+        ListRow(title, subtitle, trailing = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) })
+    }
+}
 
 /** The app's button: filled in the server's color, pale, plain or red. */
 @Composable

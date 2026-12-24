@@ -64,7 +64,7 @@ private val TABS = listOf(
 )
 
 /** Full-screen forms pushed over a tab: no bottom bar under them. */
-private val FORMS = setOf("servers/add", "rented-connect")
+private val FORMS = setOf("servers/add", "rented-connect", "server/{id}/schedules/add")
 
 /** The tab a screen belongs to. */
 private fun tabOf(route: String?): String = when {
@@ -201,10 +201,19 @@ fun Main(vm: AppViewModel) {
                     BackupsScreen(vm, id, onBack = { nav.popBackStack() }, onRestoreWorld = { nav.navigate("server/${Uri.encode(id)}/world") })
                 }
                 composable("server/{id}/world") { back ->
-                    WorldRestoreScreen(vm, back.serverId(), onBack = { nav.popBackStack() })
+                    val id = back.serverId()
+                    if (compactPhone()) {
+                        BackupsScreen(vm, id, onBack = { nav.popBackStack() }, onRestoreWorld = {}, toWorld = true)
+                    } else {
+                        WorldRestoreScreen(vm, id, onBack = { nav.popBackStack() })
+                    }
                 }
                 composable("server/{id}/schedules") { back ->
-                    SchedulesScreen(vm, back.serverId(), onBack = { nav.popBackStack() })
+                    val id = back.serverId()
+                    SchedulesScreen(vm, id, onBack = { nav.popBackStack() }, onAdd = { nav.navigate("server/${Uri.encode(id)}/schedules/add") })
+                }
+                composable("server/{id}/schedules/add") { back ->
+                    AddScheduleScreen(vm, back.serverId(), onBack = { nav.popBackStack() })
                 }
                 composable("server/{id}/content") { back ->
                     val id = back.serverId()

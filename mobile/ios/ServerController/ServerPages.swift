@@ -35,6 +35,8 @@ enum ServerRoute: Hashable {
     case connectRented
     /// The "+" on All servers.
     case add
+    /// Add schedule, from Schedules on upright phones.
+    case addSchedule(String)
 }
 
 /// A server's own screens, with their titles.
