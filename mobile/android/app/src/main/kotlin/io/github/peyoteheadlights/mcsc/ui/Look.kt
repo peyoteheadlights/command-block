@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
@@ -51,9 +52,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SheetState
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -115,6 +118,7 @@ object CbIcons {
     val shield = Icons.Rounded.Shield
     val bulb = Icons.Rounded.Lightbulb
     val search = Icons.Rounded.Search
+    val qr = Icons.Rounded.QrCodeScanner
 }
 
 /** A phone held upright: the new one-column look. Tablets and phones on
@@ -303,10 +307,15 @@ fun SnapSlider(
 /** A sheet that slides up from the bottom, on the page's paper. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CbBottomSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun CbBottomSheet(
+    onDismiss: () -> Unit,
+    state: SheetState = rememberModalBottomSheetState(),
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val colors = LocalColors.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = state,
         containerColor = colors.sheet,
         contentColor = colors.text,
         shape = RoundedCornerShape(topStart = SheetCorner, topEnd = SheetCorner),

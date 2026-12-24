@@ -371,6 +371,27 @@ extension View {
                 .presentationBackground(palette.sheet)
         }
     }
+
+    /// Inside a sheet: makes the sheet exactly as tall as this view.
+    func fitSheet(palette: Palette) -> some View {
+        modifier(FitSheet(palette: palette))
+    }
+}
+
+private struct FitSheet: ViewModifier {
+    let palette: Palette
+    @State private var height: CGFloat = 320
+
+    func body(content: Content) -> some View {
+        content
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .presentationDetents([.height(height)])
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(26)
+            .presentationBackground(palette.sheet)
+    }
 }
 
 /// The bundled files, read once.

@@ -1,4 +1,5 @@
 import Core
+import LocalAuthentication
 import SwiftUI
 
 @main
@@ -86,9 +87,62 @@ struct PrivacyCover: View {
 /// Asks for Face ID, Touch ID or the passcode before anything is shown.
 struct LockView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
+    @Environment(\.colorScheme) private var colorScheme
     @State private var asking = false
 
     var body: some View {
+        Group {
+            if CompactPhone(horizontal: horizontal, vertical: vertical).on {
+                phoneBody
+            } else {
+                wideBody
+            }
+        }
+        .task {
+            ask()
+        }
+    }
+
+    private var phoneBody: some View {
+        let palette = model.basePalette(colorScheme)
+        return Hero(title: model.t("mobile.lock.title"), palette: palette) {
+            AppLogo()
+        } under: {
+            if let icon = biometryIcon {
+                Image(systemName: icon)
+                    .font(.system(size: 30))
+                    .foregroundStyle(palette.accentInk)
+                    .frame(width: 64, height: 64)
+                    .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .padding(.top, 30)
+                    .accessibilityHidden(true)
+            }
+        } buttons: {
+            Button {
+                ask()
+            } label: {
+                Label(model.t("mobile.lock.unlock"), systemImage: "lock.fill")
+            }
+            .buttonStyle(CbButtonStyle(kind: .primary, palette: palette, big: true))
+            .disabled(asking)
+        }
+    }
+
+    /// Face ID, Touch ID or Optic ID, whichever this phone has set up.
+    private var biometryIcon: String? {
+        let context = LAContext()
+        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) else { return nil }
+        switch context.biometryType {
+        case .faceID: return "faceid"
+        case .touchID: return "touchid"
+        case .opticID: return "opticid"
+        default: return nil
+        }
+    }
+
+    private var wideBody: some View {
         ZStack {
             Color(uiColor: .systemBackground)
                 .ignoresSafeArea()
@@ -111,9 +165,6 @@ struct LockView: View {
                 .padding(.horizontal, 32)
             }
             .padding()
-        }
-        .task {
-            ask()
         }
     }
 

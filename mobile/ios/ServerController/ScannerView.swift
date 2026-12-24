@@ -16,6 +16,9 @@ struct ScannerSheet: View {
     }
 
     let onPairing: (Pairing) -> Void
+    /// Set on upright phones: the scanner fills the screen in the dark and
+    /// offers typing the address instead.
+    var onType: (() -> Void)? = nil
 
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -26,6 +29,79 @@ struct ScannerSheet: View {
     @State private var done = false
 
     var body: some View {
+        Group {
+            if let onType = onType {
+                darkBody(onType)
+            } else {
+                sheetBody
+            }
+        }
+        .task {
+            await checkAccess()
+        }
+    }
+
+    private func darkBody(_ onType: @escaping () -> Void) -> some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            switch access {
+            case .checking:
+                ProgressView()
+            case .ready:
+                QRScanner { payload in
+                    handle(payload)
+                }
+                .ignoresSafeArea()
+                Viewfinder()
+                    .stroke(.white, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                    .frame(width: 240, height: 240)
+                    .accessibilityHidden(true)
+            case .noCamera:
+                problem(model.t("mobile.scan.no_camera"), settings: false)
+            case .denied:
+                problem(model.t("mobile.scan.camera_denied"), settings: true)
+            }
+            VStack(spacing: 16) {
+                HStack {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: CbIcon.back)
+                            .font(.system(size: 20, weight: .semibold))
+                            .frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel(model.t("mobile.common.close"))
+                    Spacer()
+                }
+                Text(model.t("mobile.scan.title"))
+                    .font(.custom("Archivo-Bold", size: 22, relativeTo: .title2))
+                    .multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                if let message = message {
+                    Text(message)
+                        .font(.callout)
+                        .multilineTextAlignment(.center)
+                        .padding(14)
+                        .frame(maxWidth: .infinity)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                        .accessibilityAddTraits(.updatesFrequently)
+                }
+                Button(action: onType) {
+                    Label(model.t("mobile.welcome.type"), systemImage: "keyboard")
+                        .font(CbType.button)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .background(.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 12)
+        }
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var sheetBody: some View {
         NavigationStack {
             Group {
                 switch access {
@@ -61,9 +137,6 @@ struct ScannerSheet: View {
                     }
                 }
             }
-        }
-        .task {
-            await checkAccess()
         }
     }
 
@@ -138,6 +211,23 @@ struct ScannerSheet: View {
         lastRefused = payload
         message = words
         UIAccessibility.post(notification: .announcement, argument: words)
+    }
+}
+
+/// The four corner marks around the spot the code should sit in.
+private struct Viewfinder: Shape {
+    func path(in rect: CGRect) -> Path {
+        let arm: CGFloat = 36
+        var path = Path()
+        for (x, y, dx, dy) in [
+            (rect.minX, rect.minY, arm, arm), (rect.maxX, rect.minY, -arm, arm),
+            (rect.minX, rect.maxY, arm, -arm), (rect.maxX, rect.maxY, -arm, -arm),
+        ] {
+            path.move(to: CGPoint(x: x, y: y + dy))
+            path.addLine(to: CGPoint(x: x, y: y))
+            path.addLine(to: CGPoint(x: x + dx, y: y))
+        }
+        return path
     }
 }
 
