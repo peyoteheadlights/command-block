@@ -84,6 +84,16 @@ final class DisplayTests: XCTestCase {
         XCTAssertEqual(Display.dateTime(1_700_000_000, zone: utc), "2023-11-14 22:13:20")
     }
 
+    func testEventsSitUnderTodayYesterdayAWeekdayOrADate() {
+        let utc = TimeZone(identifier: "UTC")!
+        let en = Locale(identifier: "en_US_POSIX")
+        let now = 1_700_000_000.0 // Tuesday 14 Nov 2023, 22:13 UTC
+        XCTAssertEqual(Display.day(s, now - 3600, now: now, zone: utc, locale: en), "Today")
+        XCTAssertEqual(Display.day(s, now - 86_400, now: now, zone: utc, locale: en), "Yesterday")
+        XCTAssertEqual(Display.day(s, now - 3 * 86_400, now: now, zone: utc, locale: en), "Saturday")
+        XCTAssertEqual(Display.day(s, now - 10 * 86_400, now: now, zone: utc, locale: en), "04 Nov 2023")
+    }
+
     func testChangesWaitingForARestartOfferRestartWhenNobodysOn() throws {
         let json = #"{"state": "ONLINE", "restart_waiting": ["mods", "settings"], "restart_when_empty": false}"#
         var status = try JSONDecoder().decode(ServerStatus.self, from: Data(json.utf8))

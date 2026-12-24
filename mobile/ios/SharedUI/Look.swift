@@ -207,6 +207,10 @@ enum CbIcon {
     static let shield = "shield"
     static let bulb = "lightbulb"
     static let search = "magnifyingglass"
+    static let fire = "flame"
+    static let ok = "checkmark"
+    static let bad = "xmark"
+    static let skip = "minus"
 }
 
 /// An upright phone: these get the paper look; iPads and phones on their

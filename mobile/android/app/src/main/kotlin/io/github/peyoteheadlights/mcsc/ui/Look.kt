@@ -26,16 +26,20 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
@@ -113,6 +117,10 @@ object CbIcons {
     val settingsPage = Icons.Rounded.Tune
     val copy = Icons.Rounded.ContentCopy
     val restart = Icons.Rounded.RestartAlt
+    val fire = Icons.Rounded.LocalFireDepartment
+    val ok = Icons.Rounded.Check
+    val bad = Icons.Rounded.Close
+    val skip = Icons.Rounded.Remove
     val plus = Icons.Rounded.Add
     val cloud = Icons.Rounded.Cloud
     val shield = Icons.Rounded.Shield

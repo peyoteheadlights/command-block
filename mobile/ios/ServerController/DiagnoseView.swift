@@ -87,19 +87,38 @@ struct DiagnoseView: View {
     let serverId: String
 
     @Environment(AppModel.self) private var model
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let compact = CompactPhone(horizontal: horizontal, vertical: vertical).on
         let page = model.pages(serverId).diagnose
         let result = page.result
         let running = result?.running == true
         let waiting = result.map(Diagnose.waiting) ?? []
-        ServerFrame(serverId: serverId, title: model.t("action.diagnose")) { palette in
+        ServerFrame(serverId: serverId, title: compact ? "" : model.t("action.diagnose")) { palette in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
+                    if compact {
+                        PageTitle(title: model.t("diagnose.title", ["name": model.serverName(serverId)]), palette: palette)
+                    }
                     CardBox(palette: palette) {
                         Text(model.t(status(page)))
                             .foregroundStyle(palette.textSecondary)
-                        if !running && waiting.isEmpty {
+                        if !running && waiting.isEmpty && compact {
+                            Button {
+                                Task { await page.start() }
+                            } label: {
+                                if result == nil {
+                                    Text(model.t("action.diagnose"))
+                                } else {
+                                    Label(model.t("diagnose.again"), systemImage: CbIcon.restart)
+                                }
+                            }
+                            .buttonStyle(CbButtonStyle(kind: result == nil ? .primary : .tonal, palette: palette, big: true))
+                            .disabled(page.busy)
+                        } else if !running && waiting.isEmpty {
                             Button(model.t(result == nil ? "action.diagnose" : "diagnose.again")) {
                                 Task { await page.start() }
                             }
@@ -111,7 +130,7 @@ struct DiagnoseView: View {
                         ProblemRow(text: problem.message(model.strings), palette: palette)
                     }
                     if let result = result {
-                        details(result, waiting, page, palette)
+                        details(result, waiting, page, palette, compact: compact)
                     }
                 }
                 .padding(16)
@@ -150,16 +169,24 @@ struct DiagnoseView: View {
     }
 
     @ViewBuilder
-    private func details(_ result: Diagnosis, _ waiting: [DiagnoseChange], _ page: DiagnosePage, _ palette: Palette) -> some View {
+    private func details(_ result: Diagnosis, _ waiting: [DiagnoseChange], _ page: DiagnosePage, _ palette: Palette, compact: Bool) -> some View {
         if result.signIn { Hint(text: model.t("mobile.diagnose.sign_in"), palette: palette) }
         if result.signInMods { Hint(text: model.t("mobile.diagnose.sign_in_mods"), palette: palette) }
         ForEach(Array(Diagnose.groups(result.lines).enumerated()), id: \.offset) { _, group in
-            SectionTitle(text: group.group, palette: palette)
-            CardBox(palette: palette) {
-                ForEach(Array(group.lines.enumerated()), id: \.offset) { _, line in
-                    row("\(Diagnose.mark(line.ok))  \(line.what)", line.detail, palette, danger: line.ok == false)
+            if compact {
+                SectionHeading(text: group.group, palette: palette)
+                CardBox(palette: palette) { steps(group.lines, palette) }
+            } else {
+                SectionTitle(text: group.group, palette: palette)
+                CardBox(palette: palette) {
+                    ForEach(Array(group.lines.enumerated()), id: \.offset) { _, line in
+                        row("\(Diagnose.mark(line.ok))  \(line.what)", line.detail, palette, danger: line.ok == false)
+                    }
                 }
             }
+        }
+        if compact && result.running {
+            testing(palette)
         }
         if !result.known.isEmpty {
             SectionTitle(text: model.t("diagnose.known"), palette: palette)
@@ -199,10 +226,14 @@ struct DiagnoseView: View {
         if !waiting.isEmpty {
             HStack(spacing: 8) {
                 ForEach(Diagnose.picks, id: \.self) { pick in
-                    let button = Button(model.t("diagnose.apply_\(pick)")) { Task { await page.pick(pick) } }
-                        .disabled(page.busy || (pick == "safe" && !waiting.contains { $0.safe }))
-                        .frame(maxWidth: .infinity)
-                    if pick == "all" {
+                    let enabled = !page.busy && (pick != "safe" || waiting.contains { $0.safe })
+                    let button = Button { Task { await page.pick(pick) } } label: {
+                        Text(model.t("diagnose.apply_\(pick)")).frame(maxWidth: .infinity)
+                    }
+                    .disabled(!enabled)
+                    if compact {
+                        button.buttonStyle(CbButtonStyle(kind: pick == "safe" && enabled ? .primary : .tonal, palette: palette))
+                    } else if pick == "all" {
                         button.buttonStyle(.borderedProminent)
                     } else {
                         button.buttonStyle(.bordered)
@@ -211,6 +242,74 @@ struct DiagnoseView: View {
             }
             .padding(.top, 8)
         }
+    }
+
+    /// The desktop's step list (desktop/parts.py Steps): each test under the
+    /// one before with its round mark (worked, failed, not tried) and a line
+    /// between the marks. In Simple a test that worked keeps only its name.
+    private func steps(_ lines: [DiagnoseLine], _ palette: Palette) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
+                let (icon, tone) = mark(line.ok, palette)
+                let last = index == lines.count - 1
+                let detail = model.technical || line.ok != true ? line.detail ?? "" : ""
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(spacing: 0) {
+                        Image(systemName: icon)
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(tone)
+                            .frame(width: 24, height: 24)
+                            .overlay(Circle().strokeBorder(tone, lineWidth: 2))
+                            .accessibilityLabel(Diagnose.mark(line.ok))
+                        if !last {
+                            Rectangle().fill(palette.borderStrong).frame(width: 2).frame(maxHeight: .infinity)
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(hiding: line.what)
+                            .fontWeight(.medium)
+                            .foregroundStyle(palette.textPrimary)
+                        if !detail.isEmpty {
+                            Text(hiding: detail)
+                                .font(.footnote)
+                                .foregroundStyle(line.ok == false ? palette.danger : palette.textSecondary)
+                        }
+                    }
+                    .padding(.bottom, last ? 0 : 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                // VoiceOver reads the mark, the test and its line as one.
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    private func mark(_ ok: Bool?, _ palette: Palette) -> (String, Color) {
+        switch ok {
+        case true?: return (CbIcon.ok, palette.success)
+        case false?: return (CbIcon.bad, palette.danger)
+        case nil: return (CbIcon.skip, palette.textTertiary)
+        }
+    }
+
+    /// A turning wheel under the list while the test player is still going;
+    /// it stands still with Reduce Motion. VoiceOver skips it, since the
+    /// status above already says Testing….
+    @ViewBuilder
+    private func testing(_ palette: Palette) -> some View {
+        Group {
+            if reduceMotion {
+                Circle()
+                    .trim(from: 0, to: 0.25)
+                    .stroke(palette.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                    .frame(width: 20, height: 20)
+            } else {
+                ProgressView().tint(palette.accent)
+            }
+        }
+        .padding(.horizontal, 20)
+        .accessibilityHidden(true)
     }
 
     private func row(_ title: String, _ detail: String?, _ palette: Palette, danger: Bool = false) -> some View {

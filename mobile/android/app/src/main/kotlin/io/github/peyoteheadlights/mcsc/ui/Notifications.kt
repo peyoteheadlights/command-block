@@ -27,7 +27,7 @@ import io.github.peyoteheadlights.mcsc.core.Display
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NotificationsScreen(vm: AppViewModel, onOpenServer: (String) -> Unit) {
+fun NotificationsScreen(vm: AppViewModel, onOpenServer: (String, String?) -> Unit) {
     val colors = LocalColors.current
     val now = rememberNow()
     // What was new when the tab opened stays marked while it is open.
@@ -60,7 +60,7 @@ fun NotificationsScreen(vm: AppViewModel, onOpenServer: (String) -> Unit) {
                 }
                 items(list, key = { it.id }) { alert ->
                     AlertRow(alert, isNew = alert.id > newAbove, server = alert.serverId?.let { names[it] ?: it }, now = now) {
-                        alert.serverId?.let(onOpenServer)
+                        alert.serverId?.let { onOpenServer(it, alert.page) }
                     }
                     StartRequestButtons(vm, alert, now)
                 }

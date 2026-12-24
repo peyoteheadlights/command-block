@@ -218,9 +218,9 @@ struct ServersListView: View {
                 case .page(let id, .schedules):
                     SchedulesView(serverId: id)
                 case .page(let id, .events):
-                    EventsView(serverId: id)
+                    if compact { ActivityView(serverId: id, crashes: false) } else { EventsView(serverId: id) }
                 case .page(let id, .crashes):
-                    CrashesView(serverId: id)
+                    if compact { ActivityView(serverId: id, crashes: true) } else { CrashesView(serverId: id) }
                 case .crash(let id, let crashId):
                     CrashView(serverId: id, crashId: crashId)
                 case .content(let id):

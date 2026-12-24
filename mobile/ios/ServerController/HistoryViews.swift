@@ -84,7 +84,7 @@ struct CrashesView: View {
                                     Text(crashWhen(crash, model.strings))
                                         .font(.headline)
                                         .foregroundStyle(palette.textPrimary)
-                                    Text(crashLine(crash))
+                                    Text(crashLine(model, crash))
                                         .font(.footnote)
                                         .foregroundStyle(palette.textSecondary)
                                 }
@@ -104,12 +104,177 @@ struct CrashesView: View {
         .task(id: serverId) { await pages.loadCrashes() }
     }
 
-    private func crashLine(_ crash: Crash) -> String {
-        [
-            Display.cause(model.strings, crash.category),
-            model.t(Display.confidence(crash.confidence).key),
-            model.t("crashes.col_code") + " " + Display.exitCode(model.strings, crash.exitCode),
-        ].joined(separator: " · ")
+}
+
+/// Events and crashes on one page, as on the desktop's Activity page:
+/// Everything grouped by day, or the crashes with the newest one on top.
+struct ActivityView: View {
+    let serverId: String
+    @State var crashes: Bool
+
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let pages = model.pages(serverId)
+        ServerFrame(serverId: serverId, title: "") { palette in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    PageTitle(title: model.t("desktop.page.activity"), palette: palette)
+                    Picker(model.t("desktop.page.activity"), selection: $crashes) {
+                        Text(model.t("desktop.activity.everything")).tag(false)
+                        Text(model.t("page.crashes")).tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    if crashes {
+                        crashList(pages, palette)
+                    } else {
+                        everything(pages, palette)
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
+            }
+            .refreshable { await load(pages) }
+        }
+        .task(id: crashes) { await load(pages) }
+    }
+
+    private func load(_ pages: ServerPages) async {
+        if crashes { await pages.loadCrashes() } else { await pages.loadEvents() }
+    }
+
+    @ViewBuilder
+    private func everything(_ pages: ServerPages, _ palette: Palette) -> some View {
+        if let problem = pages.events.problem {
+            ProblemCard(problem: problem, palette: palette) { await pages.loadEvents() }
+        } else if let events = pages.events.value {
+            let shown = events.filter { Display.worthShowing($0.type, technical: model.technical) }
+            if shown.isEmpty {
+                EmptyCard(title: model.t("events.none"), palette: palette)
+            }
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                dayGroups(shown, now: context.date.timeIntervalSince1970, palette)
+            }
+        } else {
+            ProgressView().frame(maxWidth: .infinity)
+        }
+    }
+
+    @ViewBuilder
+    private func dayGroups(_ shown: [EventRow], now: Double, _ palette: Palette) -> some View {
+        LazyVStack(alignment: .leading, spacing: 12) {
+            let days = Dictionary(grouping: shown) { Display.day(model.strings, $0.ts ?? 0, now: now) }
+            // Newest first, so the days keep the order their first event has.
+            let order = shown.map { Display.day(model.strings, $0.ts ?? 0, now: now) }
+                .reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+            ForEach(order, id: \.self) { day in
+                SectionHeading(text: day, palette: palette)
+                CardBox(palette: palette) {
+                    ForEach(Array((days[day] ?? []).enumerated()), id: \.offset) { _, event in
+                        row(event, palette)
+                    }
+                }
+            }
+        }
+    }
+
+    private func row(_ event: EventRow, _ palette: Palette) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Circle()
+                .fill(palette.tone(Display.eventTone(event.level)))
+                .frame(width: 10, height: 10)
+                .accessibilityHidden(true)
+            Text(hiding: event.message.isEmpty ? event.type : event.message)
+                .foregroundStyle(palette.textPrimary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(event.ts.map { String(Display.clock($0).prefix(5)) } ?? "")
+                .font(.footnote)
+                .foregroundStyle(palette.textSecondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func crashList(_ pages: ServerPages, _ palette: Palette) -> some View {
+        if let problem = pages.crashes.problem {
+            ProblemCard(problem: problem, palette: palette) { await pages.loadCrashes() }
+        } else if let crashes = pages.crashes.value {
+            if let newest = crashes.first {
+                let sure = Display.confidence(newest.confidence)
+                SectionHeading(text: model.t("crashes.title"), palette: palette)
+                CardBox(palette: palette) {
+                    HStack(spacing: 10) {
+                        Image(systemName: CbIcon.fire)
+                            .foregroundStyle(palette.danger)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(model.t("crashes.dialog_title", ["when": crashWhen(newest, model.strings)]))
+                                .font(CbType.h2)
+                                .foregroundStyle(palette.textPrimary)
+                            if model.technical {
+                                Text(model.t("crashes.col_code") + " " + Display.exitCode(model.strings, newest.exitCode))
+                                    .font(CbType.small)
+                                    .foregroundStyle(palette.textSecondary)
+                            }
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(model.t("crashes.col_cause")).font(CbType.small).foregroundStyle(palette.textSecondary)
+                        Text(hiding: Display.cause(model.strings, newest.category)).foregroundStyle(palette.textPrimary)
+                    }
+                    .accessibilityElement(children: .combine)
+                    HStack(spacing: 8) {
+                        Text(model.t("crashes.col_confidence")).font(CbType.small).foregroundStyle(palette.textSecondary)
+                        Tag(text: model.t(sure.key), tone: sure.tone, palette: palette)
+                    }
+                    .accessibilityElement(children: .combine)
+                    NavigationLink(value: ServerRoute.crash(serverId, newest.id)) {
+                        Text(model.t("crashes.details"))
+                    }
+                    .buttonStyle(CbButtonStyle(kind: .tonal, palette: palette))
+                }
+                let older = crashes.dropFirst()
+                if !older.isEmpty {
+                    CardBox(palette: palette) {
+                        ForEach(older, id: \.id) { crash in
+                            NavigationLink(value: ServerRoute.crash(serverId, crash.id)) {
+                                olderRow(crash, palette)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            } else {
+                EmptyCard(title: model.t("crashes.none"), palette: palette)
+            }
+        } else {
+            ProgressView().frame(maxWidth: .infinity)
+        }
+    }
+
+    private func olderRow(_ crash: Crash, _ palette: Palette) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: CbIcon.fire)
+                .foregroundStyle(palette.danger)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.t("crashes.dialog_title", ["when": crashWhen(crash, model.strings)]))
+                    .foregroundStyle(palette.textPrimary)
+                Text(crashLine(model, crash))
+                    .font(.footnote)
+                    .foregroundStyle(palette.textSecondary)
+            }
+            Spacer()
+            Image(systemName: CbIcon.chev)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(palette.textSecondary)
+                .accessibilityHidden(true)
+        }
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -235,4 +400,13 @@ struct CrashView: View {
 /// "2026-10-10 14:05:09" in the phone's time zone, or Unknown.
 func crashWhen(_ crash: Crash, _ strings: Strings) -> String {
     crash.ts.map { Display.dateTime($0) } ?? strings.t("value.unknown")
+}
+
+/// Cause · how sure · exit code, under a crash in a list.
+func crashLine(_ model: AppModel, _ crash: Crash) -> String {
+    [
+        Display.cause(model.strings, crash.category),
+        model.t(Display.confidence(crash.confidence).key),
+        model.technical ? model.t("crashes.col_code") + " " + Display.exitCode(model.strings, crash.exitCode) : nil,
+    ].compactMap { $0 }.joined(separator: " · ")
 }

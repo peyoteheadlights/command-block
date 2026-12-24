@@ -1,6 +1,9 @@
 package io.github.peyoteheadlights.mcsc.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -8,10 +11,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -45,6 +59,100 @@ fun EventsScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onCrash
 @Composable
 private fun LevelDot(color: Color) {
     Box(Modifier.size(10.dp).background(color, CircleShape))
+}
+
+/** Activity on phones (desktop/activity.py): Everything, by day, and
+ * Crashes, the newest with its cause up front. A crash row opens the crash. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ActivityScreen(vm: AppViewModel, serverId: String, crashes: Boolean, onBack: () -> Unit, onOpen: (Long) -> Unit) {
+    val pages = vm.pages(serverId)
+    var showCrashes by rememberSaveable { mutableStateOf(crashes) }
+    LaunchedEffect(serverId, showCrashes) { if (showCrashes) pages.loadCrashes() else pages.loadEvents() }
+    val now = rememberNow()
+    val reload = { if (showCrashes) pages.loadCrashes() else pages.loadEvents() }
+    ServerFrame(vm, serverId, "", onBack, refreshing = false, onRefresh = reload) {
+        item { PageTitle(t("desktop.page.activity")) }
+        item {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                for ((index, key) in listOf("desktop.activity.everything", "page.crashes").withIndex()) {
+                    SegmentedButton(
+                        selected = showCrashes == (index == 1),
+                        onClick = { showCrashes = index == 1 },
+                        shape = SegmentedButtonDefaults.itemShape(index, 2),
+                        icon = {},
+                    ) { Text(t(key)) }
+                }
+            }
+        }
+        if (showCrashes) crashList(vm, pages.crashes, onOpen, pages::loadCrashes)
+        else {
+            val shown = pages.events.value?.filter { Display.worthShowing(it.type, vm.technical) }
+            emptyOrProblem(pages.events.copy(value = shown), "events.none", onRetry = pages::loadEvents)
+            for ((day, events) in shown.orEmpty().groupBy { Display.day(vm.strings, it.ts ?: 0.0, now) }) {
+                item { SectionHeading(day) }
+                item {
+                    val colors = LocalColors.current
+                    ListGroup(rows = events.map { event ->
+                        @Composable {
+                            ListRow(
+                                event.message.ifBlank { event.type },
+                                leading = { LevelDot(colors.tone(Display.eventTone(event.level))) },
+                                trailing = { Text(event.ts?.let { Display.clock(it).take(5) }.orEmpty(), color = colors.text2) },
+                            )
+                        }
+                    })
+                }
+            }
+        }
+    }
+}
+
+private fun LazyListScope.crashList(vm: AppViewModel, read: Read<List<Crash>>, onOpen: (Long) -> Unit, onRetry: () -> Unit) {
+    emptyOrProblem(read, "crashes.none", onRetry = onRetry)
+    val crashes = read.value.orEmpty()
+    val newest = crashes.firstOrNull() ?: return
+    item { SectionHeading(t("crashes.title")) }
+    item {
+        val colors = LocalColors.current
+        val sure = Display.confidence(newest.confidence)
+        Card {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics(mergeDescendants = true) {}) {
+                    Icon(CbIcons.fire, contentDescription = null, tint = colors.danger)
+                    Column(Modifier.padding(start = 10.dp)) {
+                        Text(t("crashes.dialog_title", "when" to crashWhen(newest)), style = LocalType.current.h2, color = colors.text)
+                        if (vm.technical) {
+                            Text(t("crashes.col_code") + " " + Display.exitCode(vm.strings, newest.exitCode), style = LocalType.current.small, color = colors.text2)
+                        }
+                    }
+                }
+                Column(Modifier.semantics(mergeDescendants = true) {}) {
+                    Text(t("crashes.col_cause"), style = LocalType.current.small, color = colors.text2)
+                    Text(Display.cause(vm.strings, newest.category), color = colors.text)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.semantics(mergeDescendants = true) {}) {
+                    Text(t("crashes.col_confidence"), style = LocalType.current.small, color = colors.text2)
+                    Tag(t(sure.key), sure.tone)
+                }
+                CbButton(t("crashes.details"), onClick = { onOpen(newest.id) }, kind = ButtonKind.TONAL)
+            }
+        }
+    }
+    val older = crashes.drop(1)
+    if (older.isNotEmpty()) item {
+        val colors = LocalColors.current
+        ListGroup(rows = older.map { crash ->
+            @Composable {
+                ListRow(
+                    t("crashes.dialog_title", "when" to crashWhen(crash)),
+                    subtitle = crashLine(vm, crash),
+                    onClick = { onOpen(crash.id) },
+                    leading = { Icon(CbIcons.fire, contentDescription = null, tint = colors.danger) },
+                )
+            }
+        })
+    }
 }
 
 /** The crashes the agent recorded, with its best guess at each cause. */
@@ -150,8 +258,8 @@ private fun crashWhen(crash: Crash): String {
 }
 
 @Composable
-private fun crashLine(vm: AppViewModel, crash: Crash): String = listOf(
+private fun crashLine(vm: AppViewModel, crash: Crash): String = listOfNotNull(
     Display.cause(vm.strings, crash.category),
     t(Display.confidence(crash.confidence).key),
-    t("crashes.col_code") + " " + Display.exitCode(vm.strings, crash.exitCode),
+    if (vm.technical) t("crashes.col_code") + " " + Display.exitCode(vm.strings, crash.exitCode) else null,
 ).joinToString(" · ")

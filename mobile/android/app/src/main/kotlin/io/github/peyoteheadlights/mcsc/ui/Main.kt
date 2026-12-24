@@ -84,10 +84,18 @@ fun Main(vm: AppViewModel) {
     val entry by nav.currentBackStackEntryAsState()
     val colors = LocalColors.current
 
+    // A tapped notification: its server, and the Crashes view for a crash
+    // alert when this account may read the console.
+    val openAlert = { id: String, page: String? ->
+        nav.navigate("server/${Uri.encode(id)}") { launchSingleTop = true }
+        if (page == "crashes" && vm.readsConsole(id)) nav.navigate("server/${Uri.encode(id)}/crashes") { launchSingleTop = true }
+    }
     LaunchedEffect(vm.pendingServer) {
         val id = vm.pendingServer ?: return@LaunchedEffect
+        val page = vm.pendingPage
         vm.pendingServer = null
-        nav.navigate("server/${android.net.Uri.encode(id)}") { launchSingleTop = true }
+        vm.pendingPage = null
+        openAlert(id, page)
     }
 
     // A tab in the top view: back to the list, then into that server.
@@ -228,18 +236,22 @@ fun Main(vm: AppViewModel) {
                 }
                 composable("server/{id}/events") { back ->
                     val id = back.serverId()
-                    EventsScreen(vm, id, onBack = { nav.popBackStack() }, onCrashes = { nav.navigate("server/${Uri.encode(id)}/crashes") })
+                    val openCrash = { crash: Long -> nav.navigate("server/${Uri.encode(id)}/crashes/$crash") }
+                    if (compactPhone()) ActivityScreen(vm, id, crashes = false, onBack = { nav.popBackStack() }, onOpen = openCrash)
+                    else EventsScreen(vm, id, onBack = { nav.popBackStack() }, onCrashes = { nav.navigate("server/${Uri.encode(id)}/crashes") })
                 }
                 composable("server/{id}/crashes") { back ->
                     val id = back.serverId()
-                    CrashesScreen(vm, id, onBack = { nav.popBackStack() }, onOpen = { crash -> nav.navigate("server/${Uri.encode(id)}/crashes/$crash") })
+                    val openCrash = { crash: Long -> nav.navigate("server/${Uri.encode(id)}/crashes/$crash") }
+                    if (compactPhone()) ActivityScreen(vm, id, crashes = true, onBack = { nav.popBackStack() }, onOpen = openCrash)
+                    else CrashesScreen(vm, id, onBack = { nav.popBackStack() }, onOpen = openCrash)
                 }
                 composable("server/{id}/crashes/{crash}") { back ->
                     val crash = back.arguments?.getString("crash")?.toLongOrNull() ?: return@composable
                     CrashScreen(vm, back.serverId(), crash, onBack = { nav.popBackStack() })
                 }
                 composable("alerts") {
-                    NotificationsScreen(vm, onOpenServer = { nav.navigate("server/${android.net.Uri.encode(it)}") })
+                    NotificationsScreen(vm, onOpenServer = openAlert)
                 }
                 composable("settings") {
                     SettingsScreen(

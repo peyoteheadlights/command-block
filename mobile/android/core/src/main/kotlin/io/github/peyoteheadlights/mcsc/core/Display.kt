@@ -176,6 +176,26 @@ object Display {
         java.time.Instant.ofEpochMilli((ts * 1000).toLong()).atZone(zone).toLocalTime()
             .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"))
 
+    /** The heading a day's events sit under (desktop/activity.py
+     * day_label): Today, Yesterday, the weekday within a week, else the date. */
+    fun day(
+        strings: Strings,
+        ts: Double,
+        now: Double,
+        zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+        locale: java.util.Locale = java.util.Locale.getDefault(),
+    ): String {
+        fun date(t: Double) = java.time.Instant.ofEpochMilli((t * 1000).toLong()).atZone(zone).toLocalDate()
+        val day = date(ts)
+        val days = java.time.temporal.ChronoUnit.DAYS.between(day, date(now))
+        val pattern = if (days < 7) "EEEE" else "dd MMM yyyy"
+        return when {
+            days <= 0 -> strings.t("feed.today")
+            days == 1L -> strings.t("feed.yesterday")
+            else -> day.format(java.time.format.DateTimeFormatter.ofPattern(pattern, locale))
+        }
+    }
+
     private val ACTIONS = listOf(
         QuickAction("restart", "action.restart", confirm = true),
         QuickAction("stop", "action.stop", confirm = true, danger = true),

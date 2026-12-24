@@ -41,7 +41,7 @@ final class NotificationService: UNNotificationServiceExtension {
                     content.title = alert.title
                     content.body = alert.body
                     content.threadIdentifier = alert.serverId ?? "pc"
-                    let link = alert.serverId.flatMap(DeepLink.server) ?? DeepLink.home
+                    let link = alert.serverId.flatMap { DeepLink.server($0, page: alert.page) } ?? DeepLink.home
                     content.userInfo["link"] = link.absoluteString
                     // A start request from Discord: Start and Say no on the alert
                     // itself (PushDelegate sends them; the agent checks the permission).

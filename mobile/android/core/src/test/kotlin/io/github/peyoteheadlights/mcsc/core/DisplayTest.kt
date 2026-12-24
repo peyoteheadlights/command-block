@@ -97,6 +97,17 @@ class DisplayTest {
     }
 
     @Test
+    fun `events sit under Today, Yesterday, a weekday or a date`() {
+        val utc = java.time.ZoneOffset.UTC
+        val en = java.util.Locale.ENGLISH
+        val now = 1_700_000_000.0 // Tuesday 14 Nov 2023, 22:13 UTC
+        assertEquals("Today", Display.day(s, now - 3600, now, utc, en))
+        assertEquals("Yesterday", Display.day(s, now - 86_400, now, utc, en))
+        assertEquals("Saturday", Display.day(s, now - 3 * 86_400, now, utc, en))
+        assertEquals("04 Nov 2023", Display.day(s, now - 10 * 86_400, now, utc, en))
+    }
+
+    @Test
     fun `changes waiting for a restart offer restart when nobody's on`() {
         val status = AgentJson.decodeFromString(
             ServerStatus.serializer(),

@@ -215,6 +215,26 @@ extension Display {
         return String(format: "%02d:%02d:%02d", parts.hour ?? 0, parts.minute ?? 0, parts.second ?? 0)
     }
 
+    /// The heading a day's events sit under (desktop/activity.py day_label):
+    /// Today, Yesterday, the weekday within a week, else the date.
+    public static func day(_ strings: Strings, _ ts: Double, now: Double,
+                           zone: TimeZone = .current, locale: Locale = .current) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let day = Date(timeIntervalSince1970: ts)
+        let days = calendar.dateComponents(
+            [.day], from: calendar.startOfDay(for: day),
+            to: calendar.startOfDay(for: Date(timeIntervalSince1970: now))).day ?? 0
+        if days <= 0 { return strings.t("feed.today") }
+        if days == 1 { return strings.t("feed.yesterday") }
+        let format = DateFormatter()
+        format.calendar = calendar
+        format.timeZone = zone
+        format.locale = locale
+        format.dateFormat = days < 7 ? "EEEE" : "dd MMM yyyy"
+        return format.string(from: day)
+    }
+
     /// "2026-10-10 14:05:09" in the phone's time zone.
     public static func dateTime(_ ts: Double, zone: TimeZone = .current) -> String {
         var calendar = Calendar(identifier: .gregorian)

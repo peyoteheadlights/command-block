@@ -54,7 +54,7 @@ object Alerts {
         }
         for (alert in fresh.takeLast(MAX_SHOWN)) {
             val startRequest = Community.answersStartRequest(alert, System.currentTimeMillis() / 1000.0, mayStart = true)
-            show(context, alert.id.toInt(), alert.title, alert.body, alert.serverId, startRequest)
+            show(context, alert.id.toInt(), alert.title, alert.body, alert.serverId, startRequest, alert.page)
         }
     }
 
@@ -64,7 +64,15 @@ object Alerts {
      * PC says no itself to anyone who may not start that server).
      */
     @SuppressLint("MissingPermission") // checked just below
-    fun show(context: Context, id: Int, title: String, body: String, serverId: String?, startRequest: Boolean = false) {
+    fun show(
+        context: Context,
+        id: Int,
+        title: String,
+        body: String,
+        serverId: String?,
+        startRequest: Boolean = false,
+        page: String? = null,
+    ) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -73,7 +81,11 @@ object Alerts {
         val strings = context.graph.strings
         val open = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            .apply { if (serverId != null) putExtra(MainActivity.EXTRA_SERVER, serverId) }
+            .apply {
+                if (serverId != null) putExtra(MainActivity.EXTRA_SERVER, serverId)
+                // The page the alert is about: a crash opens Activity on Crashes.
+                if (page != null) putExtra(MainActivity.EXTRA_PAGE, page)
+            }
         val tap = PendingIntent.getActivity(
             context,
             id,

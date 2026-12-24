@@ -26,7 +26,7 @@ struct NotificationsView: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 Button {
                                     if let id = alert.serverId {
-                                        model.openServer(id)
+                                        model.openServer(id, page: alert.page)
                                     }
                                 } label: {
                                     AlertRowView(alert: alert, unread: alert.id > model.alertState.readUpTo)

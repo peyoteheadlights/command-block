@@ -154,8 +154,13 @@ public enum DeepLink {
         URL(string: "mcsc://servers") ?? URL(fileURLWithPath: "/")
     }
 
-    public static func server(_ id: String) -> URL? {
-        URL(string: "mcsc://server/" + AgentClient.pathSegment(id))
+    /// With a page, ?page=<name> says which page of the server to open.
+    public static func server(_ id: String, page: String? = nil) -> URL? {
+        URL(string: "mcsc://server/" + AgentClient.pathSegment(id) + (page.map { "?page=" + AgentClient.pathSegment($0) } ?? ""))
+    }
+
+    public static func page(from url: URL) -> String? {
+        URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "page" })?.value
     }
 
     public static func serverId(from url: URL) -> String? {

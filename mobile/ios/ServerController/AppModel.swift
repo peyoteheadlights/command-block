@@ -985,17 +985,21 @@ final class AppModel {
             modrinthReturn = url
             return
         }
-        tab = .servers
         if let id = DeepLink.serverId(from: url) {
-            serversPath = [.server(id)]
+            openServer(id, page: DeepLink.page(from: url))
         } else {
+            tab = .servers
             serversPath = []
         }
     }
 
-    func openServer(_ id: String) {
+    /// A crash alert lands on its Crashes page, if this person may read it.
+    func openServer(_ id: String, page: String? = nil) {
         tab = .servers
         serversPath = [.server(id)]
+        if let page = page.flatMap(ServerPage.init(rawValue:)), page == .crashes, account?.forServer(id).readsConsole != false {
+            serversPath.append(.page(id, page))
+        }
     }
 
     // MARK: - Diagnostics
