@@ -43,8 +43,8 @@ def onto(flat: QRectF, corners: list[QPointF]) -> QTransform:
 
 class Turn(QWidget):
     """A page turning in from the page list's edge. It lies over the page
-    for half a second and draws a picture of it, a little turned and
-    see-through at first. Clicks go through to the real page under it."""
+    for half a second and draws a picture of it, a little turned at first
+    and never see-through. Clicks go through to the real page under it."""
 
     ANGLE, SLIDE = 9.0, 12.0  # degrees about the left edge, and pixels to the left
     running: Turn | None = None
@@ -96,7 +96,6 @@ class Turn(QWidget):
             for x, y in ((0, 0), (wide, 0), (wide, tall), (0, tall))
         ]
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        painter.setOpacity(self.at)
         painter.setTransform(onto(flat, corners))
         painter.drawPixmap(0, 0, self.picture)
 

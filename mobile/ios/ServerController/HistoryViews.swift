@@ -14,6 +14,7 @@ struct EventsView: View {
         ServerFrame(serverId: serverId, title: model.t("page.events")) { palette in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
+                    PageLinkCard(title: model.t("page.crashes"), route: .page(serverId, .crashes), palette: palette)
                     if let problem = pages.events.problem {
                         ProblemCard(problem: problem, palette: palette) { await pages.loadEvents() }
                     } else if let shown = shown {

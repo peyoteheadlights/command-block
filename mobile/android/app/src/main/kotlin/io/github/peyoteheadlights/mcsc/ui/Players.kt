@@ -52,7 +52,7 @@ private data class Asking(val action: String, val name: String)
  * console didn't confirm it.
  */
 @Composable
-fun PlayersScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit) {
+fun PlayersScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onChat: () -> Unit = {}) {
     val pages = vm.pages(serverId)
     val canManage = vm.canDo(Permissions.PLAYERS_MANAGE)
     val canOp = vm.canDo(Permissions.PLAYERS_OP)
@@ -91,6 +91,7 @@ fun PlayersScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit) {
     ) {
         val problem = pages.players.problem
         val page = pages.players.value
+        if (vm.me?.readsConsole != false) item { Card { Item(t("page.chat"), onClick = onChat) } }
         pages.playerProblem?.let { item { ProblemNote(it) } }
         when {
             // What's online now is a current state: not shown after a failed read.

@@ -28,6 +28,9 @@ struct PlayersView: View {
         ServerFrame(serverId: serverId, title: model.t("page.players")) { palette in
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    if model.me?.readsConsole != false {
+                        PageLinkCard(title: model.t("page.chat"), route: .page(serverId, .chat), palette: palette)
+                    }
                     if let problem = pages.playerProblem {
                         ProblemRow(text: problem, palette: palette)
                     }

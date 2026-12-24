@@ -21,12 +21,13 @@ import io.github.peyoteheadlights.mcsc.core.Display
 /** What happened on this server and the PC, newest first, live. Only each
  * event's words, level and time: the details it carries are never shown. */
 @Composable
-fun EventsScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit) {
+fun EventsScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onCrashes: () -> Unit = {}) {
     val pages = vm.pages(serverId)
     LaunchedEffect(serverId) { pages.loadEvents() }
     val now = rememberNow()
     val shown = pages.events.value?.filter { Display.worthShowing(it.type, vm.technical) }
     ServerFrame(vm, serverId, t("page.events"), onBack, refreshing = false, onRefresh = pages::loadEvents) {
+        item { Card { Item(t("page.crashes"), onClick = onCrashes) } }
         emptyOrProblem(pages.events.copy(value = shown), "events.none", onRetry = pages::loadEvents)
         items(shown.orEmpty()) { event ->
             val colors = LocalColors.current

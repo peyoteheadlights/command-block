@@ -87,6 +87,7 @@ class CbType(archivo: FontFamily) {
     val button = TextStyle(fontFamily = archivo, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp)
     val body = TextStyle(fontSize = 15.sp, lineHeight = 21.sp)
     val small = TextStyle(fontSize = 13.sp, lineHeight = 18.sp)
+    val tab = TextStyle(fontFamily = archivo, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp)
 }
 
 /** One icon per idea, the same ideas as the iPhone app and the mockups. */

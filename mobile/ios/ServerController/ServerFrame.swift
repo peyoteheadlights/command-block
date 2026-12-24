@@ -49,6 +49,30 @@ struct CardBox<Content: View>: View {
     }
 }
 
+/// A card that opens another of the server's pages.
+struct PageLinkCard: View {
+    let title: String
+    let route: ServerRoute
+    let palette: Palette
+
+    var body: some View {
+        NavigationLink(value: route) {
+            CardBox(palette: palette) {
+                HStack {
+                    Text(title)
+                        .foregroundStyle(palette.textPrimary)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(palette.textSecondary)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 /// A problem said plainly, in the agent's words where it gave some.
 struct ProblemRow: View {
     let text: String

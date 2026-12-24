@@ -598,6 +598,11 @@ final class WorldPages {
         await read(\.health) { client, id in try await client.serverHealth(serverId: id) }
     }
 
+    /// The numbers and graphs alone, without the slow disk and health checks.
+    func loadNumbers() async {
+        await loadSeries(storage: false, kept: performance.value?.storage)
+    }
+
     /// Only the graphs change with the range: the disk use and the health
     /// checks (both slow on the PC) are kept from the last full read.
     func showRange(_ hours: Int) async {

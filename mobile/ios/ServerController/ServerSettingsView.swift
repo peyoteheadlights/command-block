@@ -19,6 +19,7 @@ struct ServerSettingsView: View {
         ServerFrame(serverId: serverId, title: model.t("page.server_settings")) { palette in
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    PageLinkCard(title: model.t("page.game_settings"), route: .game(serverId), palette: palette)
                     page(setup, palette)
                 }
                 .padding(16)

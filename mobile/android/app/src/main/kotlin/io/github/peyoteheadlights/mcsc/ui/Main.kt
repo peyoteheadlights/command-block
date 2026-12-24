@@ -1,26 +1,48 @@
 package io.github.peyoteheadlights.mcsc.ui
 
 import android.net.Uri
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Dns
-import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavBackStackEntry
-import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -31,10 +53,24 @@ import androidx.navigation.compose.rememberNavController
 private data class Tab(val route: String, val key: String, val icon: ImageVector)
 
 private val TABS = listOf(
-    Tab("servers", "mobile.tab.servers", Icons.Outlined.Dns),
-    Tab("alerts", "mobile.tab.notifications", Icons.Outlined.Notifications),
-    Tab("settings", "mobile.tab.settings", Icons.Outlined.Settings),
+    Tab("servers", "mobile.tab.servers", CbIcons.servers),
+    Tab("alerts", "mobile.tab.notifications", CbIcons.bell),
+    Tab("settings", "mobile.tab.settings", CbIcons.gear),
 )
+
+/** Full-screen forms pushed over a tab: no bottom bar under them. */
+private val FORMS = setOf("servers/add", "rented-connect")
+
+/** The tab a screen belongs to. */
+private fun tabOf(route: String?): String = when {
+    route == null -> "servers"
+    route.startsWith("alerts") -> "alerts"
+    route.startsWith("settings") || route == "about" || route == "help" -> "settings"
+    else -> "servers"
+}
+
+/** How long a page takes to slide in or out. */
+private const val SLIDE_MILLIS = 300
 
 /** The signed-in app: Servers, Notifications and Settings. */
 @Composable
@@ -52,27 +88,13 @@ fun Main(vm: AppViewModel) {
     Scaffold(
         containerColor = colors.sheet,
         bottomBar = {
-            NavigationBar(containerColor = colors.surface) {
-                for (tab in TABS) {
-                    val selected = entry?.destination?.hierarchy?.any { it.route == tab.route } == true
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = { open(nav, tab.route) },
-                        label = { Text(t(tab.key)) },
-                        icon = {
-                            val unread = if (tab.route == "alerts") vm.alerts.unread else 0
-                            BadgedBox(badge = { if (unread > 0) Badge { Text(if (unread > 99) "99+" else unread.toString()) } }) {
-                                Icon(tab.icon, contentDescription = null)
-                            }
-                        },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = colors.accentInk,
-                            selectedTextColor = colors.accentInk,
-                            indicatorColor = colors.accentBand,
-                            unselectedIconColor = colors.text2,
-                            unselectedTextColor = colors.text2,
-                        ),
-                    )
+            val route = entry?.destination?.route
+            if (route !in FORMS) {
+                // Inside a server, the picked tab takes the server's color.
+                val serverId = entry?.arguments?.getString("id")?.takeIf { route?.startsWith("server/") == true }
+                val color = serverId?.let { id -> vm.servers.list.firstOrNull { it.id == id }?.color }
+                McscTheme(vm.shared, themeName(vm.theme), serverColor = color) {
+                    BottomBar(picked = tabOf(route), unread = vm.alerts.unread, onPick = { open(nav, it) })
                 }
             }
         },
@@ -83,7 +105,19 @@ fun Main(vm: AppViewModel) {
             if (id != null) nav.navigate("server/${Uri.encode(id)}") { launchSingleTop = true }
         }
         CompositionLocalProvider(LocalOpenServer provides openServer) {
-            NavHost(nav, startDestination = "servers", modifier = Modifier.padding(padding)) {
+            val still = LocalReduceMotion.current
+            NavHost(
+                nav,
+                startDestination = "servers",
+                modifier = Modifier.padding(padding),
+                // A page slides in from the right over the last one, which
+                // moves a third of the way left; back is the same backwards.
+                // Changing tabs and "Remove animations" don't slide.
+                enterTransition = { if (slides(still)) slideInHorizontally(tween(SLIDE_MILLIS)) { it } else EnterTransition.None },
+                exitTransition = { if (slides(still)) slideOutHorizontally(tween(SLIDE_MILLIS)) { -it / 3 } else ExitTransition.None },
+                popEnterTransition = { if (slides(still)) slideInHorizontally(tween(SLIDE_MILLIS)) { -it / 3 } else EnterTransition.None },
+                popExitTransition = { if (slides(still)) slideOutHorizontally(tween(SLIDE_MILLIS)) { it } else ExitTransition.None },
+            ) {
                 composable("servers") {
                     ServersScreen(
                         vm,
@@ -104,7 +138,12 @@ fun Main(vm: AppViewModel) {
                 }
                 composable("server/{id}") { back ->
                     val id = back.arguments?.getString("id").orEmpty()
-                    ServerScreen(vm, id, onBack = { nav.popBackStack() }, onOpen = { page -> nav.navigate("server/${Uri.encode(id)}/$page") })
+                    ServerScreen(
+                        vm, id,
+                        onBack = { nav.popBackStack() },
+                        onOpen = { page -> nav.navigate("server/${Uri.encode(id)}/$page") },
+                        onHelp = { nav.navigate("server/${Uri.encode(id)}/help") },
+                    )
                 }
                 composable("server/{id}/console") { back ->
                     val id = back.serverId()
@@ -117,7 +156,8 @@ fun Main(vm: AppViewModel) {
                     ChatScreen(vm, back.serverId(), onBack = { nav.popBackStack() })
                 }
                 composable("server/{id}/players") { back ->
-                    PlayersScreen(vm, back.serverId(), onBack = { nav.popBackStack() })
+                    val id = back.serverId()
+                    PlayersScreen(vm, id, onBack = { nav.popBackStack() }, onChat = { nav.navigate("server/${Uri.encode(id)}/chat") })
                 }
                 composable("server/{id}/performance") { back ->
                     PerformanceScreen(vm, back.serverId(), onBack = { nav.popBackStack() })
@@ -145,6 +185,7 @@ fun Main(vm: AppViewModel) {
                         vm, id,
                         onBack = { nav.popBackStack() },
                         onFiles = { nav.navigate("server/${Uri.encode(id)}/files") },
+                        onGame = { nav.navigate("server/${Uri.encode(id)}/game") },
                         // The server is gone: back to All servers, not to its page.
                         onRemoved = { nav.popBackStack("servers", inclusive = false) },
                     )
@@ -163,7 +204,8 @@ fun Main(vm: AppViewModel) {
                     QuestsScreen(vm, back.serverId(), onBack = { nav.popBackStack() })
                 }
                 composable("server/{id}/events") { back ->
-                    EventsScreen(vm, back.serverId(), onBack = { nav.popBackStack() })
+                    val id = back.serverId()
+                    EventsScreen(vm, id, onBack = { nav.popBackStack() }, onCrashes = { nav.navigate("server/${Uri.encode(id)}/crashes") })
                 }
                 composable("server/{id}/crashes") { back ->
                     val id = back.serverId()
@@ -230,7 +272,68 @@ fun Main(vm: AppViewModel) {
                 }
                 composable("about") { AboutScreen(vm, onBack = { nav.popBackStack() }, onHelp = { nav.navigate("help") }) }
                 composable("help") { HelpScreen(onBack = { nav.popBackStack() }) }
+                // Help opened from a server's top bar stays in the Servers tab.
+                composable("server/{id}/help") { HelpScreen(onBack = { nav.popBackStack() }) }
             }
+        }
+    }
+}
+
+/** Pages slide unless "Remove animations" is on or the page is in another tab. */
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.slides(still: Boolean): Boolean =
+    !still && tabOf(initialState.destination.route) == tabOf(targetState.destination.route)
+
+/**
+ * Servers, Notifications and Settings. The picked tab is drawn in the accent
+ * color; on Android a short bar on top of it slides over to the new tab.
+ */
+@Composable
+private fun BottomBar(picked: String, unread: Int, onPick: (String) -> Unit) {
+    val colors = LocalColors.current
+    val type = LocalType.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(colors.surface)
+            .windowInsetsPadding(WindowInsets.navigationBars),
+    ) {
+        Spacer(Modifier.fillMaxWidth().height(1.5.dp).background(colors.edge))
+        BoxWithConstraints(Modifier.fillMaxWidth().height(80.dp)) {
+            val width = maxWidth / TABS.size
+            val index = TABS.indexOfFirst { it.route == picked }.coerceAtLeast(0)
+            val x by animateDpAsState(
+                width * index + (width - 28.dp) / 2,
+                if (LocalReduceMotion.current) snap() else tween(250),
+                label = "tab marker",
+            )
+            Row(Modifier.fillMaxWidth().fillMaxHeight().selectableGroup()) {
+                for (tab in TABS) {
+                    val on = tab.route == picked
+                    val tint = if (on) colors.accentInk else colors.text2
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .selectable(selected = on, role = Role.Tab, onClick = { onPick(tab.route) })
+                            .padding(top = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        val count = if (tab.route == "alerts") unread else 0
+                        BadgedBox(badge = { if (count > 0) Badge { Text(if (count > 99) "99+" else count.toString()) } }) {
+                            Icon(tab.icon, contentDescription = null, tint = tint, modifier = Modifier.size(26.dp))
+                        }
+                        Spacer(Modifier.height(3.dp))
+                        Text(t(tab.key), style = type.tab, color = tint, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium)
+                    }
+                }
+            }
+            Box(
+                Modifier
+                    .offset(x = x)
+                    .width(28.dp)
+                    .height(3.dp)
+                    .background(colors.accent, RoundedCornerShape(bottomStart = 3.dp, bottomEnd = 3.dp)),
+            )
         }
     }
 }

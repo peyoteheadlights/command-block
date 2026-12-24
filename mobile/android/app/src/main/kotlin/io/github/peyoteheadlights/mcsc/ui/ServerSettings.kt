@@ -56,7 +56,7 @@ import io.github.peyoteheadlights.mcsc.core.VersionChange
  * Someone who may only look sees it all read-only.
  */
 @Composable
-fun ServerSettingsScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onRemoved: () -> Unit, onFiles: () -> Unit = {}) {
+fun ServerSettingsScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onRemoved: () -> Unit, onFiles: () -> Unit = {}, onGame: () -> Unit = {}) {
     val setup = vm.pages(serverId).setup
     val strings = vm.strings
     val canEdit = ServerForm.editable(vm.me)
@@ -212,6 +212,7 @@ fun ServerSettingsScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit,
         item { Note(t("mobile.serverset.intro"), color = LocalColors.current.text, modifier = Modifier.padding(top = 8.dp)) }
         if (!canEdit && vm.me != null) item { Note(t("mobile.serverset.read_only"), color = LocalColors.current.text3) }
         read.problem?.let { problem -> item { ProblemNote(problem, onRetry = setup::loadSettings) } }
+        item { Card { Item(t("page.game_settings"), onClick = onGame) } }
         if (settings == null) {
             if (read.problem == null) item { Note(t("mobile.common.loading")) }
             return@ServerFrame

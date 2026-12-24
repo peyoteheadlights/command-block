@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -38,7 +39,7 @@ internal const val RESTART_COUNTDOWN = 5
  * Stop and Restart (the last two ask first), its other screens, and the
  * Overview's cards. */
 @Composable
-fun ServerScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onOpen: (String) -> Unit) {
+fun ServerScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onOpen: (String) -> Unit, onHelp: () -> Unit) {
     val row = vm.servers.list.firstOrNull { it.id == serverId }
     val ui = vm.server[serverId] ?: ServerUi()
     val status = ui.status
@@ -63,7 +64,10 @@ fun ServerScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onOpen:
         }
     }
     val canEdit = vm.canDo(Permissions.SETTINGS_SERVER)
+    val compact = compactPhone()
     LaunchedEffect(serverId) { pages.loadCards() }
+    // An upright phone's Overview also shows backups, schedules, numbers and what happened.
+    LaunchedEffect(serverId, compact, vm.technical) { if (compact) loadOverview(vm, pages) }
     // Read again while the jar checks hold a start, to see when it goes on.
     LaunchedEffect(serverId, status?.checkingJars) {
         while (status?.checkingJars == true) {
@@ -72,15 +76,64 @@ fun ServerScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onOpen:
         }
     }
 
+    // The status mark, for how long, notes on a held restart or start, and the buttons.
+    val statusBody: @Composable () -> Unit = {
+        val colors = LocalColors.current
+        // The status mark (a dot and its word), then for how long.
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)) {
+            StatusMark(label)
+            Display.uptime(vm.strings, state, status?.uptime)?.let {
+                Text(it, color = colors.text2, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        if (state == States.RESTART_PENDING) Note(t("mobile.server.restart_pending"))
+        // Changes that wait for a restart, and "Restart when nobody's on".
+        Display.restartWaiting(vm.strings, status, vm.canControl())?.let { (words, action) ->
+            Note(words)
+            action?.let { Actions(listOf(it), busy = ui.busyAction, onAction = { a -> vm.act(serverId, a.action) }) }
+        }
+        if (status?.checkingJars == true) {
+            Note(t("head.checking_jars"), color = colors.warning)
+            // Only the owner can skip (agent/api/routes/server.py).
+            if (vm.me?.isOwner == true) Presses(listOf(Press(t("action.skip_check"), { vm.skipCheck(serverId) })))
+        }
+        listOfNotNull(status?.serverTypeName ?: row?.typeName, status?.minecraftVersion ?: row?.minecraftVersion)
+            .joinToString(" ").takeIf { it.isNotBlank() }
+            ?.let { Note(it, color = colors.text2) }
+        Actions(
+            Display.actions(can, vm.canControl()),
+            busy = ui.busyAction,
+            onAction = { action -> if (action.confirm) asking = action.action else vm.act(serverId, action.action) },
+        )
+        if (vm.me != null && !vm.canControl()) Note(t("mobile.server.not_allowed"), color = colors.text3)
+    }
+    // What a button did, and why a read failed.
+    val notes: LazyListScope.() -> Unit = {
+        ui.done?.let { done ->
+            item {
+                Note(
+                    done.text(),
+                    color = LocalColors.current.success,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+        }
+        ui.refused?.let { refused -> item { ProblemNote(refused) } }
+        ui.problem?.let { problem -> item { ProblemNote(problem, onRetry = { vm.refreshServer(serverId) }) } }
+    }
+
     ServerFrame(
         vm, serverId,
-        title = serverName(vm, serverId),
+        // An upright phone shows the name big on the page instead.
+        title = if (compact) "" else serverName(vm, serverId),
         onBack = onBack,
         refreshing = false,
         onRefresh = {
             vm.refreshServer(serverId)
             pages.loadCards()
+            if (compact) loadOverview(vm, pages)
         },
+        actions = { if (compact) OverviewBarActions(vm, onOpen, onHelp) },
         overlay = {
             asking?.let { action ->
                 Confirm(
@@ -112,49 +165,19 @@ fun ServerScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onOpen:
             }
         },
     ) {
+        if (compact) {
+            phoneOverview(vm, row, status, state, pages, onOpen, notes) {
+                Column {
+                    PageTitle(serverName(vm, serverId))
+                    statusBody()
+                }
+            }
+            return@ServerFrame
+        }
         item {
-            val colors = LocalColors.current
-            Card(Modifier.padding(top = 8.dp)) {
-                // The status mark (a dot and its word), then for how long.
-                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)) {
-                    StatusMark(label)
-                    Display.uptime(vm.strings, state, status?.uptime)?.let {
-                        Text(it, color = colors.text2, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-                if (state == States.RESTART_PENDING) Note(t("mobile.server.restart_pending"))
-                // Changes that wait for a restart, and "Restart when nobody's on".
-                Display.restartWaiting(vm.strings, status, vm.canControl())?.let { (words, action) ->
-                    Note(words)
-                    action?.let { Actions(listOf(it), busy = ui.busyAction, onAction = { a -> vm.act(serverId, a.action) }) }
-                }
-                if (status?.checkingJars == true) {
-                    Note(t("head.checking_jars"), color = colors.warning)
-                    // Only the owner can skip (agent/api/routes/server.py).
-                    if (vm.me?.isOwner == true) Presses(listOf(Press(t("action.skip_check"), { vm.skipCheck(serverId) })))
-                }
-                listOfNotNull(status?.serverTypeName ?: row?.typeName, status?.minecraftVersion ?: row?.minecraftVersion)
-                    .joinToString(" ").takeIf { it.isNotBlank() }
-                    ?.let { Note(it, color = colors.text2) }
-                Actions(
-                    Display.actions(can, vm.canControl()),
-                    busy = ui.busyAction,
-                    onAction = { action -> if (action.confirm) asking = action.action else vm.act(serverId, action.action) },
-                )
-                if (vm.me != null && !vm.canControl()) Note(t("mobile.server.not_allowed"), color = colors.text3)
-            }
+            Card(Modifier.padding(top = 8.dp)) { statusBody() }
         }
-        ui.done?.let { done ->
-            item {
-                Note(
-                    done.text(),
-                    color = LocalColors.current.success,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                )
-            }
-        }
-        ui.refused?.let { refused -> item { ProblemNote(refused) } }
-        ui.problem?.let { problem -> item { ProblemNote(problem, onRetry = { vm.refreshServer(serverId) }) } }
+        notes()
         item { SectionTitle(t("mobile.server.players_now")) }
         item { Players(vm, state, status) }
         if (status != null) {
@@ -192,6 +215,17 @@ fun ServerScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onOpen:
         joinCard(vm, pages)
         suggestionsCard(vm, pages, canEdit)
         checklistCard(vm, pages, canEdit)
+    }
+}
+
+/** The Overview's extra reads on an upright phone: only what this person may see. */
+private fun loadOverview(vm: AppViewModel, pages: ServerPages) {
+    pages.world.loadBackups()
+    pages.world.loadSchedules()
+    pages.world.loadNumbers()
+    if (vm.me?.readsConsole != false) {
+        pages.loadEvents()
+        if (vm.technical) pages.loadConsole()
     }
 }
 

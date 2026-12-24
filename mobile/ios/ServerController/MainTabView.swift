@@ -4,6 +4,7 @@ import SwiftUI
 /// Servers, Notifications and Settings.
 struct MainTabView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         @Bindable var model = model
@@ -25,6 +26,8 @@ struct MainTabView: View {
                 }
                 .tag(AppTab.settings)
         }
+        // The picked tab in the desk's accent ink.
+        .tint(model.basePalette(colorScheme).accentInk)
         .task(id: model.locked) {
             if !model.locked {
                 await model.afterSignIn()
