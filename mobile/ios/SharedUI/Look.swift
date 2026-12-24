@@ -211,6 +211,7 @@ enum CbIcon {
     static let ok = "checkmark"
     static let bad = "xmark"
     static let skip = "minus"
+    static let send = "paperplane.fill"
 }
 
 /// An upright phone: these get the paper look; iPads and phones on their

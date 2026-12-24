@@ -1,5 +1,6 @@
 package io.github.peyoteheadlights.mcsc.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -59,6 +60,7 @@ import io.github.peyoteheadlights.mcsc.core.ServerListing
 fun ConsoleScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onOlderLogs: () -> Unit) {
     val pages = vm.pages(serverId)
     val canSend = vm.canDo(Permissions.CONSOLE_SEND)
+    val compact = compactPhone()
     var filter by rememberSaveable { mutableStateOf("") }
     var chip by rememberSaveable { mutableStateOf(LevelChip.ALL) }
     // The typed command and the Up history stay in memory only.
@@ -97,15 +99,16 @@ fun ConsoleScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onOlde
     LaunchedEffect(list) {
         snapshotFlow { atBottom }.collect { if (it) following = true }
     }
-    // The filter row, and a problem note when there is one, come before the lines.
-    val header = if (pages.console.problem != null) 2 else 1
+    // The page title on upright phones, the filter row, and a problem note
+    // when there is one, come before the lines.
+    val header = (if (compact) 1 else 0) + (if (pages.console.problem != null) 2 else 1)
     LaunchedEffect(lines.lastOrNull(), following) {
         if (following && lines.isNotEmpty()) list.scrollToItem(header + lines.size - 1)
     }
 
     ServerFrame(
         vm, serverId,
-        title = t("page.console"),
+        title = if (compact) "" else t("page.console"),
         onBack = onBack,
         refreshing = false,
         onRefresh = pages::loadConsole,
@@ -141,6 +144,7 @@ fun ConsoleScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onOlde
                         }
                     },
                     onSend = { pages.submitCommand(command, sent) },
+                    compact = compact,
                 )
             } else {
                 Surface(color = LocalColors.current.surface) {
@@ -183,6 +187,7 @@ fun ConsoleScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onOlde
             }
         },
     ) {
+        if (compact) item { PageTitle(t("page.console")) }
         item {
             Column {
                 OutlinedTextField(
@@ -206,7 +211,9 @@ fun ConsoleScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onOlde
         when {
             problem != null -> item { ProblemNote(problem, pages::loadConsole) }
             all == null -> item { Note(t("mobile.common.loading")) }
+            all.isEmpty() && compact -> item { Note(t("console.empty")) }
             all.isEmpty() -> item { Card { Item(t("console.empty"), subtitle = t("console.empty_hint")) } }
+            lines.isEmpty() && compact -> item { Note(t("console.no_match")) }
             lines.isEmpty() -> item {
                 Card { Item(t("console.no_match"), subtitle = t("console.no_match_hint", "filter" to filter.trim())) }
             }
@@ -223,7 +230,9 @@ fun ConsoleScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onOlde
                     LineLook.COMMAND -> colors.accentInk
                     LineLook.PLAIN -> colors.text
                 },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                modifier = Modifier.fillMaxWidth()
+                    .then(if (compact) Modifier.background(colors.consoleBg) else Modifier)
+                    .padding(horizontal = 16.dp),
             )
         }
     }
@@ -242,6 +251,7 @@ private fun CommandBox(
     onButton: (String) -> Unit,
     onPrevious: () -> Unit,
     onSend: () -> Unit,
+    compact: Boolean = false,
 ) {
     val colors = LocalColors.current
     Surface(color = colors.surface) {
@@ -283,20 +293,28 @@ private fun CommandBox(
                     value = command,
                     onValueChange = onChange,
                     placeholder = { Text(t("console.command_placeholder")) },
-                    label = { Text(t("console.command_label")) },
+                    label = if (compact) null else {
+                        { Text(t("console.command_label")) }
+                    },
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send, autoCorrectEnabled = false),
                     keyboardActions = KeyboardActions(onSend = { if (!busy) onSend() }),
                     modifier = Modifier.weight(1f),
                 )
-                Button(
-                    onClick = onSend,
-                    enabled = !busy && command.isNotBlank(),
-                    modifier = Modifier.padding(start = 8.dp),
-                ) { Text(t(if (busy) "console.sending" else "console.send")) }
+                if (compact) {
+                    IconButton(onClick = onSend, enabled = !busy && command.isNotBlank()) {
+                        Icon(CbIcons.send, contentDescription = t(if (busy) "console.sending" else "console.send"), tint = colors.accentInk)
+                    }
+                } else {
+                    Button(
+                        onClick = onSend,
+                        enabled = !busy && command.isNotBlank(),
+                        modifier = Modifier.padding(start = 8.dp),
+                    ) { Text(t(if (busy) "console.sending" else "console.send")) }
+                }
             }
-            Note(t("console.hint"), color = colors.text3)
+            if (!compact) Note(t("console.hint"), color = colors.text3)
         }
     }
 }

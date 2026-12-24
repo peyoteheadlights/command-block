@@ -36,7 +36,7 @@ struct ChatView: View {
                         EmptyCard(title: model.t("chat.empty"), hint: model.t("chat.empty_hint"), palette: palette)
                     }
                     ForEach(Array(messages.enumerated()), id: \.offset) { _, message in
-                        line(message, palette)
+                        ChatMessageLine(message: message, palette: palette)
                     }
                     Color.clear.frame(height: 1).id(bottom)
                 }
@@ -48,20 +48,6 @@ struct ChatView: View {
                 proxy.scrollTo(bottom, anchor: .bottom)
             }
         }
-    }
-
-    private func line(_ message: ChatMessage, _ palette: Palette) -> some View {
-        let server = message.kind == "server"
-        let name = message.name ?? ""
-        let who = server ? model.t("chat.server") : message.kind == "discord" ? model.t("chat.from_discord", ["name": name]) : name
-        let words = message.kind == "action" ? "• " + message.text : message.text
-        return (
-            Text(hiding: Display.clock(message.ts) + "  ").foregroundStyle(palette.textSecondary)
-                + Text(hiding: who).fontWeight(.semibold).foregroundStyle(server ? palette.accentInk : palette.textPrimary)
-                + Text(hiding: "  " + words).foregroundStyle(palette.textPrimary)
-        )
-        .textSelection(.enabled)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
@@ -95,5 +81,27 @@ struct ChatView: View {
         Task {
             if await pages.sendChat(typed, model.strings) { text = "" }
         }
+    }
+}
+
+/// One chat message: time, who said it, and what they said.
+struct ChatMessageLine: View {
+    let message: ChatMessage
+    let palette: Palette
+
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let server = message.kind == "server"
+        let name = message.name ?? ""
+        let who = server ? model.t("chat.server") : message.kind == "discord" ? model.t("chat.from_discord", ["name": name]) : name
+        let words = message.kind == "action" ? "• " + message.text : message.text
+        return (
+            Text(hiding: Display.clock(message.ts) + "  ").foregroundStyle(palette.textSecondary)
+                + Text(hiding: who).fontWeight(.semibold).foregroundStyle(server ? palette.accentInk : palette.textPrimary)
+                + Text(hiding: "  " + words).foregroundStyle(palette.textPrimary)
+        )
+        .textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

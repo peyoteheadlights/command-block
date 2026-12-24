@@ -1,6 +1,23 @@
 package io.github.peyoteheadlights.mcsc.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -22,6 +39,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -33,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
+import io.github.peyoteheadlights.mcsc.core.ChatBuffer
 import io.github.peyoteheadlights.mcsc.core.Community
 import io.github.peyoteheadlights.mcsc.core.Display
 import io.github.peyoteheadlights.mcsc.core.PlayerActions
@@ -454,4 +473,348 @@ private fun LazyListScope.communityCards(vm: AppViewModel, pages: ServerPages) {
         }
     }
     if (help.addresses.isNotEmpty()) item { Note(t("whitelist.addresses_hint", "addon" to (help.ipAddon ?: "")), color = LocalColors.current.text3) }
+}
+
+/**
+ * Upright phones: Players and chat on one page. Online players first, then
+ * the chat (for anyone who reads the console), then Minecraft's lists and
+ * everyone seen. A player row opens a sheet with that player's buttons.
+ */
+@Composable
+fun PlayersAndChatScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit) {
+    val pages = vm.pages(serverId)
+    val canManage = vm.canDo(Permissions.PLAYERS_MANAGE)
+    val canOp = vm.canDo(Permissions.PLAYERS_OP)
+    val readsChat = vm.me?.readsConsole != false
+    var asking by remember { mutableStateOf<Asking?>(null) }
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
+    val load = {
+        pages.loadPlayers()
+        pages.loadHours()
+        if (canManage) pages.loadCommunity()
+        if (readsChat) pages.loadChat()
+    }
+    LaunchedEffect(serverId) { load() }
+    val press: (String, String) -> Unit = { action, name ->
+        open = null
+        if (action in PlayerActions.CONFIRM) asking = Asking(action, name) else pages.playerAction(action, name, null)
+    }
+    val page = pages.players.value
+
+    ServerFrame(
+        vm, serverId, "", onBack,
+        refreshing = false,
+        onRefresh = load,
+        overlay = {
+            val name = open
+            if (name != null && page != null && pages.players.problem == null) {
+                PlayerSheet(vm, name, page, canManage, canOp, pages.playerBusy, onDismiss = { open = null }, press = press)
+            }
+            asking?.let { ask ->
+                AskWithReason(ask, onDismiss = { asking = null }) { reason ->
+                    asking = null
+                    pages.playerAction(ask.action, ask.name, reason)
+                }
+            }
+        },
+    ) {
+        item { PageTitle(t("desktop.page.players_chat")) }
+        pages.playerProblem?.let { item { ProblemNote(it) } }
+        val problem = pages.players.problem
+        when {
+            problem != null -> item { ProblemNote(problem, pages::loadPlayers) }
+            page == null -> item { Note(t("mobile.common.loading")) }
+            else -> {
+                onlineGroup(vm, pages, page) { open = it }
+                if (canManage && page.running == false) item { Note(t("players.start_first"), color = LocalColors.current.text3) }
+            }
+        }
+        if (readsChat) item { ChatPart(pages, vm.canDo(Permissions.CHAT_SEND)) }
+        if (page == null || problem != null) return@ServerFrame
+        page.lists?.let { item { ListsPart(vm, page, canManage, canOp, pages.playerBusy, press) } }
+        if (canManage) communityCards(vm, pages)
+        item { SectionHeading(t("players.everyone")) }
+        item {
+            val now = rememberNow()
+            val rows = page.known.map { known ->
+                @Composable {
+                    val seen = t("players.col_last") + ": " + Display.ago(vm.strings, known.lastSeen, now)
+                    val extra = listOfNotNull(PlayerButtons.modpack(vm.strings, known)) + PlayerButtons.tags(known.username, page).map { t(it) }
+                    ListRow(
+                        known.username,
+                        subtitle = (listOf(seen) + extra).joinToString(" · "),
+                        onClick = { open = known.username },
+                        leading = { Face() },
+                    )
+                }
+            }
+            ListGroup(rows = rows.ifEmpty { listOf { ListRow(t("players.none")) } })
+        }
+        pages.hours?.let { hours -> item { HoursCard(vm, hours) } }
+    }
+}
+
+private fun LazyListScope.onlineGroup(vm: AppViewModel, pages: ServerPages, page: PlayersPage, onOpen: (String) -> Unit) {
+    item { SectionHeading(Display.onlineNow(vm.strings, page.onlineCount, page.maxPlayers)) }
+    item {
+        val colors = LocalColors.current
+        val rows: List<@Composable () -> Unit> = when {
+            page.onlineCount == null -> listOf { ListRow(t("value.unknown")) }
+            page.online.isEmpty() -> listOf { ListRow(t("players.nobody")) }
+            else -> page.online.map { player ->
+                @Composable {
+                    val bedrock = if (player.edition == "bedrock") " · " + t("players.bedrock") else ""
+                    ListRow(
+                        player.username,
+                        subtitle = t("players.col_session") + ": " + Display.playingFor(vm.strings, player) + bedrock,
+                        onClick = { onOpen(player.username) },
+                        leading = { Face() },
+                        trailing = { Icon(CbIcons.more, contentDescription = null, tint = colors.text2) },
+                    )
+                }
+            }
+        }
+        ListGroup(rows = rows)
+    }
+    val recent = pages.recentActions()
+    if (recent.isNotEmpty()) {
+        item { SectionHeading(t("players.recent_actions")) }
+        item {
+            val colors = LocalColors.current
+            ListGroup(rows = recent.map { action ->
+                @Composable {
+                    val state = Display.actionState(action.state)
+                    ListRow(
+                        t("players.do_${action.kind}") + " · " + action.name,
+                        subtitle = action.message,
+                        trailing = { Text(t(state.key), color = colors.tone(state.tone)) },
+                    )
+                }
+            })
+        }
+    }
+}
+
+/** One player: who they are, what is known about them, and their buttons. Ban asks first. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PlayerSheet(
+    vm: AppViewModel,
+    name: String,
+    page: PlayersPage,
+    canManage: Boolean,
+    canOp: Boolean,
+    busy: String?,
+    onDismiss: () -> Unit,
+    press: (String, String) -> Unit,
+) {
+    val colors = LocalColors.current
+    val type = LocalType.current
+    val now = rememberNow()
+    val online = page.online.firstOrNull { it.username.equals(name, ignoreCase = true) }
+    val known = page.known.firstOrNull { it.username.equals(name, ignoreCase = true) }
+    val strings = vm.strings
+    CbBottomSheet(onDismiss) {
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics(mergeDescendants = true) {}) {
+                Face(56.dp)
+                Column(Modifier.padding(start = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.Center) {
+                        Text(name, style = type.h2, color = colors.text)
+                        for (tag in PlayerButtons.tags(name, page)) Tag(t(tag))
+                    }
+                    val line = online?.let { t("players.col_session") + ": " + Display.playingFor(strings, it) }
+                        ?: t("players.col_last") + ": " + Display.ago(strings, known?.lastSeen, now)
+                    Text(line, style = type.small, color = colors.text2)
+                }
+            }
+            if (known != null) {
+                val stats = listOf(
+                    t("players.col_total") to (known.totalSecondsLive?.let { Display.duration(strings, it) } ?: t("value.unknown")),
+                    t("players.col_sessions") to (known.sessions?.toString() ?: t("value.unknown")),
+                    t("players.col_first") to Display.ago(strings, known.firstSeen, now),
+                    t("players.col_last") to Display.ago(strings, known.lastSeen, now),
+                )
+                for (pair in stats.chunked(2)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        for ((label, value) in pair) {
+                            Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+                                Text(label, style = type.small, color = colors.text2)
+                                Text(value, style = type.body, color = colors.text)
+                            }
+                        }
+                    }
+                }
+            }
+            val (ban, rest) = PlayerButtons.forPlayer(name, online != null, page, canManage, canOp).partition { it == PlayerActions.BAN }
+            if (rest.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (action in rest) {
+                        CbButton(
+                            t(if (busy == "$action:$name") "players.sending" else "players.do_$action"),
+                            onClick = { press(action, name) },
+                            kind = ButtonKind.PLAIN,
+                            enabled = busy == null,
+                        )
+                    }
+                }
+            }
+            if (ban.isNotEmpty()) {
+                CbButton(
+                    t("players.do_ban"),
+                    onClick = { press(PlayerActions.BAN, name) },
+                    modifier = Modifier.fillMaxWidth(),
+                    kind = ButtonKind.DANGER,
+                    big = true,
+                    enabled = busy == null,
+                )
+            }
+        }
+    }
+}
+
+/** The live chat in a console-coloured box, newest at the bottom, with a field to answer as Server. */
+@Composable
+private fun ChatPart(pages: ServerPages, canSend: Boolean) {
+    val colors = LocalColors.current
+    val messages = pages.chat.value
+    var text by rememberSaveable { mutableStateOf("") }
+    val scroll = rememberScrollState()
+    LaunchedEffect(messages?.lastOrNull()) {
+        // Wait one frame so the new line is measured before scrolling to it.
+        withFrameNanos { }
+        scroll.scrollTo(scroll.maxValue)
+    }
+    val send = { if (!pages.chatSending && text.isNotBlank()) pages.sendChat(text) { text = "" } }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionHeading(t("page.chat"))
+        pages.chat.problem?.let { ProblemNote(it, pages::loadChat) }
+        Surface(
+            color = colors.consoleBg,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, colors.edge),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        ) {
+            Column(Modifier.heightIn(max = 240.dp).verticalScroll(scroll).padding(vertical = 8.dp)) {
+                when {
+                    messages == null -> Note(t("mobile.common.loading"))
+                    messages.isEmpty() -> Note(t("chat.empty"))
+                    else -> messages.forEach { ChatLine(it) }
+                }
+            }
+        }
+        if (canSend) {
+            pages.chatProblem?.let { Note(it.text(), color = colors.danger) }
+            if (pages.chatRunning == false) Note(t("chat.offline"), color = colors.text3)
+            OutlinedTextField(
+                value = text,
+                onValueChange = { if (it.length <= ChatBuffer.MAX_LENGTH) text = it },
+                placeholder = { Text(t("chat.placeholder")) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { send() }),
+                trailingIcon = {
+                    IconButton(onClick = send, enabled = !pages.chatSending && text.isNotBlank()) {
+                        Icon(CbIcons.send, contentDescription = t("chat.send"), tint = colors.accentInk)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            )
+        }
+    }
+}
+
+/** Whitelist, ops and banned players, one at a time, with Remove on each and a field to add by name. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ListsPart(vm: AppViewModel, page: PlayersPage, canManage: Boolean, canOp: Boolean, busy: String?, press: (String, String) -> Unit) {
+    val colors = LocalColors.current
+    val lists = page.lists ?: return
+    val kinds = listOf("whitelist" to "players.whitelist", "ops" to "players.ops", "banned" to "players.banned")
+    var kind by rememberSaveable { mutableStateOf("whitelist") }
+    var name by rememberSaveable { mutableStateOf("") }
+    val list = when (kind) {
+        "ops" -> lists.ops
+        "banned" -> lists.banned
+        else -> lists.whitelist
+    }
+    val canRemove = canManage && (kind != "ops" || canOp)
+    val add = when (kind) {
+        "ops" -> PlayerActions.OP.takeIf { canOp && page.edition != "bedrock" }
+        "banned" -> PlayerActions.BAN.takeIf { page.bans != false }
+        else -> PlayerActions.WHITELIST_ADD
+    }?.takeIf { canManage }
+    val typed = name.trim()
+    val bad = typed.isNotEmpty() && !PlayerButtons.validName(typed, page.edition)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionHeading(t("mobile.players.lists"))
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            kinds.forEachIndexed { index, (key, label) ->
+                SegmentedButton(
+                    selected = kind == key,
+                    onClick = { kind = key },
+                    shape = SegmentedButtonDefaults.itemShape(index, kinds.size),
+                    icon = {},
+                ) { Text(t(label), maxLines = 1) }
+            }
+        }
+        val players = list?.players
+        val rows: List<@Composable () -> Unit> = when {
+            players == null -> listOf { ListRow(list?.reason ?: t("value.unknown")) }
+            players.isEmpty() -> listOf { ListRow(t("players.${kind}_empty")) }
+            else -> players.map { entry ->
+                @Composable {
+                    val who = entry.name
+                    if (who == null) {
+                        ListRow(entry.uuid ?: t("value.unknown"), subtitle = t("players.xuid_only"))
+                    } else {
+                        val action = PlayerButtons.removeFrom(kind)
+                        val label = t("players.do_$action")
+                        ListRow(
+                            who,
+                            subtitle = entry.reason?.takeIf { kind == "banned" && it.isNotBlank() }?.let { t("players.col_reason") + ": " + it },
+                            leading = { Face() },
+                            trailing = {
+                                if (canRemove) {
+                                    IconButton(onClick = { press(action, who) }, enabled = busy == null) {
+                                        Icon(CbIcons.bad, contentDescription = "$label: $who", tint = colors.text2)
+                                    }
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        ListGroup(rows = rows)
+        if (vm.technical) list?.file?.let { Note(t("players.from_file", "file" to it), color = colors.text3) }
+        if (add != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(32) },
+                    placeholder = { Text(t("players.add_title")) },
+                    singleLine = true,
+                    isError = bad,
+                    supportingText = if (bad) {
+                        { Text(t(if (page.edition == "bedrock") "players.bad_gamertag" else "players.bad_name")) }
+                    } else null,
+                    modifier = Modifier.weight(1f),
+                )
+                CbButton(
+                    t("mobile.players.add"),
+                    onClick = {
+                        press(add, typed)
+                        if (add !in PlayerActions.CONFIRM) name = ""
+                    },
+                    kind = ButtonKind.TONAL,
+                    enabled = busy == null && typed.isNotEmpty() && !bad,
+                )
+            }
+        }
+    }
 }

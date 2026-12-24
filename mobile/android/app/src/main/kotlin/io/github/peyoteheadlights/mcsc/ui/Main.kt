@@ -184,11 +184,14 @@ fun Main(vm: AppViewModel) {
                     OlderLogsScreen(vm, back.serverId(), onBack = { nav.popBackStack() })
                 }
                 composable("server/{id}/chat") { back ->
-                    ChatScreen(vm, back.serverId(), onBack = { nav.popBackStack() })
+                    val id = back.serverId()
+                    if (compactPhone()) PlayersAndChatScreen(vm, id, onBack = { nav.popBackStack() })
+                    else ChatScreen(vm, id, onBack = { nav.popBackStack() })
                 }
                 composable("server/{id}/players") { back ->
                     val id = back.serverId()
-                    PlayersScreen(vm, id, onBack = { nav.popBackStack() }, onChat = { nav.navigate("server/${Uri.encode(id)}/chat") })
+                    if (compactPhone()) PlayersAndChatScreen(vm, id, onBack = { nav.popBackStack() })
+                    else PlayersScreen(vm, id, onBack = { nav.popBackStack() }, onChat = { nav.navigate("server/${Uri.encode(id)}/chat") })
                 }
                 composable("server/{id}/performance") { back ->
                     PerformanceScreen(vm, back.serverId(), onBack = { nav.popBackStack() })

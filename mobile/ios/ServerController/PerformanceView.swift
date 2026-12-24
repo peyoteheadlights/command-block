@@ -9,14 +9,20 @@ struct PerformanceView: View {
     let serverId: String
 
     @Environment(AppModel.self) private var model
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
 
     private var world: WorldPages { model.pages(serverId).world }
+    private var compact: Bool { CompactPhone(horizontal: horizontal, vertical: vertical).on }
 
     var body: some View {
         let world = self.world
-        ServerFrame(serverId: serverId, title: model.t("page.performance")) { palette in
+        ServerFrame(serverId: serverId, title: compact ? "" : model.t("page.performance")) { palette in
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    if compact {
+                        PageTitle(title: model.t("page.performance"), palette: palette)
+                    }
                     Picker(model.t("page.performance"), selection: Binding(get: { world.range }, set: { hours in
                         Task { await world.showRange(hours) }
                     })) {
@@ -25,12 +31,14 @@ struct PerformanceView: View {
                         }
                     }
                     .pickerStyle(.segmented)
-                    Button(model.t("perf.save_csv")) { Task { await world.shareCsv() } }
-                    if let problem = world.csvProblem {
-                        ProblemCard(problem: problem, palette: palette) { await world.shareCsv() }
+                    if !compact {
+                        saveCsv(world, palette)
                     }
                     content(world, palette)
                     health(world, palette)
+                    if compact {
+                        saveCsv(world, palette)
+                    }
                 }
                 .padding(16)
                 .frame(maxWidth: 640)
@@ -48,6 +56,35 @@ struct PerformanceView: View {
     }
 
     @ViewBuilder
+    private func saveCsv(_ world: WorldPages, _ palette: Palette) -> some View {
+        if compact {
+            Button { Task { await world.shareCsv() } } label: {
+                Label(model.t("perf.save_csv"), systemImage: "square.and.arrow.down")
+            }
+            .buttonStyle(CbButtonStyle(kind: .tonal, palette: palette, big: true))
+        } else {
+            Button(model.t("perf.save_csv")) { Task { await world.shareCsv() } }
+        }
+        if let problem = world.csvProblem {
+            ProblemCard(problem: problem, palette: palette) { await world.shareCsv() }
+        }
+    }
+
+    @ViewBuilder
+    private func heading(_ text: String, _ palette: Palette) -> some View {
+        if compact {
+            SectionHeading(text: text, palette: palette).padding(.top, 8)
+        } else {
+            SectionTitle(text: text, palette: palette)
+        }
+    }
+
+    /// A line that explains a value: left off on an upright phone.
+    private func note(_ key: String) -> String? {
+        compact ? nil : model.t(key)
+    }
+
+    @ViewBuilder
     private func content(_ world: WorldPages, _ palette: Palette) -> some View {
         if let problem = world.performance.problem {
             // The values now are a current state: not shown after a failed read.
@@ -55,11 +92,13 @@ struct PerformanceView: View {
         } else if let data = world.performance.value {
             let speed = model.servers.first(where: { $0.id == serverId })?.capabilities?.speed
             nowCard(data, palette)
-            SectionTitle(text: model.t("mobile.perf.graphs"), palette: palette)
+            heading(model.t("mobile.perf.graphs"), palette)
             ForEach(Graphs.performance(model.strings, data, now: world.readAt, speedReported: speed)) { graph in
                 GraphCard(graph: graph, palette: palette)
             }
-            Hint(text: model.t("mobile.perf.touch"), palette: palette)
+            if !compact {
+                Hint(text: model.t("mobile.perf.touch"), palette: palette)
+            }
             storage(data, palette)
         } else {
             ProgressView().frame(maxWidth: .infinity)
@@ -71,24 +110,24 @@ struct PerformanceView: View {
         let strings = model.strings
         let c = data.current
         let serverMemory = Display.memory(c.procRamMb)
-        SectionTitle(text: model.t("mobile.perf.now"), palette: palette)
+        heading(model.t("mobile.perf.now"), palette)
         CardBox(palette: palette) {
-            ValueRow(title: model.t("perf.pc_cpu"), note: model.t("perf.pc_cpu_note"), value: Display.pct(strings, c.cpuPercent), palette: palette)
+            ValueRow(title: model.t("perf.pc_cpu"), note: note("perf.pc_cpu_note"), value: Display.pct(strings, c.cpuPercent), palette: palette)
             ValueRow(
-                title: model.t("perf.server_cpu"), note: model.t("perf.server_cpu_note"),
+                title: model.t("perf.server_cpu"), note: note("perf.server_cpu_note"),
                 value: Display.pct(strings, c.processCpuPercent), palette: palette
             )
             ValueRow(
                 title: model.t("perf.server_memory"),
                 note: serverMemory == nil
-                    ? model.t("perf.not_running_note")
+                    ? note("perf.not_running_note")
                     : data.memoryLimitMb.flatMap { Display.memory($0) }.map { model.t("perf.of_limit", ["limit": $0]) },
                 value: serverMemory ?? model.t("value.unknown"), palette: palette
             )
-            ValueRow(title: model.t("perf.pc_memory"), note: model.t("perf.pc_memory_note"), value: Display.pct(strings, c.ramPercent), palette: palette)
+            ValueRow(title: model.t("perf.pc_memory"), note: note("perf.pc_memory_note"), value: Display.pct(strings, c.ramPercent), palette: palette)
             ValueRow(
                 title: model.t("perf.disk_free"),
-                note: c.diskFreeGb != nil || c.diskUnknownReason == nil ? model.t("perf.on_server_drive") : c.diskUnknownReason,
+                note: c.diskFreeGb != nil || c.diskUnknownReason == nil ? note("perf.on_server_drive") : c.diskUnknownReason,
                 value: Display.gb(strings, c.diskFreeGb), palette: palette
             )
         }
@@ -98,7 +137,7 @@ struct PerformanceView: View {
     private func storage(_ data: Performance, _ palette: Palette) -> some View {
         let strings = model.strings
         if let s = data.storage {
-            SectionTitle(text: model.t("perf.storage"), palette: palette)
+            heading(model.t("perf.storage"), palette)
             CardBox(palette: palette) {
                 ValueRow(title: model.t("perf.storage_worlds"), value: Display.gb(strings, s.worldsGb), palette: palette)
                 ValueRow(title: model.t("perf.storage_backups"), value: Display.gb(strings, s.backupsGb), palette: palette)
@@ -114,7 +153,7 @@ struct PerformanceView: View {
         }
         if model.technical {
             let c = data.current
-            SectionTitle(text: model.t("perf.network"), palette: palette)
+            heading(model.t("perf.network"), palette)
             CardBox(palette: palette) {
                 ValueRow(
                     title: model.t("perf.net_in"),
@@ -130,7 +169,7 @@ struct PerformanceView: View {
 
     @ViewBuilder
     private func health(_ world: WorldPages, _ palette: Palette) -> some View {
-        SectionTitle(text: model.t("perf.health"), palette: palette)
+        heading(model.t("perf.health"), palette)
         if let problem = world.health.problem {
             ProblemCard(problem: problem, palette: palette) { await world.loadPerformance() }
         } else if let health = world.health.value {

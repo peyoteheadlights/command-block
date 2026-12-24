@@ -206,7 +206,7 @@ struct ServersListView: View {
                 case .page(let id, .console):
                     ConsoleView(serverId: id)
                 case .page(let id, .chat):
-                    ChatView(serverId: id)
+                    if compact { PlayersView(serverId: id) } else { ChatView(serverId: id) }
                 case .page(let id, .players):
                     PlayersView(serverId: id)
                 case .page(let id, .performance):

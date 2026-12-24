@@ -15,15 +15,24 @@ struct ConsoleView: View {
     @State private var atBottom = true
     @State private var editing = false
     @State private var buttonsSaved = false
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let bottom = "bottom"
 
     private var pages: ServerPages { model.pages(serverId) }
+    private var compact: Bool { CompactPhone(horizontal: horizontal, vertical: vertical).on }
 
     var body: some View {
         let pages = self.pages
-        ServerFrame(serverId: serverId, title: model.t("page.console")) { palette in
+        ServerFrame(serverId: serverId, title: compact ? "" : model.t("page.console")) { palette in
             VStack(spacing: 0) {
+                if compact {
+                    PageTitle(title: model.t("page.console"), palette: palette)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                }
                 header
                 lineList(palette)
             }
@@ -90,6 +99,7 @@ struct ConsoleView: View {
                 }
                 .padding(16)
             }
+            .background(compact ? palette.consoleBg : .clear)
             .refreshable { await pages.loadConsole() }
             .onChange(of: lines.last) {
                 if atBottom { proxy.scrollTo(bottom, anchor: .bottom) }
@@ -97,7 +107,7 @@ struct ConsoleView: View {
             .overlay(alignment: .bottom) {
                 if !atBottom && !lines.isEmpty {
                     Button {
-                        withAnimation { proxy.scrollTo(bottom, anchor: .bottom) }
+                        withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(bottom, anchor: .bottom) }
                     } label: {
                         Label(model.t("mobile.console.jump"), systemImage: "arrow.down")
                             .padding(.horizontal, 14)
@@ -120,7 +130,9 @@ struct ConsoleView: View {
             ProblemCard(problem: problem, palette: palette) { await pages.loadConsole() }
         } else if let all = pages.console.value {
             if all.isEmpty {
-                EmptyCard(title: model.t("console.empty"), hint: model.t("console.empty_hint"), palette: palette)
+                EmptyCard(title: model.t("console.empty"), hint: compact ? nil : model.t("console.empty_hint"), palette: palette)
+            } else if shown == 0 && compact {
+                EmptyCard(title: model.t("console.no_match"), palette: palette)
             } else if shown == 0 {
                 EmptyCard(
                     title: model.t("console.no_match"),
@@ -146,7 +158,7 @@ struct ConsoleView: View {
         let pages = self.pages
         let busy = pages.sending
         let completions = ServerListing.completions(pages.commands, typed: command)
-        let notes = (buttonsSaved ? [model.t("buttons.saved")] : []) + [model.t("console.hint")]
+        let notes = (buttonsSaved ? [model.t("buttons.saved")] : []) + (compact ? [] : [model.t("console.hint")])
         return InputBar(palette: palette, problem: pages.commandProblem, notes: notes) {
             if let buttons = pages.buttons, !buttons.isEmpty {
                 // The owner's own buttons: a tap sends the command, risky ones ask first.
@@ -198,9 +210,18 @@ struct ConsoleView: View {
                         command = String(command.prefix(ConsoleCommands.MAX_LENGTH))
                     }
                 }
-            Button(model.t(busy ? "console.sending" : "console.send")) { send() }
-                .buttonStyle(.borderedProminent)
+            if compact {
+                Button { send() } label: {
+                    Image(systemName: CbIcon.send).frame(width: 44, height: 44)
+                }
+                .tint(palette.accentInk)
+                .accessibilityLabel(model.t(busy ? "console.sending" : "console.send"))
                 .disabled(busy || command.trimmingCharacters(in: .whitespaces).isEmpty)
+            } else {
+                Button(model.t(busy ? "console.sending" : "console.send")) { send() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(busy || command.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
         }
     }
 

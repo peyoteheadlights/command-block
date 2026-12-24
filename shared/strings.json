@@ -1937,6 +1937,8 @@
 "mobile.console.buttons": ["Your command buttons", "Command buttons"],
 "mobile.console.invalid": ["That command can't be sent.", "Command rejected."],
 "mobile.players.online_count": ["Online now ({count})", "Online now ({count})"],
+"mobile.players.lists": ["Lists", "Lists"],
+"mobile.players.add": ["Add", "Add"],
 "mobile.crash.log_tail": ["Last lines of the log", "Log tail"],
 "mobile.crash.log_gone": ["The saved log isn't on the PC anymore.", "Saved log file no longer exists."],
 "mobile.backups.restored": ["{name} restored.", "Restored {name}."],

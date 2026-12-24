@@ -8,7 +8,8 @@ private struct Asking {
 }
 
 /// Who is online, everyone seen, and Minecraft's whitelist, operators and
-/// bans, with their buttons. Each button is a console command;
+/// bans, with their buttons. On an upright phone the chat is on this page too,
+/// and a player's buttons are in a sheet. Each button is a console command;
 /// the app says what the console answered, never that it worked when the
 /// console didn't confirm it.
 struct PlayersView: View {
@@ -18,17 +19,27 @@ struct PlayersView: View {
     @State private var asking: Asking?
     @State private var reason = ""
     @State private var typedName = ""
+    @State private var open: String?
+    @State private var waiting: Asking?
+    @State private var chatText = ""
+    @State private var listKind = "whitelist"
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
 
     private var pages: ServerPages { model.pages(serverId) }
     private var canManage: Bool { model.can(Permissions.PLAYERS_MANAGE) }
     private var canOp: Bool { model.can(Permissions.PLAYERS_OP) }
+    private var compact: Bool { CompactPhone(horizontal: horizontal, vertical: vertical).on }
+    private var readsChat: Bool { model.me?.readsConsole != false }
 
     var body: some View {
         let pages = self.pages
-        ServerFrame(serverId: serverId, title: model.t("page.players")) { palette in
+        ServerFrame(serverId: serverId, title: compact ? "" : model.t("page.players")) { palette in
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    if model.me?.readsConsole != false {
+                    if compact {
+                        PageTitle(title: model.t("desktop.page.players_chat"), palette: palette)
+                    } else if readsChat {
                         PageLinkCard(title: model.t("page.chat"), route: .page(serverId, .chat), palette: palette)
                     }
                     if let problem = pages.playerProblem {
@@ -38,9 +49,12 @@ struct PlayersView: View {
                         // What's online now is a current state: not shown after a failed read.
                         ProblemCard(problem: problem, palette: palette) { await pages.loadPlayers() }
                     } else if let page = pages.players.value {
-                        content(page, palette)
+                        if compact { compactContent(page, palette) } else { content(page, palette) }
                     } else {
                         ProgressView().frame(maxWidth: .infinity)
+                    }
+                    if compact && readsChat && (pages.players.problem != nil || pages.players.value == nil) {
+                        chatPart(palette)
                     }
                 }
                 .padding(16)
@@ -48,6 +62,20 @@ struct PlayersView: View {
                 .frame(maxWidth: .infinity)
             }
             .refreshable { await load(pages) }
+            .sheet(
+                isPresented: Binding(get: { open != nil }, set: { if !$0 { open = nil } }),
+                onDismiss: {
+                    // Kick or ban asks once the sheet is gone.
+                    if let waiting = waiting {
+                        asking = waiting
+                        self.waiting = nil
+                    }
+                }
+            ) {
+                if let name = open, let page = pages.players.value {
+                    playerSheet(name, page, palette)
+                }
+            }
             .alert(
                 askTitle,
                 isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
@@ -57,12 +85,16 @@ struct PlayersView: View {
             )
         }
         .task(id: serverId) { await load(pages) }
+        .onChange(of: compact) {
+            if compact && readsChat && pages.chat.value == nil { Task { await pages.loadChat() } }
+        }
     }
 
     private func load(_ pages: ServerPages) async {
         await pages.loadPlayers()
         await pages.loadHours()
         if canManage { await pages.loadCommunity() }
+        if compact && readsChat { await pages.loadChat() }
     }
 
     // MARK: - The page
@@ -285,6 +317,330 @@ struct PlayersView: View {
         }
     }
 
+    // MARK: - Upright phone
+
+    @ViewBuilder
+    private func compactContent(_ page: PlayersPage, _ palette: Palette) -> some View {
+        section(Display.onlineNow(model.strings, page.onlineCount, page.maxPlayers), palette)
+        CardBox(palette: palette) {
+            if page.onlineCount == nil {
+                Text(model.t("value.unknown")).foregroundStyle(palette.textSecondary)
+            } else if page.online.isEmpty {
+                Text(model.t("players.nobody")).foregroundStyle(palette.textSecondary)
+            }
+            ForEach(page.online, id: \.username) { player in
+                playerRow(
+                    player.username,
+                    model.t("players.col_session") + ": " + Display.playingFor(model.strings, player)
+                        + (player.edition == "bedrock" ? " · " + model.t("players.bedrock") : ""),
+                    palette
+                )
+            }
+        }
+        if canManage && page.running == false {
+            Text(model.t("players.start_first")).font(.footnote).foregroundStyle(palette.textSecondary)
+        }
+        recent(palette)
+        if readsChat {
+            chatPart(palette)
+        }
+        if let lists = page.lists {
+            listsPart(page, lists, palette)
+        }
+        if canManage {
+            linkedAccounts(palette)
+            whitelistHelp(palette)
+        }
+        section(model.t("players.everyone"), palette)
+        CardBox(palette: palette) {
+            if page.known.isEmpty {
+                Text(model.t("players.none")).foregroundStyle(palette.textSecondary)
+            }
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(page.known, id: \.username) { known in
+                        let seen = model.t("players.col_last") + ": "
+                            + Display.ago(model.strings, known.lastSeen, now: context.date.timeIntervalSince1970)
+                        let modpack = PlayerButtons.modpack(model.strings, known).map { [$0] } ?? []
+                        let tags = PlayerButtons.tags(known.username, page: page).map { model.t($0) }
+                        playerRow(known.username, ([seen] + modpack + tags).joined(separator: " · "), palette)
+                    }
+                }
+            }
+        }
+        if let hours = pages.hours {
+            hoursCard(hours, palette)
+        }
+    }
+
+    /// A player as one row that opens their sheet.
+    private func playerRow(_ name: String, _ line: String, _ palette: Palette) -> some View {
+        Button {
+            open = name
+        } label: {
+            HStack(spacing: 10) {
+                Face(palette: palette)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(hiding: name)
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(palette.textPrimary)
+                    Text(hiding: line)
+                        .font(.footnote)
+                        .foregroundStyle(palette.textSecondary)
+                }
+                Spacer()
+                Image(systemName: CbIcon.chev)
+                    .foregroundStyle(palette.textSecondary)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// One player: who they are, what is known about them, and their buttons.
+    private func playerSheet(_ name: String, _ page: PlayersPage, _ palette: Palette) -> some View {
+        let online = page.online.first { $0.username.lowercased() == name.lowercased() }
+        let known = page.known.first { $0.username.lowercased() == name.lowercased() }
+        let all = PlayerButtons.forPlayer(name, online: online != nil, page: page, canManage: canManage, canOp: canOp)
+        let rest = all.filter { $0 != PlayerActions.BAN }
+        let busy = pages.playerBusy
+        let strings = model.strings
+        return TimelineView(.periodic(from: .now, by: 30)) { context in
+            let now = context.date.timeIntervalSince1970
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 14) {
+                    Face(palette: palette, side: 56)
+                    VStack(alignment: .leading, spacing: 4) {
+                        FlowLayout(spacing: 8) {
+                            Text(hiding: name)
+                                .font(CbType.h2)
+                                .foregroundStyle(palette.textPrimary)
+                            ForEach(PlayerButtons.tags(name, page: page), id: \.self) { tag in
+                                Tag(text: model.t(tag), palette: palette)
+                            }
+                        }
+                        Text(
+                            online.map { model.t("players.col_session") + ": " + Display.playingFor(strings, $0) }
+                                ?? model.t("players.col_last") + ": " + Display.ago(strings, known?.lastSeen, now: now)
+                        )
+                        .font(CbType.small)
+                        .foregroundStyle(palette.textSecondary)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                if let known = known {
+                    let stats = [
+                        ("players.col_total", known.totalSecondsLive.map { Display.duration(strings, $0) } ?? model.t("value.unknown")),
+                        ("players.col_sessions", known.sessions.map { String($0) } ?? model.t("value.unknown")),
+                        ("players.col_first", Display.ago(strings, known.firstSeen, now: now)),
+                        ("players.col_last", Display.ago(strings, known.lastSeen, now: now)),
+                    ]
+                    LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], spacing: 12) {
+                        ForEach(stats, id: \.0) { key, value in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(model.t(key)).font(CbType.small).foregroundStyle(palette.textSecondary)
+                                Text(hiding: value).foregroundStyle(palette.textPrimary)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                }
+                if !rest.isEmpty {
+                    FlowLayout(spacing: 8) {
+                        ForEach(rest, id: \.self) { action in
+                            Button(model.t(busy == "\(action):\(name)" ? "players.sending" : "players.do_\(action)")) {
+                                press(action, name)
+                            }
+                            .buttonStyle(CbButtonStyle(kind: .plain, palette: palette))
+                            .disabled(busy != nil)
+                        }
+                    }
+                }
+                if all.contains(PlayerActions.BAN) {
+                    Button(model.t("players.do_ban")) { press(PlayerActions.BAN, name) }
+                        .buttonStyle(CbButtonStyle(kind: .danger, palette: palette, big: true))
+                        .disabled(busy != nil)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 28)
+            .padding(.bottom, 12)
+        }
+        .fitSheet(palette: palette)
+    }
+
+    /// The live chat in a console-coloured box, newest at the bottom, and a
+    /// field to answer as Server.
+    @ViewBuilder
+    private func chatPart(_ palette: Palette) -> some View {
+        let pages = self.pages
+        let messages = pages.chat.value
+        section(model.t("page.chat"), palette)
+        if let problem = pages.chat.problem {
+            ProblemCard(problem: problem, palette: palette) { await pages.loadChat() }
+        }
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 4) {
+                    if messages == nil {
+                        ProgressView().frame(maxWidth: .infinity)
+                    } else if messages?.isEmpty == true {
+                        Text(model.t("chat.empty")).foregroundStyle(palette.textSecondary)
+                    }
+                    ForEach(Array((messages ?? []).enumerated()), id: \.offset) { _, message in
+                        ChatMessageLine(message: message, palette: palette)
+                    }
+                    Color.clear.frame(height: 1).id("bottom")
+                }
+                .padding(12)
+            }
+            .frame(height: 240)
+            .background(palette.consoleBg, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(palette.edge, lineWidth: 1.5))
+            .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
+            .onChange(of: messages?.last) { proxy.scrollTo("bottom", anchor: .bottom) }
+        }
+        if model.can(Permissions.CHAT_SEND) {
+            if let problem = pages.chatProblem {
+                Text(problem).font(.footnote).foregroundStyle(palette.danger)
+            }
+            if pages.chatRunning == false {
+                Text(model.t("chat.offline")).font(.footnote).foregroundStyle(palette.textSecondary)
+            }
+            HStack(spacing: 8) {
+                TextField(model.t("chat.placeholder"), text: $chatText)
+                    .textFieldStyle(.roundedBorder)
+                    .submitLabel(.send)
+                    .accessibilityLabel(model.t("chat.input_label"))
+                    .onSubmit { sendChat() }
+                    .onChange(of: chatText) {
+                        if chatText.count > ChatBuffer.MAX_LENGTH {
+                            chatText = String(chatText.prefix(ChatBuffer.MAX_LENGTH))
+                        }
+                    }
+                Button { sendChat() } label: {
+                    Image(systemName: CbIcon.send).frame(width: 44, height: 44)
+                }
+                .tint(palette.accentInk)
+                .accessibilityLabel(model.t("chat.send"))
+                .disabled(pages.chatSending || chatText.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+    }
+
+    private func sendChat() {
+        let pages = self.pages
+        guard !pages.chatSending else { return }
+        let typed = chatText
+        Task {
+            if await pages.sendChat(typed, model.strings) { chatText = "" }
+        }
+    }
+
+    /// Whitelist, ops and banned players, one at a time, with Remove on each
+    /// and a field to add by name.
+    @ViewBuilder
+    private func listsPart(_ page: PlayersPage, _ lists: PlayerLists, _ palette: Palette) -> some View {
+        let list = listKind == "ops" ? lists.ops : listKind == "banned" ? lists.banned : lists.whitelist
+        let canRemove = canManage && (listKind != "ops" || canOp)
+        section(model.t("mobile.players.lists"), palette)
+        Picker(model.t("mobile.players.lists"), selection: $listKind) {
+            Text(model.t("players.whitelist")).tag("whitelist")
+            Text(model.t("players.ops")).tag("ops")
+            Text(model.t("players.banned")).tag("banned")
+        }
+        .pickerStyle(.segmented)
+        CardBox(palette: palette) {
+            if let players = list?.players {
+                if players.isEmpty {
+                    Text(model.t("players.\(listKind)_empty")).foregroundStyle(palette.textSecondary)
+                }
+                ForEach(Array(players.enumerated()), id: \.offset) { _, entry in
+                    compactListed(entry, canRemove: canRemove, palette)
+                }
+            } else {
+                Text(hiding: list?.reason ?? model.t("value.unknown"))
+                    .foregroundStyle(palette.textSecondary)
+            }
+        }
+        if model.technical, let file = list?.file {
+            hint(model.t("players.from_file", ["file": file]), palette)
+        }
+        addToList(page, palette)
+    }
+
+    @ViewBuilder
+    private func compactListed(_ entry: ListedPlayer, canRemove: Bool, _ palette: Palette) -> some View {
+        if let name = entry.name {
+            let action = PlayerButtons.removeFrom(listKind)
+            HStack(spacing: 10) {
+                Face(palette: palette)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(hiding: name).foregroundStyle(palette.textPrimary)
+                    if listKind == "banned", let reason = entry.reason, !reason.isEmpty {
+                        Text(model.t("players.col_reason") + ": " + reason)
+                            .font(.footnote)
+                            .foregroundStyle(palette.textSecondary)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                Spacer()
+                if canRemove {
+                    Button { press(action, name) } label: {
+                        Image(systemName: CbIcon.bad).frame(width: 44, height: 44)
+                    }
+                    .tint(palette.textSecondary)
+                    .accessibilityLabel(model.t("players.do_\(action)") + ": " + name)
+                    .disabled(pages.playerBusy != nil)
+                }
+            }
+            .frame(minHeight: 44)
+        } else {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(hiding: entry.uuid ?? model.t("value.unknown")).foregroundStyle(palette.textPrimary)
+                Text(model.t("players.xuid_only")).font(.footnote).foregroundStyle(palette.textSecondary)
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    @ViewBuilder
+    private func addToList(_ page: PlayersPage, _ palette: Palette) -> some View {
+        let add: String? = !canManage ? nil
+            : listKind == "ops" ? (canOp && page.edition != "bedrock" ? PlayerActions.OP : nil)
+            : listKind == "banned" ? (page.bans != false ? PlayerActions.BAN : nil)
+            : PlayerActions.WHITELIST_ADD
+        if let add = add {
+            let typed = typedName.trimmingCharacters(in: .whitespaces)
+            let bad = !typed.isEmpty && !PlayerButtons.validName(typed, edition: page.edition)
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 4) {
+                    TextField(model.t("players.add_title"), text: $typedName)
+                        .textFieldStyle(.roundedBorder)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .onChange(of: typedName) {
+                            if typedName.count > 32 { typedName = String(typedName.prefix(32)) }
+                        }
+                    if bad {
+                        Text(model.t(page.edition == "bedrock" ? "players.bad_gamertag" : "players.bad_name"))
+                            .font(.footnote)
+                            .foregroundStyle(palette.danger)
+                    }
+                }
+                Button(model.t("mobile.players.add")) {
+                    press(add, typed)
+                    if !PlayerActions.CONFIRM.contains(add) { typedName = "" }
+                }
+                .buttonStyle(CbButtonStyle(kind: .tonal, palette: palette))
+                .disabled(pages.playerBusy != nil || typed.isEmpty || bad)
+            }
+        }
+    }
+
     // MARK: - Linked accounts and whitelist help
 
     /// Discord members and their Minecraft accounts, with Bedrock players'
@@ -396,12 +752,17 @@ struct PlayersView: View {
         }
     }
 
+    @ViewBuilder
     private func section(_ text: String, _ palette: Palette) -> some View {
-        Text(text)
-            .font(.heading())
-            .foregroundStyle(palette.textPrimary)
-            .padding(.top, 8)
-            .accessibilityAddTraits(.isHeader)
+        if compact {
+            SectionHeading(text: text, palette: palette).padding(.top, 8)
+        } else {
+            Text(text)
+                .font(.heading())
+                .foregroundStyle(palette.textPrimary)
+                .padding(.top, 8)
+                .accessibilityAddTraits(.isHeader)
+        }
     }
 
     /// When people play: one bar per hour of the day, the average busiest count.
@@ -466,8 +827,14 @@ struct PlayersView: View {
     private func press(_ action: String, _ name: String) {
         if PlayerActions.CONFIRM.contains(action) {
             reason = ""
-            asking = Asking(action: action, name: name)
+            if open != nil {
+                waiting = Asking(action: action, name: name)
+                open = nil
+            } else {
+                asking = Asking(action: action, name: name)
+            }
         } else {
+            open = nil
             let pages = self.pages
             Task { await pages.playerAction(action, name: name, reason: nil, model.strings) }
         }
