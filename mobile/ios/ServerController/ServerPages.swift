@@ -37,6 +37,9 @@ enum ServerRoute: Hashable {
     case add
     /// Add schedule, from Schedules on upright phones.
     case addSchedule(String)
+    /// New quest, New Community event or New poll ("quest", "event", "poll"),
+    /// from Roleplay and Quests on upright phones.
+    case newQuest(String, String)
 }
 
 /// A server's own screens, with their titles.

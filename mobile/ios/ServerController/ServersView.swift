@@ -243,6 +243,8 @@ struct ServersListView: View {
                     AddServerView()
                 case .addSchedule(let id):
                     AddScheduleView(serverId: id)
+                case .newQuest(let id, let which):
+                    NewQuestView(serverId: id, which: which)
                 }
             }
         }

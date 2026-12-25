@@ -36,6 +36,9 @@ class QuestPages(
     var events: Read<EventsPage> by mutableStateOf(Read())
         private set
 
+    /** The new quest's form, kept here so an idea's Make it can fill it from the page. */
+    var form: QuestForm by mutableStateOf(QuestForm())
+
     /** "end:3", "claim:4", "make" while that button works. */
     var busy: String? by mutableStateOf(null)
         private set

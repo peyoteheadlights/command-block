@@ -64,7 +64,7 @@ private val TABS = listOf(
 )
 
 /** Full-screen forms pushed over a tab: no bottom bar under them. */
-private val FORMS = setOf("servers/add", "rented-connect", "server/{id}/schedules/add", "server/{id}/content/modrinth")
+private val FORMS = setOf("servers/add", "rented-connect", "server/{id}/schedules/add", "server/{id}/content/modrinth", "server/{id}/quests/new/{which}")
 
 /** The tab a screen belongs to. */
 private fun tabOf(route: String?): String = when {
@@ -264,7 +264,11 @@ fun Main(vm: AppViewModel) {
                     DiagnoseScreen(vm, back.serverId(), onBack = { nav.popBackStack() })
                 }
                 composable("server/{id}/quests") { back ->
-                    QuestsScreen(vm, back.serverId(), onBack = { nav.popBackStack() })
+                    val id = back.serverId()
+                    QuestsScreen(vm, id, onBack = { nav.popBackStack() }, onNew = { nav.navigate("server/${Uri.encode(id)}/quests/new/$it") })
+                }
+                composable("server/{id}/quests/new/{which}") { back ->
+                    NewQuestScreen(vm, back.serverId(), back.arguments?.getString("which") ?: "quest", onBack = { nav.popBackStack() })
                 }
                 composable("server/{id}/events") { back ->
                     val id = back.serverId()

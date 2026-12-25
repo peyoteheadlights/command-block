@@ -27,6 +27,8 @@ final class QuestPages {
     var problem: String? = nil
     /// What the agent said was wrong with the new quest, kept by the form.
     var formProblem: String? = nil
+    /// The new quest's form, kept here so an idea's Make it can fill it from the page.
+    var form = QuestForm()
     /// The one claim screenshot shown (claim id and the picture's bytes);
     /// showing another lets this one go, so a long session keeps one picture.
     var screenshot: (claimId: Int64, data: Data)? = nil

@@ -34,12 +34,12 @@ internal sealed interface RoleplayAsk {
  */
 internal fun LazyListScope.roleplayPart(vm: AppViewModel, quests: QuestPages, page: QuestsPage, onAsk: (RoleplayAsk) -> Unit) {
     val busy = quests.busy != null
-    item { SectionTitle(t("quests.part.roleplay")) }
-    item { Note(t("quests.features"), color = LocalColors.current.text3) }
+    item { Heading(t("quests.part.roleplay")) }
+    if (!compactPhone()) item { Note(t("quests.features"), color = LocalColors.current.text3) }
     if (page.sets.isNotEmpty()) {
         item {
             Card {
-                Note(t("quests.sets.intro"), color = LocalColors.current.text3)
+                if (!compactPhone()) Note(t("quests.sets.intro"), color = LocalColors.current.text3)
                 val locked = page.features.any { it.locked != null }
                 for (set in page.sets) {
                     Item(set.name, subtitle = set.sentence.ifBlank { null })
@@ -54,14 +54,14 @@ internal fun LazyListScope.roleplayPart(vm: AppViewModel, quests: QuestPages, pa
     if ("money" in on) item { MoneyCard(quests, page, onAsk) }
     if ("boss_events" in on && page.bosses.isNotEmpty()) item { BossCard(quests, page) }
     if (page.titles.isNotEmpty()) {
-        item { SectionTitle(t("quests.titles_held")) }
+        item { Heading(t("quests.titles_held")) }
         item { Card { for (held in page.titles) Note(t("quests.title_held", "player" to held.player, "title" to held.title)) } }
     }
     if (page.boards.season > 0) item { BoardsCard(quests, page.boards, onAsk) }
     if ("races" in on) item { RacesCard(quests, page) }
     val cards = page.cards.filter { it.name.isNotBlank() || it.role.isNotBlank() || it.story.isNotBlank() }
     if ("character_cards" in on && cards.isNotEmpty()) {
-        item { SectionTitle(t("quests.cards.title")) }
+        item { Heading(t("quests.cards.title")) }
         item {
             Card {
                 for (c in cards) {
@@ -123,7 +123,7 @@ private fun MoneyCard(quests: QuestPages, page: QuestsPage, onAsk: (RoleplayAsk)
     val ready = economy.sources.filter { it.reason == null }
     var source by remember(ready) { mutableStateOf(ready.firstOrNull()?.key) }
     Column {
-        SectionTitle(t("quests.money.title"))
+        Heading(t("quests.money.title"))
         Card {
             if (economy.sources.isNotEmpty()) {
                 Note(if (kept != null) t("quests.money.kept_in", "name" to kept.name) else t("quests.money.kept_coins"))
@@ -177,7 +177,7 @@ private fun BoardsCard(quests: QuestPages, boards: Boards, onAsk: (RoleplayAsk) 
     val sides = listOf("" to t("quests.boards.sidebar_off")) + boards.boards.filter { it.reason == null }.map { it.key to it.name }
     val lengths = listOf("manual" to t("quests.boards.manual"), "monthly" to t("quests.boards.monthly"))
     Column {
-        SectionTitle(t("quests.boards.title"))
+        Heading(t("quests.boards.title"))
         Card {
             Note(t("quests.boards.season", "number" to boards.season, "since" to Display.dateTime(strings, boards.startedAt)))
             for (b in boards.boards) Note(Community.boardLine(strings, b), color = if (b.reason != null) colors.text3 else colors.text2)
@@ -208,7 +208,7 @@ private fun BossCard(quests: QuestPages, page: QuestsPage) {
     var boss by remember(page.bosses) { mutableStateOf(page.bosses.first().key) }
     var player by remember(page.said) { mutableStateOf("") }
     Column {
-        SectionTitle(t("quests.boss.title"))
+        Heading(t("quests.boss.title"))
         Card {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val picked = page.bosses.find { it.key == boss } ?: page.bosses.first()
@@ -231,7 +231,7 @@ private fun RacesCard(quests: QuestPages, page: QuestsPage) {
     var rows by remember(r.races) { mutableStateOf(r.races) }
     var nameTagOnly by remember(r.nameTagOnly) { mutableStateOf(r.nameTagOnly) }
     Column {
-        SectionTitle(t("quests.races.title"))
+        Heading(t("quests.races.title"))
         Card {
             r.note?.let { Note(it, color = colors.text3) }
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
