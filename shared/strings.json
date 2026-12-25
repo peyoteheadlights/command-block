@@ -1956,7 +1956,6 @@
 "mobile.perf.summary": ["{title}: latest {latest}, lowest {low}, highest {high}. Touch or drag along the graph to read each point.", "{title}: latest {latest}, min {low}, max {high}. Touch or drag to read each point."],
 "mobile.alerts.title": ["Alerts", "Alerts"],
 "mobile.alerts.empty": ["Nothing yet. Alerts about your servers show up here.", "No alerts since pairing."],
-"mobile.alerts.empty_hint": ["The PC decides which alerts are sent, in the desktop app's PC settings, under Alerts.", "Events and cooldowns are set in PC settings (notifications.*)."],
 "mobile.alerts.mark_read": ["Mark all as read", "Mark all read"],
 "mobile.alerts.pc": ["Your PC", "Agent"],
 "mobile.alerts.new": ["New alert", "New alert"],

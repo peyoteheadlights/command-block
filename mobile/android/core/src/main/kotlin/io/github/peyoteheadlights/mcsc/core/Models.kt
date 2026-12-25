@@ -252,6 +252,7 @@ data class AppAlert(
     val body: String,
     val page: String,
     val url: String,
+    val level: String? = null,
 )
 
 @Serializable

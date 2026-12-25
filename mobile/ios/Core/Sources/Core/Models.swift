@@ -457,13 +457,15 @@ public struct AppAlert: Codable, Equatable, Identifiable, Sendable {
     public var body: String
     public var page: String
     public var url: String
+    public var level: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, ts, event, title, body, page, url
+        case id, ts, event, title, body, page, url, level
         case serverId = "server_id"
     }
 
-    public init(id: Int64, ts: Double, serverId: String?, event: String, title: String, body: String, page: String, url: String) {
+    public init(id: Int64, ts: Double, serverId: String?, event: String, title: String, body: String, page: String, url: String, level: String? = nil) {
+        self.level = level
         self.id = id
         self.ts = ts
         self.serverId = serverId

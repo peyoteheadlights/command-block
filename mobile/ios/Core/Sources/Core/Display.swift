@@ -185,6 +185,45 @@ extension Display {
         state.flatMap { ACTION_STATES[$0] } ?? StateWords(key: "value.unknown", tone: .neutral)
     }
 
+    /// An alert in the desktop's words for that kind of event (shared/feed.json).
+    /// A sentence that needs a player's name or a time keeps the PC's own words,
+    /// since an alert doesn't carry those details.
+    public static func alertSentence(_ strings: Strings, feed: [String: String], _ alert: AppAlert) -> String {
+        if let key = feed[alert.event] {
+            let words = strings.t(key)
+            if !words.contains("{") { return words }
+        }
+        return alert.body.isEmpty ? alert.title : alert.body
+    }
+
+    /// The name an alert goes under: its server's, or the PC's for one about
+    /// the whole PC. A server this phone hasn't seen keeps the PC's title.
+    public static func alertTitle(_ strings: Strings, _ alert: AppAlert, serverName: String?) -> String {
+        guard alert.serverId != nil else { return strings.t("mobile.alerts.pc") }
+        return serverName ?? alert.title
+    }
+
+    /// The picture an alert row shows for its kind of event.
+    public enum AlertKind: Sendable { case crash, players, backup, mods, lock, warn, news }
+
+    private static let crashes: Set<String> = ["server_crashed", "crash_loop", "start_failed", "server_not_answering"]
+    private static let playerAsks: Set<String> = ["start_request", "quest_claim", "event_attendance", "whitelist_form"]
+    private static let locks: Set<String> = [
+        "auth_failure", "certificate_expiring", "certificate_problem", "ops_changed",
+        "owner_password_changed", "owner_password_reset", "records_tampered", "database_shared",
+        "join_protection_off",
+    ]
+
+    public static func alertKind(_ event: String, level: String?) -> AlertKind {
+        if crashes.contains(event) { return .crash }
+        if event.hasPrefix("player_") || playerAsks.contains(event) { return .players }
+        if event.contains("backup") { return .backup }
+        if event.hasPrefix("mod_") || event.hasPrefix("modpack") || event.hasPrefix("jar_") { return .mods }
+        if locks.contains(event) { return .lock }
+        if level == "error" || level == "warn" { return .warn }
+        return .news
+    }
+
     public static func eventTone(_ level: String?) -> Tone {
         switch level {
         case "error": return .danger

@@ -58,6 +58,8 @@ def test_an_alert_is_kept_for_the_app(multi_client):
     [alert] = result["alerts"]
     assert alert["title"].endswith("Survival crashed")
     assert alert["server_id"] == "survival"
+    # It keeps how serious it is, so the app colours it like the desktop.
+    assert alert["level"] == "error"
     # Tapping it opens that server's crash page.
     assert alert["url"] == "/#survival/crashes"
     assert result["latest"] == alert["id"]

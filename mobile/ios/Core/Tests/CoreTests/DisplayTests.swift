@@ -107,4 +107,34 @@ final class DisplayTests: XCTestCase {
         let old = try JSONDecoder().decode(ServerStatus.self, from: Data(#"{"state": "ONLINE"}"#.utf8))
         XCTAssertNil(Display.restartWaiting(s, old, canControl: true))
     }
+
+    func testAlertsReadInTheDesktopsWordsUnderTheServersName() {
+        let feed = SharedFiles.parseFeed(Shared.data("feed.json"))
+        func alert(_ event: String, server: String? = "s1", body: String = "Exit code 1") -> AppAlert {
+            AppAlert(id: 1, ts: 0, serverId: server, event: event, title: "Survival crashed", body: body, page: "", url: "")
+        }
+        XCTAssertEqual(Display.alertSentence(s, feed: feed, alert("server_crashed")), "The server crashed.")
+        // A sentence with a player's name to fill in keeps the PC's words.
+        XCTAssertEqual(Display.alertSentence(s, feed: feed, alert("player_joined", body: "Steve joined")), "Steve joined")
+        XCTAssertEqual(Display.alertSentence(s, feed: feed, alert("start_request", body: "")), "Survival crashed")
+        XCTAssertEqual(Display.alertTitle(s, alert("server_crashed"), serverName: "Survival"), "Survival")
+        XCTAssertEqual(Display.alertTitle(s, alert("server_crashed"), serverName: nil), "Survival crashed")
+        XCTAssertEqual(Display.alertTitle(s, alert("high_ram", server: nil), serverName: nil), "Your PC")
+    }
+
+    func testEachAlertRowGetsAPictureForItsKind() throws {
+        let json = #"{"id": 1, "ts": 0, "event": "backup_failed", "level": "error", "title": "t", "body": "", "page": "p", "url": "/"}"#
+        let alert = try JSONDecoder().decode(AppAlert.self, from: Data(json.utf8))
+        XCTAssertEqual(alert.level, "error")
+        XCTAssertEqual(Display.alertKind(alert.event, level: alert.level), .backup)
+        XCTAssertEqual(Display.alertKind("server_crashed", level: "error"), .crash)
+        XCTAssertEqual(Display.alertKind("player_joined", level: "info"), .players)
+        XCTAssertEqual(Display.alertKind("start_request", level: "info"), .players)
+        XCTAssertEqual(Display.alertKind("jar_changed", level: "warn"), .mods)
+        XCTAssertEqual(Display.alertKind("modpack_imported", level: "success"), .mods)
+        XCTAssertEqual(Display.alertKind("moderator_renamed", level: "info"), .news)
+        XCTAssertEqual(Display.alertKind("auth_failure", level: "error"), .lock)
+        XCTAssertEqual(Display.alertKind("high_ram", level: "warn"), .warn)
+        XCTAssertEqual(Display.alertKind("server_started", level: nil), .news)
+    }
 }

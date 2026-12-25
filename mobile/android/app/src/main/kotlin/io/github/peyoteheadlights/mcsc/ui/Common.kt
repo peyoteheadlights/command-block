@@ -71,6 +71,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
@@ -326,8 +327,10 @@ fun Item(
     /** The arrow at the end of a row that opens something. */
     chevron: Boolean = true,
     titleColor: Color = LocalColors.current.text,
+    bold: Boolean = false,
 ) {
     val colors = LocalColors.current
+    val weight = if (bold) FontWeight.SemiBold else null
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -343,10 +346,10 @@ fun Item(
         }
         Column(Modifier.weight(1f)) {
             if (info == null) {
-                Text(title, style = MaterialTheme.typography.bodyLarge, color = titleColor)
+                Text(title, style = MaterialTheme.typography.bodyLarge, color = titleColor, fontWeight = weight)
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, style = MaterialTheme.typography.bodyLarge, color = titleColor, modifier = Modifier.weight(1f, fill = false))
+                    Text(title, style = MaterialTheme.typography.bodyLarge, color = titleColor, fontWeight = weight, modifier = Modifier.weight(1f, fill = false))
                     InfoDot(info)
                 }
             }

@@ -976,6 +976,7 @@ class AppAlert(Open):
     ts: float
     server_id: str | None = None
     event: str
+    level: str = Field("info", description="info, success, warn or error")
     title: str
     body: str
     page: str = Field(description="The page in the apps the alert opens")

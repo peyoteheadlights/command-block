@@ -253,7 +253,8 @@ fun ListRow(
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     titleColor: Color = LocalColors.current.text,
-) = Item(title, subtitle = subtitle, onClick = onClick, leading = leading, trailing = trailing, chevron = false, titleColor = titleColor)
+    bold: Boolean = false,
+) = Item(title, subtitle = subtitle, onClick = onClick, leading = leading, trailing = trailing, chevron = false, titleColor = titleColor, bold = bold)
 
 enum class ButtonKind { PRIMARY, TONAL, PLAIN, DANGER }
 

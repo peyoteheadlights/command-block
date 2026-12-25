@@ -1089,6 +1089,14 @@ MIGRATIONS: list[tuple[int, str]] = [
         CREATE INDEX board_seasons_server ON board_seasons (server_id, number);
         """,
     ),
+    (
+        40,
+        """
+        -- How serious each phone alert is (info, success, warn or error),
+        -- so the Notifications tab colours it like the desktop's feed.
+        ALTER TABLE app_alerts ADD COLUMN level TEXT NOT NULL DEFAULT 'info';
+        """,
+    ),
 ]
 
 

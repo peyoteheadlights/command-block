@@ -4,6 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Test
 
 class DisplayTest {
@@ -124,5 +126,38 @@ class DisplayTest {
         // An older agent sends neither field: nothing shows.
         val old = AgentJson.decodeFromString(ServerStatus.serializer(), """{"state": "ONLINE"}""")
         assertNull(Display.restartWaiting(s, old, true))
+    }
+
+    @Test
+    fun `alerts read in the desktop's words under the server's name`() {
+        val feed = AgentJson.parseToJsonElement(Shared.text("feed.json")).jsonObject.mapValues { it.value.jsonPrimitive.content }
+        fun alert(event: String, server: String? = "s1", body: String = "Exit code 1") =
+            AppAlert(1, 0.0, server, event, "Survival crashed", body, "", "")
+        assertEquals("The server crashed.", Display.alertSentence(s, feed, alert("server_crashed")))
+        // A sentence with a player's name to fill in keeps the PC's words.
+        assertEquals("Steve joined", Display.alertSentence(s, feed, alert("player_joined", body = "Steve joined")))
+        assertEquals("Survival crashed", Display.alertSentence(s, feed, alert("start_request", body = "")))
+        assertEquals("Survival", Display.alertTitle(s, alert("server_crashed"), "Survival"))
+        assertEquals("Survival crashed", Display.alertTitle(s, alert("server_crashed"), null))
+        assertEquals("Your PC", Display.alertTitle(s, alert("high_ram", server = null), null))
+    }
+
+    @Test
+    fun `each alert row gets a picture for its kind`() {
+        val alert = AgentJson.decodeFromString(
+            AppAlert.serializer(),
+            """{"id": 1, "ts": 0, "event": "backup_failed", "level": "error", "title": "t", "body": "", "page": "p", "url": "/"}""",
+        )
+        assertEquals("error", alert.level)
+        assertEquals(Display.AlertKind.BACKUP, Display.alertKind(alert.event, alert.level))
+        assertEquals(Display.AlertKind.CRASH, Display.alertKind("server_crashed", "error"))
+        assertEquals(Display.AlertKind.PLAYERS, Display.alertKind("player_joined", "info"))
+        assertEquals(Display.AlertKind.PLAYERS, Display.alertKind("start_request", "info"))
+        assertEquals(Display.AlertKind.MODS, Display.alertKind("jar_changed", "warn"))
+        assertEquals(Display.AlertKind.MODS, Display.alertKind("modpack_imported", "success"))
+        assertEquals(Display.AlertKind.NEWS, Display.alertKind("moderator_renamed", "info"))
+        assertEquals(Display.AlertKind.LOCK, Display.alertKind("auth_failure", "error"))
+        assertEquals(Display.AlertKind.WARN, Display.alertKind("high_ram", "warn"))
+        assertEquals(Display.AlertKind.NEWS, Display.alertKind("server_started", null))
     }
 }

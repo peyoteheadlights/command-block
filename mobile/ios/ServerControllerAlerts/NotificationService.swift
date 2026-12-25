@@ -4,7 +4,8 @@ import UserNotifications
 
 /// Apple wakes this with "New alert" and the alert's number only
 /// (agent/notifications/apns.py). It reads that one alert from the PC over
-/// Tailscale, with the app's own sign-in, and shows its words instead.
+/// Tailscale, with the app's own sign-in, and shows it under the server's
+/// name in the desktop's words instead.
 /// If the PC can't be reached in time, the plain "New alert" is shown and
 /// the app catches up when it's opened.
 final class NotificationService: UNNotificationServiceExtension {
@@ -34,12 +35,15 @@ final class NotificationService: UNNotificationServiceExtension {
             token: { TokenStore.read() },
             onSignedOut: { TokenStore.delete() }
         )
+        let strings = Self.strings(store)
+        let servers = store.widgetSnapshot?.servers ?? []
         Task {
             if let alert = try? await client.alerts(after: id - 1, limit: 1).alerts.first, alert.id == id {
                 lock.withLock {
                     guard handler != nil else { return }  // too late, already shown
-                    content.title = alert.title
-                    content.body = alert.body
+                    let server = servers.first { $0.id == alert.serverId }
+                    content.title = Display.alertTitle(strings, alert, serverName: server?.name)
+                    content.body = Display.alertSentence(strings, feed: Self.feed, alert)
                     content.threadIdentifier = alert.serverId ?? "pc"
                     let link = alert.serverId.flatMap { DeepLink.server($0, page: alert.page) } ?? DeepLink.home
                     content.userInfo["link"] = link.absoluteString
@@ -54,6 +58,17 @@ final class NotificationService: UNNotificationServiceExtension {
             finish()
         }
     }
+
+    /// The words, in the wording chosen in the app, from the bundled shared/ files.
+    private static func strings(_ store: SharedStore) -> Strings {
+        let data = SharedFiles.data("strings", "json", bundle: .main) ?? Data()
+        let strings = Strings(Strings.parse(data))
+        strings.technical = store.technical
+        return strings
+    }
+
+    private static let feed: [String: String] =
+        SharedFiles.data("feed", "json", bundle: .main).map(SharedFiles.parseFeed) ?? [:]
 
     /// Apple gives the extension about 30 seconds.
     override func serviceExtensionTimeWillExpire() {
