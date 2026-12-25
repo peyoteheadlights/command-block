@@ -8,6 +8,8 @@ struct Said: Equatable {
     let text: String
     let good: Bool
     var undo = false
+    /// New for every message, so the same words said twice still count as new.
+    let stamp = UUID()
 }
 
 /// A restore waiting for "yes": the backup and what the agent says will happen.

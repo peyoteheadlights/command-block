@@ -228,17 +228,29 @@ fun Main(vm: AppViewModel) {
                     ModrinthScreen(vm, back.serverId(), onBack = { nav.popBackStack() })
                 }
                 composable("server/{id}/game") { back ->
-                    GameSettingsScreen(vm, back.serverId(), onBack = { nav.popBackStack() })
+                    val id = back.serverId()
+                    if (compactPhone()) {
+                        SettingsScreen(
+                            vm, id,
+                            onBack = { nav.popBackStack() },
+                            onFiles = { nav.navigate("server/${Uri.encode(id)}/files") },
+                            onRemoved = { nav.popBackStack("servers", inclusive = false) },
+                            toGame = true,
+                        )
+                    } else GameSettingsScreen(vm, id, onBack = { nav.popBackStack() })
                 }
                 composable("server/{id}/settings") { back ->
                     val id = back.serverId()
-                    ServerSettingsScreen(
+                    val onFiles = { nav.navigate("server/${Uri.encode(id)}/files") }
+                    // The server is gone: back to All servers, not to its page.
+                    val onRemoved = { nav.popBackStack("servers", inclusive = false); Unit }
+                    if (compactPhone()) SettingsScreen(vm, id, onBack = { nav.popBackStack() }, onFiles = onFiles, onRemoved = onRemoved, toGame = false)
+                    else ServerSettingsScreen(
                         vm, id,
                         onBack = { nav.popBackStack() },
-                        onFiles = { nav.navigate("server/${Uri.encode(id)}/files") },
+                        onFiles = onFiles,
                         onGame = { nav.navigate("server/${Uri.encode(id)}/game") },
-                        // The server is gone: back to All servers, not to its page.
-                        onRemoved = { nav.popBackStack("servers", inclusive = false) },
+                        onRemoved = onRemoved,
                     )
                 }
                 composable("server/{id}/store") { back ->

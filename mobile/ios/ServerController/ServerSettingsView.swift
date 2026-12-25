@@ -20,66 +20,81 @@ struct ServerSettingsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     PageLinkCard(title: model.t("page.game_settings"), route: .game(serverId), palette: palette)
-                    page(setup, palette)
+                    ServerSettingsSection(serverId: serverId, setup: setup, compact: false, palette: palette) { asking = $0 }
                 }
                 .padding(16)
                 .frame(maxWidth: 640)
                 .frame(maxWidth: .infinity)
             }
-            .refreshable {
-                await setup.loadSettings()
-                await setup.loadMemory()
-                await setup.loadVersion()
-                await setup.loadCrossplay()
-                await setup.loadInternet()
-                await setup.loadDdns()
-                await setup.loadPlayit()
-            }
-            .alert(askTitle(setup), isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } })) {
-                Button(askButton,
-                       role: asking == .remove || (asking == .change && setup.report?.value.map(VersionChange.danger) == true) ? .destructive : nil) {
-                    let strings = model.strings
-                    let what = asking
-                    asking = nil
-                    Task {
-                        switch what {
-                        case .rollBack: await setup.rollBack(strings)
-                        case .change: await setup.changeVersion(strings)
-                        case .crossplayOn: await setup.setCrossplay(true, strings)
-                        case .mcsrvstat: await setup.testInternet(allow: true, strings)
-                        case .removeDuckDns: await setup.ddnsCall(strings) { try await $0.removeDdns(kind: "duckdns") }
-                        case .removeNoIp: await setup.ddnsCall(strings) { try await $0.removeDdns(kind: "noip") }
-                        case .playitMcsrvstat: await setup.playitCall(strings) { try await $0.testPlayit(serverId: serverId, allow: true) }
-                        case .playitStop: await setup.playitCall(strings) { try await $0.playitAction(serverId: serverId, action: "stop") }
-                        case .waterdogOn:
-                            let box = setup.waterdogBox
-                            await setup.playitCall(strings) { try await $0.setUpWaterdog(serverId: serverId, box: box) }
-                        case .waterdogOff: await setup.playitCall(strings) { try await $0.stopWaterdog(serverId: serverId) }
-                        case .consoleOn: await setup.setConsoleFriends(true, strings)
-                        // The server is gone: back to All servers, not to its page.
-                        case .remove: if await setup.removeServer(strings) { model.serversPath = [] }
-                        case nil: break
-                        }
-                    }
-                }
-                Button(model.t("mobile.common.cancel"), role: .cancel) { asking = nil }
-            } message: {
-                Text(askBody(setup))
-            }
+            .refreshable { await Self.reload(setup) }
+            .modifier(ServerSettingsAsks(serverId: serverId, setup: setup, asking: $asking))
         }
         .task(id: serverId) {
             setup.said = nil
-            await setup.loadSettings()
-            await setup.loadMemory()
-            await setup.loadVersion()
-            await setup.loadCrossplay()
-            await setup.loadInternet()
-            await setup.loadDdns()
-            if Duplicate.allowed(model.me) { await setup.loadCopyOptions() }
+            await Self.load(setup, copies: Duplicate.allowed(model.me))
         }
     }
 
-    private func askTitle(_ setup: SetupPages) -> String {
+    static func load(_ setup: SetupPages, copies: Bool) async {
+        await setup.loadSettings()
+        await setup.loadMemory()
+        await setup.loadVersion()
+        await setup.loadCrossplay()
+        await setup.loadInternet()
+        await setup.loadDdns()
+        if copies { await setup.loadCopyOptions() }
+    }
+
+    static func reload(_ setup: SetupPages) async {
+        await load(setup, copies: false)
+        await setup.loadPlayit()
+    }
+}
+
+/// The questions Server settings asks before a big step, and what each
+/// answer does.
+struct ServerSettingsAsks: ViewModifier {
+    let serverId: String
+    let setup: SetupPages
+    @Binding var asking: SetupAsk?
+
+    @Environment(AppModel.self) private var model
+
+    func body(content: Content) -> some View {
+        content.alert(askTitle, isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } })) {
+            Button(askButton,
+                   role: asking == .remove || (asking == .change && setup.report?.value.map(VersionChange.danger) == true) ? .destructive : nil) {
+                let strings = model.strings
+                let what = asking
+                asking = nil
+                Task {
+                    switch what {
+                    case .rollBack: await setup.rollBack(strings)
+                    case .change: await setup.changeVersion(strings)
+                    case .crossplayOn: await setup.setCrossplay(true, strings)
+                    case .mcsrvstat: await setup.testInternet(allow: true, strings)
+                    case .removeDuckDns: await setup.ddnsCall(strings) { try await $0.removeDdns(kind: "duckdns") }
+                    case .removeNoIp: await setup.ddnsCall(strings) { try await $0.removeDdns(kind: "noip") }
+                    case .playitMcsrvstat: await setup.playitCall(strings) { try await $0.testPlayit(serverId: serverId, allow: true) }
+                    case .playitStop: await setup.playitCall(strings) { try await $0.playitAction(serverId: serverId, action: "stop") }
+                    case .waterdogOn:
+                        let box = setup.waterdogBox
+                        await setup.playitCall(strings) { try await $0.setUpWaterdog(serverId: serverId, box: box) }
+                    case .waterdogOff: await setup.playitCall(strings) { try await $0.stopWaterdog(serverId: serverId) }
+                    case .consoleOn: await setup.setConsoleFriends(true, strings)
+                    // The server is gone: back to All servers, not to its page.
+                    case .remove: if await setup.removeServer(strings) { model.serversPath = [] }
+                    case nil: break
+                    }
+                }
+            }
+            Button(model.t("mobile.common.cancel"), role: .cancel) { asking = nil }
+        } message: {
+            Text(askBody)
+        }
+    }
+
+    private var askTitle: String {
         switch asking {
         case .rollBack: return model.t("version.back_title")
         case .change: return model.t("version.confirm_title", ["name": setup.report?.value.map(VersionChange.target) ?? ""])
@@ -112,7 +127,7 @@ struct ServerSettingsView: View {
         }
     }
 
-    private func askBody(_ setup: SetupPages) -> String {
+    private var askBody: String {
         switch asking {
         case .rollBack: return model.t("version.back_body")
         case .crossplayOn: return Crossplay.confirm(model.strings, setup.crossPort)
@@ -128,14 +143,28 @@ struct ServerSettingsView: View {
         default: return model.t("version.confirm_body")
         }
     }
+}
 
-    @ViewBuilder
-    private func page(_ setup: SetupPages, _ palette: Palette) -> some View {
+/// The Server settings cards. `compact` is the upright phone's Settings
+/// page: no help lines, address, name and memory first, and the Technical
+/// parts (cores, version, Java options, files) only in Technical mode.
+/// Duplicate and Remove are then the page's own buttons at the bottom.
+struct ServerSettingsSection: View {
+    let serverId: String
+    let setup: SetupPages
+    let compact: Bool
+    let palette: Palette
+    let ask: (SetupAsk) -> Void
+
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
         let canEdit = ServerForm.editable(model.me)
-        let strings = model.strings
         let read = setup.settings
-        Text(model.t("mobile.serverset.intro"))
-            .foregroundStyle(palette.textPrimary)
+        if !compact {
+            Text(model.t("mobile.serverset.intro"))
+                .foregroundStyle(palette.textPrimary)
+        }
         if !canEdit && model.me != nil {
             Hint(text: model.t("mobile.serverset.read_only"), palette: palette)
         }
@@ -143,110 +172,192 @@ struct ServerSettingsView: View {
             ProblemCard(problem: problem, palette: palette) { await setup.loadSettings() }
         }
         if let settings = read.value {
-            SectionTitle(text: model.t("address.title"), palette: palette)
-            CardBox(palette: palette) {
-                AddressCardView(setup: setup, serverId: serverId, palette: palette) { asking = $0 }
-            }
-            SectionTitle(text: model.t("serverset.identity"), palette: palette)
-            CardBox(palette: palette) {
-                SettingField(
-                    label: model.t("serverset.name"), kind: "text", value: setup.shown(ServerForm.NAME),
-                    locked: !canEdit, problem: setup.fieldProblems[ServerForm.NAME], palette: palette
-                ) { setup.edit(ServerForm.NAME, String($0.prefix(ServerForm.NAME_LIMIT))) }
-                ServerColorPicker(
-                    colors: settings.palette, current: setup.color ?? settings.color, locked: !canEdit, palette: palette
-                ) { setup.pickColor($0) }
-            }
-            let edition = model.servers.first(where: { $0.id == serverId })?.edition
-            ForEach(ServerForm.GROUPS.filter { ServerForm.shown($0, technical: model.technical, me: model.me, edition: edition) }, id: \.titleKey) { group in
-                SectionTitle(text: model.t(group.titleKey), palette: palette)
-                CardBox(palette: palette) {
-                    ForEach(group.fields, id: \.key) { field in
-                        SettingField(
-                            label: model.t(field.labelKey), kind: field.kind, value: setup.shown(field.key),
-                            locked: !canEdit, problem: setup.fieldProblems[field.key], palette: palette,
-                            hint: field.hintKey.map { model.t($0, ["minutes": ServerForm.initial(settings, "monitor.crash_window_minutes")]) }
-                        ) { setup.edit(field.key, $0) }
-                    }
-                    if group.titleKey == "serverset.sleep" {
-                        Text(ServerForm.sleepLine(strings, settings))
-                            .foregroundStyle(palette.textSecondary)
-                    }
-                    if let note = group.noteKey {
-                        Hint(text: model.t(note), palette: palette)
-                    }
+            if compact {
+                address
+                identity(settings, canEdit)
+                memory(canEdit)
+                // Bedrock players is for Java servers; a Bedrock server has them already.
+                if edition != "bedrock" { crossplay(canEdit) }
+                groups(settings, canEdit)
+                if model.technical {
+                    cores(settings, canEdit)
+                    version(canEdit)
+                    javaOptions
+                    files
+                }
+            } else {
+                address
+                identity(settings, canEdit)
+                groups(settings, canEdit)
+                files
+                cores(settings, canEdit)
+                version(canEdit)
+                crossplay(canEdit)
+                memory(canEdit)
+                javaOptions
+                if Duplicate.allowed(model.me) {
+                    SectionTitle(text: model.t("dup.title"), palette: palette)
+                    CardBox(palette: palette) { DuplicateCardView(setup: setup, serverId: serverId, palette: palette) }
+                }
+                if RemoveServer.allowed(model.me) {
+                    SectionTitle(text: model.t("serverset.remove"), palette: palette)
+                    CardBox(palette: palette) { RemoveCardView(setup: setup, palette: palette, ask: ask) }
                 }
             }
-            if canEdit {
+        } else if read.problem == nil {
+            ProgressView().frame(maxWidth: .infinity)
+        }
+    }
+
+    private var edition: String? { model.servers.first(where: { $0.id == serverId })?.edition }
+
+    @ViewBuilder
+    private var address: some View {
+        if !compact { SectionTitle(text: model.t("address.title"), palette: palette) }
+        CardBox(palette: palette) {
+            AddressCardView(setup: setup, serverId: serverId, palette: palette, compact: compact, ask: ask)
+        }
+    }
+
+    @ViewBuilder
+    private func identity(_ settings: ServerSettings, _ canEdit: Bool) -> some View {
+        if !compact { SectionTitle(text: model.t("serverset.identity"), palette: palette) }
+        CardBox(palette: palette) {
+            SettingField(
+                label: model.t("serverset.name"), kind: "text", value: setup.shown(ServerForm.NAME),
+                locked: !canEdit, problem: setup.fieldProblems[ServerForm.NAME], palette: palette
+            ) { setup.edit(ServerForm.NAME, String($0.prefix(ServerForm.NAME_LIMIT))) }
+            ServerColorPicker(
+                colors: settings.palette, current: setup.color ?? settings.color, locked: !canEdit, palette: palette, hint: !compact
+            ) { setup.pickColor($0) }
+        }
+    }
+
+    @ViewBuilder
+    private func groups(_ settings: ServerSettings, _ canEdit: Bool) -> some View {
+        let strings = model.strings
+        ForEach(ServerForm.GROUPS.filter { ServerForm.shown($0, technical: model.technical, me: model.me, edition: edition) }, id: \.titleKey) { group in
+            SectionTitle(text: model.t(group.titleKey), palette: palette)
+            CardBox(palette: palette) {
+                ForEach(group.fields, id: \.key) { field in
+                    SettingField(
+                        label: model.t(field.labelKey), kind: field.kind, value: setup.shown(field.key),
+                        locked: !canEdit, problem: setup.fieldProblems[field.key], palette: palette,
+                        hint: compact ? nil : field.hintKey.map { model.t($0, ["minutes": ServerForm.initial(settings, "monitor.crash_window_minutes")]) }
+                    ) { setup.edit(field.key, $0) }
+                }
+                if group.titleKey == "serverset.sleep" {
+                    Text(ServerForm.sleepLine(strings, settings))
+                        .foregroundStyle(palette.textSecondary)
+                }
+                if !compact, let note = group.noteKey {
+                    Hint(text: model.t(note), palette: palette)
+                }
+            }
+        }
+        if canEdit {
+            let words = model.t(setup.busy == "settings" ? "action.saving" : "mobile.serverset.save")
+            if compact {
+                Button(words) { Task { await setup.saveSettings(strings) } }
+                    .buttonStyle(CbButtonStyle(kind: .primary, palette: palette))
+                    .disabled(setup.busy != nil)
+            } else {
                 Button {
                     Task { await setup.saveSettings(strings) }
                 } label: {
-                    Text(model.t(setup.busy == "settings" ? "action.saving" : "mobile.serverset.save"))
-                        .frame(minHeight: 32)
+                    Text(words).frame(minHeight: 32)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(palette.accent)
                 .disabled(setup.busy != nil)
             }
+        }
+        if compact {
+            SavedPulse(said: setup.said, palette: palette)
+        } else {
             SaidRow(said: setup.said, palette: palette)
-            if FolderPicker.allowed(model.me) {
+        }
+    }
+
+    @ViewBuilder
+    private var files: some View {
+        if FolderPicker.allowed(model.me) {
+            if compact {
+                CardBox(palette: palette) {
+                    NavigationLink { FilesView(serverId: serverId) } label: {
+                        Label(model.t("files.open"), systemImage: CbIcon.folder)
+                            .foregroundStyle(palette.textPrimary)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    }
+                }
+            } else {
                 SectionTitle(text: model.t("files.title"), palette: palette)
                 CardBox(palette: palette) {
                     NavigationLink(model.t("files.open")) { FilesView(serverId: serverId) }
                     Hint(text: model.t("files.hint"), palette: palette)
                 }
             }
-            SectionTitle(text: model.t("serverset.cpu"), palette: palette)
-            CardBox(palette: palette) { coresCard(setup, settings.cpu, canEdit, palette) }
-            SectionTitle(text: model.t("version.title"), palette: palette)
+        }
+    }
+
+    @ViewBuilder
+    private func cores(_ settings: ServerSettings, _ canEdit: Bool) -> some View {
+        SectionTitle(text: model.t("serverset.cpu"), palette: palette)
+        CardBox(palette: palette) { coresCard(setup, settings.cpu, canEdit, palette) }
+    }
+
+    @ViewBuilder
+    private func version(_ canEdit: Bool) -> some View {
+        SectionTitle(text: model.t("version.title"), palette: palette)
+        CardBox(palette: palette) {
+            VersionCardView(setup: setup, canEdit: canEdit, palette: palette, ask: ask)
+        }
+    }
+
+    @ViewBuilder
+    private func crossplay(_ canEdit: Bool) -> some View {
+        SectionTitle(text: model.t("cross.title"), palette: palette)
+        CardBox(palette: palette) {
+            CrossplayCardView(setup: setup, canEdit: canEdit, palette: palette, ask: ask)
+        }
+    }
+
+    @ViewBuilder
+    private func memory(_ canEdit: Bool) -> some View {
+        if !compact { SectionTitle(text: model.t("memory.title"), palette: palette) }
+        CardBox(palette: palette) { memoryCard(setup, canEdit, palette) }
+    }
+
+    @ViewBuilder
+    private var javaOptions: some View {
+        if let memory = setup.memory.value, RawText.allowed(model.me, technical: model.technical) {
             CardBox(palette: palette) {
-                VersionCardView(setup: setup, canEdit: canEdit, palette: palette) { asking = $0 }
-            }
-            SectionTitle(text: model.t("cross.title"), palette: palette)
-            CardBox(palette: palette) {
-                CrossplayCardView(setup: setup, canEdit: canEdit, palette: palette) { asking = $0 }
-            }
-            SectionTitle(text: model.t("memory.title"), palette: palette)
-            CardBox(palette: palette) { memoryCard(setup, canEdit, palette) }
-            if let memory = setup.memory.value, RawText.allowed(model.me, technical: model.technical) {
-                CardBox(palette: palette) {
-                    RawEditorView(
-                        title: model.t("mobile.raw.args_title"),
-                        hint: model.t("mobile.raw.args_hint"),
-                        saved: memory.jvmArgs.joined(separator: " "),
-                        changes: { RawText.argChanges(memory.jvmArgs, RawText.args($0)) },
-                        busy: setup.busy != nil,
-                        palette: palette
-                    ) { typed in
-                        let strings = model.strings
-                        Task { await setup.saveJavaOptions(RawText.args(typed), strings) }
-                    }
-                    HideableNote(key: "memory.raw_warning", palette: palette)
-                    if let before = setup.argsBefore {
-                        let strings = model.strings
-                        Presses(presses: [
-                            Press(title: model.t("changes.undo"), enabled: setup.busy == nil) {
-                                Task { await setup.saveJavaOptions(before, strings, undoing: true) }
-                            },
-                        ], palette: palette)
-                    }
+                RawEditorView(
+                    title: model.t("mobile.raw.args_title"),
+                    hint: model.t("mobile.raw.args_hint"),
+                    saved: memory.jvmArgs.joined(separator: " "),
+                    changes: { RawText.argChanges(memory.jvmArgs, RawText.args($0)) },
+                    busy: setup.busy != nil,
+                    palette: palette
+                ) { typed in
+                    let strings = model.strings
+                    Task { await setup.saveJavaOptions(RawText.args(typed), strings) }
+                }
+                HideableNote(key: "memory.raw_warning", palette: palette)
+                if let before = setup.argsBefore {
+                    let strings = model.strings
+                    Presses(presses: [
+                        Press(title: model.t("changes.undo"), enabled: setup.busy == nil) {
+                            Task { await setup.saveJavaOptions(before, strings, undoing: true) }
+                        },
+                    ], palette: palette)
                 }
             }
-            if Duplicate.allowed(model.me) {
-                SectionTitle(text: model.t("dup.title"), palette: palette)
-                CardBox(palette: palette) { DuplicateCardView(setup: setup, serverId: serverId, palette: palette) }
-            }
-            if RemoveServer.allowed(model.me) {
-                SectionTitle(text: model.t("serverset.remove"), palette: palette)
-                CardBox(palette: palette) { RemoveCardView(setup: setup, palette: palette) { asking = $0 } }
-            }
-        } else if read.problem == nil {
-            ProgressView().frame(maxWidth: .infinity)
         }
     }
 }
 
-extension ServerSettingsView {
+extension ServerSettingsSection {
     /// Which CPU cores the server may use, who else uses each, and what the
     /// running server really got; or why this PC can't limit them.
     @ViewBuilder
@@ -389,6 +500,7 @@ struct ServerColorPicker: View {
     let current: String?
     let locked: Bool
     let palette: Palette
+    var hint = true
     let pick: (String) -> Void
 
     @Environment(AppModel.self) private var model
@@ -425,9 +537,11 @@ struct ServerColorPicker: View {
             .autocorrectionDisabled()
             .textInputAutocapitalization(.characters)
             .disabled(locked)
-            Text(model.t(bad ? "mobile.serverset.color_bad" : "mobile.serverset.color_hint"))
-                .font(.footnote)
-                .foregroundStyle(bad ? palette.danger : palette.textSecondary)
+            if bad || hint {
+                Text(model.t(bad ? "mobile.serverset.color_bad" : "mobile.serverset.color_hint"))
+                    .font(.footnote)
+                    .foregroundStyle(bad ? palette.danger : palette.textSecondary)
+            }
             if let rgb = ServerColors.rgb(current) {
                 let fill = ServerColors.fillWithText(rgb)
                 Text(hiding: (current ?? "").uppercased())

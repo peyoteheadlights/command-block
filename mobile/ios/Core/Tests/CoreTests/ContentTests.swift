@@ -450,6 +450,12 @@ final class ContentTests: XCTestCase {
         XCTAssertEqual(GameForm.label(s, setting("allow-list", "bool", nil)), "Allowlist")
     }
 
+    func testSimulationDistanceShowsOnlyInTechnicalMode() {
+        let withSim = GameSettings(exists: true, fields: settings.fields + [setting("simulation-distance", "int", .number(10), fallback: "10")])
+        XCTAssertEqual(GameForm.groups(withSim, technical: true)[2].fields.map(\.key), ["level-seed", "simulation-distance", "server-port"])
+        XCTAssertEqual(GameForm.groups(withSim, technical: false)[2].fields.map(\.key), ["level-seed", "server-port"])
+    }
+
     func testTheSeedIsLockedOnceTheWorldExistsAndEverythingForSomeoneWhoMayNotEdit() {
         let seed = settings.fields.first { $0.key == "level-seed" }!
         XCTAssertTrue(GameForm.locked(seed, canEdit: true))

@@ -491,6 +491,13 @@ class ContentTest {
     }
 
     @Test
+    fun `simulation distance shows only in Technical mode`() {
+        val withSim = settings.copy(fields = settings.fields + setting("simulation-distance", "int", JsonPrimitive(10), default = "10"))
+        assertEquals(listOf("level-seed", "simulation-distance", "server-port"), GameForm.groups(withSim, technical = true)[2].fields.map { it.key })
+        assertEquals(listOf("level-seed", "server-port"), GameForm.groups(withSim, technical = false)[2].fields.map { it.key })
+    }
+
+    @Test
     fun `the seed is locked once the world exists, and everything for someone who may not edit`() {
         val seed = settings.fields.first { it.key == "level-seed" }
         assertTrue(GameForm.locked(seed, canEdit = true))

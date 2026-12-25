@@ -2,6 +2,7 @@ package io.github.peyoteheadlights.mcsc.ui
 
 import android.content.res.Configuration
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -26,15 +27,18 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Link
@@ -71,17 +75,22 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
@@ -143,6 +152,9 @@ object CbIcons {
     val upload = Icons.Rounded.Upload
     val link = Icons.Rounded.Link
     val warn = Icons.Rounded.Warning
+    val folder = Icons.Rounded.Folder
+    val file = Icons.Rounded.Description
+    val up = Icons.Rounded.ArrowUpward
 }
 
 /** A phone held upright: the new one-column look. Tablets and phones on
@@ -295,6 +307,40 @@ fun StatusMark(label: String?) {
         Box(Modifier.size(8.dp).background(color, CircleShape))
         Spacer(Modifier.width(6.dp))
         Text(t(words.key), color = color, style = LocalType.current.body, fontWeight = FontWeight.Medium)
+    }
+}
+
+/** What the last Save did. A good one has a tick, and the two pulse once
+ * (1 → 1.06 → 1), unless animations are off. Screen readers hear it too. */
+@Composable
+fun SavedPulse(said: Said?) {
+    if (said == null) return
+    val colors = LocalColors.current
+    val still = LocalReduceMotion.current
+    val scale = remember { Animatable(1f) }
+    // Each Save makes a new Said, even with the same words, so each one pulses.
+    LaunchedEffect(System.identityHashCode(said)) {
+        if (said.good && !still) {
+            scale.animateTo(1.06f, tween(200))
+            scale.animateTo(1f, tween(200))
+        }
+    }
+    val tone = if (said.good) colors.success else colors.danger
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .padding(horizontal = 20.dp, vertical = 6.dp)
+            .graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+            }
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+    ) {
+        if (said.good) {
+            Icon(CbIcons.ok, contentDescription = null, tint = tone, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(said.text, color = tone, style = LocalType.current.body)
     }
 }
 

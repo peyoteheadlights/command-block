@@ -63,6 +63,31 @@ struct SaidRow: View {
     }
 }
 
+/// What Save did, with a short grow and settle when it worked, unless
+/// Reduce Motion is on. VoiceOver reads the words as one line.
+struct SavedPulse: View {
+    let said: Said?
+    let palette: Palette
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var grown = false
+
+    var body: some View {
+        if let said = said {
+            Label(said.text, systemImage: said.good ? CbIcon.ok : CbIcon.warn)
+                .foregroundStyle(palette.tone(said.good ? .success : .warning))
+                .scaleEffect(grown ? 1.06 : 1)
+                .accessibilityElement(children: .combine)
+                .task(id: said.stamp) {
+                    guard said.good && !reduceMotion else { return }
+                    withAnimation(.easeOut(duration: 0.2)) { grown = true }
+                    try? await Task.sleep(for: .milliseconds(200))
+                    withAnimation(.easeIn(duration: 0.2)) { grown = false }
+                }
+        }
+    }
+}
+
 /// One button in a row of them.
 struct Press: Identifiable {
     let title: String

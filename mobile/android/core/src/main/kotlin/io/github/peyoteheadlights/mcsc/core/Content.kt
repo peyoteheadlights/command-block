@@ -465,6 +465,7 @@ object GameForm {
         "white-list" to ("game.whitelist" to "game.whitelist_hint"),
         "pvp" to ("game.pvp" to "game.pvp_hint"),
         "view-distance" to ("game.view_distance" to "game.view_distance_hint"),
+        "simulation-distance" to ("game.simulation_distance" to "game.simulation_distance_hint"),
         "motd" to ("game.motd" to "game.motd_hint"),
         "server-port" to ("game.port" to "game.port_hint"),
         "allow-list" to ("mobile.game.allowlist" to "game.allowlist_hint"),
@@ -478,14 +479,17 @@ object GameForm {
     val ORDER = listOf(
         "game.group_play" to listOf("gamemode", "difficulty", "pvp", "allow-cheats"),
         "game.group_who" to listOf("motd", "server-name", "max-players", "white-list", "allow-list"),
-        "game.group_world" to listOf("level-seed", "view-distance", "server-port"),
+        "game.group_world" to listOf("level-seed", "view-distance", "simulation-distance", "server-port"),
     )
+
+    /** Shown only in Technical mode. */
+    val TECHNICAL_KEYS = setOf("simulation-distance")
 
     data class Group(val titleKey: String, val fields: List<GameSetting>)
 
     /** The groups with the fields this server's file has, in order. */
-    fun groups(settings: GameSettings): List<Group> = ORDER.mapNotNull { (title, keys) ->
-        val fields = keys.mapNotNull { key -> settings.fields.firstOrNull { it.key == key } }
+    fun groups(settings: GameSettings, technical: Boolean = true): List<Group> = ORDER.mapNotNull { (title, keys) ->
+        val fields = keys.filter { technical || it !in TECHNICAL_KEYS }.mapNotNull { key -> settings.fields.firstOrNull { it.key == key } }
         if (fields.isEmpty()) null else Group(title, fields)
     }
 

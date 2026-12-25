@@ -226,9 +226,9 @@ struct ServersListView: View {
                 case .content(let id):
                     ContentView(serverId: id)
                 case .game(let id):
-                    GameSettingsView(serverId: id)
+                    if compact { SettingsPageView(serverId: id, toGame: true) } else { GameSettingsView(serverId: id) }
                 case .settings(let id):
-                    ServerSettingsView(serverId: id)
+                    if compact { SettingsPageView(serverId: id, toGame: false) } else { ServerSettingsView(serverId: id) }
                 case .quests(let id):
                     QuestsView(serverId: id)
                 case .diagnose(let id):
