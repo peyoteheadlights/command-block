@@ -83,10 +83,8 @@ public final class Companion {
         NeoForge.EVENT_BUS.addListener(ServerStartedEvent.class, event -> LOG.info(QuestEvents.ON));
         NeoForge.EVENT_BUS.addListener(LivingDeathEvent.class, event -> QuestHooks.died(event.getEntity(), event.getSource()));
         NeoForge.EVENT_BUS.addListener(RegisterCommandsEvent.class, event -> QuestHooks.register(event.getDispatcher()));
-        // A right-click sends both; the same line twice is dropped. HIGHEST and cancelled ones too,
-        // so a mod that handles the click itself can't hide it. Neither takes the click.
-        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, true, PlayerInteractEvent.EntityInteractSpecific.class,
-                event -> QuestHooks.used(event.getEntity(), event.getHand(), event.getTarget()));
+        // NeoForge 26.3 has only this one entity right-click event. HIGHEST and cancelled ones too,
+        // so a mod that handles the click itself can't hide it. It doesn't take the click.
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, true, PlayerInteractEvent.EntityInteract.class,
                 event -> QuestHooks.used(event.getEntity(), event.getHand(), event.getTarget()));
         NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedInEvent.class, event -> {
