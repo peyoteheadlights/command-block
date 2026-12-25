@@ -104,11 +104,8 @@ public final class Companion {
             QuestHooks.died(event.getEntity(), event.getSource()); // never cancels the death
         });
         RegisterCommandsEvent.BUS.addListener(event -> QuestHooks.register(event.getDispatcher()));
-        // A right-click sends both; the same line twice is dropped. Neither takes the click.
+        // Forge 66 has only this one entity right-click event. It doesn't take the click.
         PlayerInteractEvent.EntityInteractSpecific.BUS.addListener(event -> {
-            QuestHooks.used(event.getEntity(), event.getHand(), event.getTarget());
-        });
-        PlayerInteractEvent.EntityInteract.BUS.addListener(event -> {
             QuestHooks.used(event.getEntity(), event.getHand(), event.getTarget());
         });
         PlayerEvent.PlayerLoggedInEvent.BUS.addListener(event -> {
