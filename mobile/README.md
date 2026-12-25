@@ -93,7 +93,7 @@ release. `android/app/build.gradle.kts` signs a release only when
 and `ANDROID_KEY_PASSWORD` are set. Store releases come later.
 
 The stores don't allow links to outside donation pages, so "Support the
-project" (Help & About) is only in GitHub builds. A Google Play build sets
+project" (Help and About) is only in GitHub builds. A Google Play build sets
 `COMMAND_BLOCK_STORE_BUILD=1`; on the iPhone, archives (the Release config,
 for TestFlight and the App Store) leave it out. Store builds get a tip jar
 instead, later.

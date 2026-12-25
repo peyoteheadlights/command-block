@@ -297,8 +297,10 @@ fun Main(vm: AppViewModel) {
                         onModerators = { nav.navigate("settings/moderators") },
                         onPc = { nav.navigate("settings/pc") },
                         onDiscord = { nav.navigate("settings/discord") },
+                        onPcs = { nav.navigate("settings/pcs") },
                     )
                 }
+                composable("settings/pcs") { YourPcsScreen(vm, onBack = { nav.popBackStack() }) }
                 composable("settings/discord") { DiscordScreen(vm, onBack = { nav.popBackStack() }) }
                 composable("settings/account") { AccountScreen(vm, onBack = { nav.popBackStack() }) }
                 composable("settings/pc") {

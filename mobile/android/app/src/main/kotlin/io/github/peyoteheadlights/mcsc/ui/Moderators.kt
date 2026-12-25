@@ -23,7 +23,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -220,14 +219,15 @@ fun ModeratorsScreen(vm: AppViewModel, onBack: () -> Unit, onOpen: (String) -> U
     val pages = vm.moderators
     val now = rememberNow()
     LaunchedEffect(Unit) { pages.load() }
-    Scaffold(containerColor = LocalColors.current.sheet, topBar = { Bar(t("mobile.mod.title"), onBack) }) { padding ->
+    SettingsPage(t("mobile.mod.title"), onBack) { padding ->
         LazyColumn(contentPadding = ScreenPadding, modifier = Modifier.padding(padding).fillMaxSize()) {
-            item { Note(t("mobile.mod.lead")) }
+            if (compactPhone()) item { PageTitle(t("mobile.mod.title")) }
+            if (!compactPhone()) item { Note(t("mobile.mod.lead")) }
             pages.list.problem?.let { item { ProblemNote(it, onRetry = pages::load) } }
             val list = pages.list.value
             if (list != null) {
                 item {
-                    Card {
+                    Panel(compactPhone()) {
                         if (list.helpers.isEmpty()) Item(t("mobile.mod.none"))
                         for (mod in list.helpers) {
                             Item(
@@ -270,8 +270,9 @@ fun AddModeratorScreen(vm: AppViewModel, onBack: () -> Unit, onAdded: (String) -
     val nameOk = Moderators.nameOk(name)
     val ready = list != null && nameOk && (all || picked.isNotEmpty()) && pages.busy == null
 
-    Scaffold(containerColor = colors.sheet, topBar = { Bar(t("mobile.mod.add"), onBack) }) { padding ->
+    SettingsPage(t("mobile.mod.add"), onBack) { padding ->
         LazyColumn(contentPadding = ScreenPadding, modifier = Modifier.padding(padding).fillMaxSize()) {
+            if (compactPhone()) item { PageTitle(t("mobile.mod.add")) }
             item {
                 OutlinedTextField(
                     value = name,
@@ -286,9 +287,9 @@ fun AddModeratorScreen(vm: AppViewModel, onBack: () -> Unit, onAdded: (String) -
             }
             pages.list.problem?.let { item { ProblemNote(it, onRetry = pages::load) } }
             if (list != null) {
-                item { SectionTitle(t("mobile.mod.servers")) }
+                item { Heading(t("mobile.mod.servers")) }
                 item {
-                    Card {
+                    Panel(compactPhone()) {
                         Item(
                             t("mobile.mod.all_servers"),
                             info = t("mobile.mod.all_servers_hint"),
@@ -302,10 +303,10 @@ fun AddModeratorScreen(vm: AppViewModel, onBack: () -> Unit, onAdded: (String) -
                     }
                 }
                 if (!all && picked.isEmpty()) item { Note(t("mobile.mod.pick_a_server"), color = colors.text3) }
-                item { SectionTitle(t("mobile.mod.level")) }
+                item { Heading(t("mobile.mod.level")) }
                 item { LevelChoices(list.permissions, level) { level = it } }
             }
-            item { SaidNote(pages.said) }
+            item { if (compactPhone()) SavedPulse(pages.said) else SaidNote(pages.said) }
             item {
                 Button(
                     onClick = {
@@ -352,15 +353,16 @@ fun ModeratorScreen(vm: AppViewModel, name: String, onBack: () -> Unit, onServer
     val list = pages.list.value
     val mod = pages.moderator(name)
 
-    Scaffold(containerColor = colors.sheet, topBar = { Bar(name, onBack) }) { padding ->
+    SettingsPage(name, onBack) { padding ->
         LazyColumn(contentPadding = ScreenPadding, modifier = Modifier.padding(padding).fillMaxSize()) {
+            if (compactPhone()) item { PageTitle(name) }
             pages.list.problem?.let { item { ProblemNote(it, onRetry = pages::load) } }
-            item { SaidNote(pages.said) }
+            item { if (compactPhone()) SavedPulse(pages.said) else SaidNote(pages.said) }
             if (list != null && mod != null) {
                 if (mod.inviteWaiting) {
-                    item { SectionTitle(t("mobile.mod.invite_waiting")) }
+                    item { Heading(t("mobile.mod.invite_waiting")) }
                     item {
-                        Card {
+                        Panel(compactPhone()) {
                             mod.invite?.let { Item(t("mobile.mod.invite_expires", "time" to Display.dateTime(vm.strings, it.expiresAt))) }
                             Item(
                                 t("mobile.mod.invite_new"),
@@ -375,9 +377,9 @@ fun ModeratorScreen(vm: AppViewModel, name: String, onBack: () -> Unit, onServer
                         Note(mod.lastUsed?.let { t("mobile.mod.last_used", "time" to Display.ago(vm.strings, it, now)) } ?: t("mobile.mod.never_used"))
                     }
                 }
-                item { SectionTitle(t("mobile.mod.servers")) }
+                item { Heading(t("mobile.mod.servers")) }
                 item {
-                    Card {
+                    Panel(compactPhone()) {
                         Item(
                             t("mobile.mod.all_servers"),
                             info = t("mobile.mod.all_servers_hint"),
@@ -405,9 +407,9 @@ fun ModeratorScreen(vm: AppViewModel, name: String, onBack: () -> Unit, onServer
                         }
                     }
                 }
-                item { SectionTitle(t("account.title")) }
+                item { Heading(t("account.title")) }
                 item {
-                    Card {
+                    Panel(compactPhone()) {
                         Item(t("mobile.mod.reset"), onClick = { asking = "reset" })
                         Item(t("mobile.mod.remove"), onClick = { asking = "remove" })
                     }
@@ -456,8 +458,9 @@ fun ModeratorServerScreen(vm: AppViewModel, name: String, serverId: String, onBa
     val list = pages.list.value
     val mod = pages.moderator(name)
     if (list == null || mod == null) {
-        Scaffold(containerColor = colors.sheet, topBar = { Bar(name, onBack) }) { padding ->
+        SettingsPage(name, onBack) { padding ->
             Column(Modifier.padding(padding)) {
+                if (compactPhone()) PageTitle(name)
                 pages.list.problem?.let { ProblemNote(it, onRetry = pages::load) } ?: Note(t("mobile.common.loading"))
             }
         }
@@ -473,10 +476,11 @@ fun ModeratorServerScreen(vm: AppViewModel, name: String, serverId: String, onBa
     val level = Moderators.levelOf(perms, catalogue)
     val busy = pages.busy != null
 
-    Scaffold(containerColor = colors.sheet, topBar = { Bar("$name · $title", onBack) }) { padding ->
+    SettingsPage("$name · $title", onBack) { padding ->
         LazyColumn(contentPadding = ScreenPadding, modifier = Modifier.padding(padding).fillMaxSize()) {
-            if (newServers) item { Note(t("mobile.mod.new_servers_hint")) }
-            item { SectionTitle(t("mobile.mod.level")) }
+            if (compactPhone()) item { PageTitle("$name · $title") }
+            if (newServers && !compactPhone()) item { Note(t("mobile.mod.new_servers_hint")) }
+            item { Heading(t("mobile.mod.level")) }
             item {
                 LevelChoices(catalogue, level) { perms = Moderators.level(it, catalogue) }
                 if (level == Levels.NONE) Note(t("mobile.mod.level_none"), color = colors.text3)
@@ -487,9 +491,9 @@ fun ModeratorServerScreen(vm: AppViewModel, name: String, serverId: String, onBa
                 for (group in catalogue.groups) {
                     val shown = Moderators.shown(group, vm.technical, catalogue)
                     if (shown.isEmpty()) continue
-                    item { SectionTitle(t("mobile.mod.group_${group.id}")) }
+                    item { Heading(t("mobile.mod.group_${group.id}")) }
                     item {
-                        Card {
+                        Panel(compactPhone()) {
                             Tick(t("mobile.mod.all_in_group"), perms.containsAll(shown)) { on ->
                                 perms = Moderators.toggleAll(perms, shown, on, catalogue)
                             }
@@ -505,7 +509,7 @@ fun ModeratorServerScreen(vm: AppViewModel, name: String, serverId: String, onBa
                 if (hidden > 0) item { Note(t("mobile.mod.more_technical", "count" to hidden)) }
             }
             if (Moderators.warns(perms, catalogue)) item { Note(t("mobile.mod.warn"), color = colors.warning) }
-            item { SaidNote(pages.said) }
+            item { if (compactPhone()) SavedPulse(pages.said) else SaidNote(pages.said) }
             item {
                 Column(Modifier.padding(16.dp), verticalArrangement = Gap) {
                     if (newServers) {
@@ -570,8 +574,9 @@ fun InviteScreen(vm: AppViewModel, name: String, onDone: () -> Unit) {
     val colors = LocalColors.current
     val context = LocalContext.current
     val invite = pages.invite?.takeIf { it.username == name }
-    Scaffold(containerColor = colors.sheet, topBar = { Bar(t("mobile.mod.invite_title", "name" to name), onDone) }) { padding ->
+    SettingsPage(t("mobile.mod.invite_title", "name" to name), onDone) { padding ->
         LazyColumn(contentPadding = ScreenPadding, modifier = Modifier.padding(padding).fillMaxSize()) {
+            if (compactPhone()) item { PageTitle(t("mobile.mod.invite_title", "name" to name)) }
             if (invite == null) {
                 item { Note(t("mobile.mod.invite_gone")) }
                 return@LazyColumn
@@ -599,7 +604,7 @@ fun InviteScreen(vm: AppViewModel, name: String, onDone: () -> Unit) {
                 ) { Text(t("mobile.mod.invite_share")) }
             }
             if (invite.tailscale) item {
-                Card {
+                Panel(compactPhone()) {
                     Item(t("mobile.mod.invite_tailscale", "name" to name))
                     Item(t("mobile.mod.invite_tailscale_how"), onClick = { openLink(context, Links.TAILSCALE_SHARE) }, external = true)
                 }
@@ -654,10 +659,11 @@ fun AccountScreen(vm: AppViewModel, onBack: () -> Unit) {
     val mismatch = repeat.isNotEmpty() && new != repeat
     val short = new.isNotEmpty() && new.length < Moderators.MIN_PASSWORD
 
-    Scaffold(containerColor = colors.sheet, topBar = { Bar(t("account.title"), onBack) }) { padding ->
+    SettingsPage(t("account.title"), onBack) { padding ->
         LazyColumn(contentPadding = ScreenPadding, modifier = Modifier.padding(padding).fillMaxSize()) {
+            if (compactPhone()) item { PageTitle(t("account.title")) }
             item { Note(t(if (owner) "account.owner" else "account.helper", "name" to (user ?: t("value.unknown")))) }
-            item { SectionTitle(t("account.change")) }
+            item { Heading(t("account.change")) }
             if (owner) {
                 item { Note(t("mobile.account.owner_forgot")) }
             } else {
@@ -682,12 +688,12 @@ fun AccountScreen(vm: AppViewModel, onBack: () -> Unit) {
                     }
                 }
             }
-            item { SaidNote(pages.said) }
-            item { SectionTitle(t("mobile.account.devices")) }
+            item { if (compactPhone()) SavedPulse(pages.said) else SaidNote(pages.said) }
+            item { Heading(t("mobile.account.devices")) }
             pages.devices.problem?.let { item { ProblemNote(it) { pages.load(user) } } }
             pages.devices.value?.let { devices ->
                 item {
-                    Card {
+                    Panel(compactPhone()) {
                         if (devices.none { !it.current }) Item(t("mobile.account.no_devices"))
                         for (device in devices.sortedByDescending { it.current }) {
                             Item(

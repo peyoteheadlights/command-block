@@ -24,9 +24,18 @@ struct HelpAboutView: View {
     @Environment(AppModel.self) private var model
     @State private var web: WebLink?
     @State private var copied = false
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
+    private var compact: Bool { CompactPhone(horizontal: horizontal, vertical: vertical).on }
 
     var body: some View {
         List {
+            if compact {
+                Section {
+                    AppLogo().frame(maxWidth: .infinity)
+                }
+                .listRowBackground(Color.clear)
+            }
             Section(model.t("mobile.about.help")) {
                 ForEach(topics) { topic in
                     NavigationLink(model.t(topic.title)) {
@@ -63,7 +72,7 @@ struct HelpAboutView: View {
                 Text(model.t("mobile.about.support"))
                     .textCase(nil)
             } footer: {
-                Text(model.t("mobile.about.support_text"))
+                if !compact { Text(model.t("mobile.about.support_text")) }
             }
             #endif
             Section {
@@ -82,8 +91,10 @@ struct HelpAboutView: View {
             Section {
                 Text(model.t("mobile.about.version", ["version": Bundled.appVersion]))
                 webButton(model.t("mobile.about.source"), Links.repository)
-                Text(model.t("mobile.about.free"))
-                    .foregroundStyle(.secondary)
+                if !compact {
+                    Text(model.t("mobile.about.free"))
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .navigationTitle(model.t("mobile.about.title"))

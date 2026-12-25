@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
@@ -80,6 +81,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
@@ -155,6 +157,7 @@ object CbIcons {
     val folder = Icons.Rounded.Folder
     val file = Icons.Rounded.Description
     val up = Icons.Rounded.ArrowUpward
+    val help = Icons.AutoMirrored.Rounded.HelpOutline
 }
 
 /** A phone held upright: the new one-column look. Tablets and phones on
@@ -174,6 +177,14 @@ fun PaperPage(
     content: @Composable (PaddingValues) -> Unit,
 ) {
     Scaffold(containerColor = LocalColors.current.sheet, topBar = { Bar("", onBack, actions) }, content = content)
+}
+
+/** A settings page: paper with its big title on an upright phone
+ * ([PageTitle] goes first in [content]), a titled bar everywhere else. */
+@Composable
+fun SettingsPage(title: String, onBack: () -> Unit, content: @Composable (PaddingValues) -> Unit) {
+    if (compactPhone()) PaperPage(onBack, content = content)
+    else Scaffold(containerColor = LocalColors.current.sheet, topBar = { Bar(title, onBack) }, content = content)
 }
 
 /** The page's big title and the small line under it. */
@@ -241,7 +252,8 @@ fun ListRow(
     onClick: (() -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
-) = Item(title, subtitle = subtitle, onClick = onClick, leading = leading, trailing = trailing, chevron = false)
+    titleColor: Color = LocalColors.current.text,
+) = Item(title, subtitle = subtitle, onClick = onClick, leading = leading, trailing = trailing, chevron = false, titleColor = titleColor)
 
 enum class ButtonKind { PRIMARY, TONAL, PLAIN, DANGER }
 

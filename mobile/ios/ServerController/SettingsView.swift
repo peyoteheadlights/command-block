@@ -1,7 +1,7 @@
 import Core
 import SwiftUI
 
-/// Appearance, Unlock, lock-screen alerts, This PC, and Help & About.
+/// Appearance, Unlock, lock-screen alerts, This PC, and Help and About.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var confirmSignOut = false
@@ -13,6 +13,10 @@ struct SettingsView: View {
     @State private var rescanProblem: String?
     @State private var streamerOn = StreamerMode.on
     @State private var shownAgain: String?
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
+    /// Upright phones drop the lines that only explain a row.
+    private var compact: Bool { CompactPhone(horizontal: horizontal, vertical: vertical).on }
 
     var body: some View {
         NavigationStack {
@@ -26,8 +30,14 @@ struct SettingsView: View {
                 deviceAlerts
                 thisPC
                 Section {
-                    NavigationLink(model.t("mobile.settings.help")) {
+                    NavigationLink {
                         HelpAboutView()
+                    } label: {
+                        if compact {
+                            Label(model.t("mobile.settings.help"), systemImage: "questionmark.circle")
+                        } else {
+                            Text(model.t("mobile.settings.help"))
+                        }
                     }
                     .frame(minHeight: 44)
                 }
@@ -136,11 +146,11 @@ struct SettingsView: View {
                     PcSettingsScreen()
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(model.t("mobile.pc.title"))
+                        Text(model.t("page.app_settings"))
                         // A new version shows here too, so the owner sees it without opening PC settings.
                         if let update = model.pcSettings.update, update.available, let version = update.latest?.version {
                             Text(model.t("update.available", ["version": version])).font(.footnote).foregroundStyle(.secondary)
-                        } else {
+                        } else if !compact {
                             Text(model.t("mobile.pc.hint")).font(.footnote).foregroundStyle(.secondary)
                         }
                     }
@@ -151,10 +161,18 @@ struct SettingsView: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(model.t("discord.title"))
-                        Text(model.t("mobile.discord.hint")).font(.footnote).foregroundStyle(.secondary)
+                        if !compact {
+                            Text(model.t("mobile.discord.hint")).font(.footnote).foregroundStyle(.secondary)
+                        }
                     }
                 }
                 .frame(minHeight: 44)
+                if compact {
+                    NavigationLink(model.t("desktop.pcs.title")) {
+                        YourPcsView()
+                    }
+                    .frame(minHeight: 44)
+                }
             }
         }
         .task(id: model.me?.isOwner == true) {
@@ -173,14 +191,18 @@ struct SettingsView: View {
                 }
             }
             .frame(minHeight: 44)
-            Picker(model.t("mobile.settings.words"), selection: Binding(
+            let words = Picker(model.t("mobile.settings.words"), selection: Binding(
                 get: { model.technical },
                 set: { model.setTechnical($0) }
             )) {
                 Text(model.t("mode.simple")).tag(false)
                 Text(model.t("mode.technical")).tag(true)
             }
-            .frame(minHeight: 44)
+            if compact {
+                words.pickerStyle(.segmented).frame(minHeight: 44)
+            } else {
+                words.frame(minHeight: 44)
+            }
         }
     }
 
@@ -198,7 +220,7 @@ struct SettingsView: View {
         } header: {
             Text(model.t("streamer.title"))
         } footer: {
-            Text(model.t("streamer.hint"))
+            if !compact { Text(model.t("streamer.hint")) }
         }
     }
 
@@ -213,7 +235,11 @@ struct SettingsView: View {
             }
             .frame(minHeight: 44)
         } footer: {
-            Text(shownAgain ?? model.t("tips.show_all_hint"))
+            if let shownAgain {
+                Text(shownAgain)
+            } else if !compact {
+                Text(model.t("tips.show_all_hint"))
+            }
         }
     }
 
@@ -228,7 +254,7 @@ struct SettingsView: View {
             Text(model.t("mobile.settings.unlock"))
         } footer: {
             if AppModel.deviceLockAvailable() {
-                Text(model.t("mobile.settings.unlock_hint"))
+                if !compact { Text(model.t("mobile.settings.unlock_hint")) }
             } else {
                 Text(model.t("mobile.lock.unavailable"))
             }
@@ -250,7 +276,7 @@ struct SettingsView: View {
         } header: {
             Text(model.t("mobile.settings.lock_alerts"))
         } footer: {
-            Text(model.t("mobile.settings.lock_alerts_hint_ios"))
+            if !compact { Text(model.t("mobile.settings.lock_alerts_hint_ios")) }
         }
     }
 
@@ -266,9 +292,11 @@ struct SettingsView: View {
                 )) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(model.t("desktop.device_alerts.own"))
-                        Text(model.t("desktop.device_alerts.own_hint"))
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                        if !compact {
+                            Text(model.t("desktop.device_alerts.own_hint"))
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
                 .frame(minHeight: 44)
@@ -314,9 +342,11 @@ struct SettingsView: View {
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(model.t("mobile.settings.rescan"))
-                    Text(model.t("mobile.settings.rescan_hint"))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    if !compact {
+                        Text(model.t("mobile.settings.rescan_hint"))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
             .frame(minHeight: 44)

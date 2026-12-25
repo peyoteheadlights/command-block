@@ -325,6 +325,7 @@ fun Item(
     info: String? = null,
     /** The arrow at the end of a row that opens something. */
     chevron: Boolean = true,
+    titleColor: Color = LocalColors.current.text,
 ) {
     val colors = LocalColors.current
     Row(
@@ -342,10 +343,10 @@ fun Item(
         }
         Column(Modifier.weight(1f)) {
             if (info == null) {
-                Text(title, style = MaterialTheme.typography.bodyLarge, color = colors.text)
+                Text(title, style = MaterialTheme.typography.bodyLarge, color = titleColor)
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, style = MaterialTheme.typography.bodyLarge, color = colors.text, modifier = Modifier.weight(1f, fill = false))
+                    Text(title, style = MaterialTheme.typography.bodyLarge, color = titleColor, modifier = Modifier.weight(1f, fill = false))
                     InfoDot(info)
                 }
             }

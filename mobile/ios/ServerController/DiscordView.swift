@@ -135,6 +135,9 @@ struct DiscordView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.openURL) private var openURL
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
+    private var compact: Bool { CompactPhone(horizontal: horizontal, vertical: vertical).on }
     @State private var removing = false
 
     var body: some View {
@@ -197,14 +200,14 @@ struct DiscordView: View {
                     Hint(text: model.t("discord.switch.\(name)") + ": " + model.t(words), palette: palette)
                 }
             }
-            Hint(text: model.t("discord.pc_on"), palette: palette)
+            if !compact { Hint(text: model.t("discord.pc_on"), palette: palette) }
             if connected {
                 Toggle(model.t("discord.webhook_with_bot"), isOn: Binding(
                     get: { status.webhookWithBot },
                     set: { on in Task { await pages.webhookToo(on) } }
                 ))
                 .disabled(busy)
-                Hint(text: model.t("discord.alerts_hint"), palette: palette)
+                if !compact { Hint(text: model.t("discord.alerts_hint"), palette: palette) }
             }
         }
         TokenSection(pages: pages, status: status, palette: palette, onRemove: { removing = true })
@@ -242,7 +245,7 @@ struct DiscordView: View {
                         }
                         .disabled(busy)
                     }
-                    Hint(text: model.t("discord.console_hint"), palette: palette)
+                    if !compact { Hint(text: model.t("discord.console_hint"), palette: palette) }
                 }
                 Section {
                     Picker(model.t("discord.reminders"), selection: Binding(
@@ -321,13 +324,16 @@ private struct GuildSetup: View {
     let palette: Palette
 
     @Environment(AppModel.self) private var model
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
+    private var compact: Bool { CompactPhone(horizontal: horizontal, vertical: vertical).on }
     @State private var ticked: Set<String>? = nil
 
     var body: some View {
         let ids = servers.map { $0.0 }
         let chosen = ticked ?? Set(Community.setupServers(guild, servers: ids))
         Section {
-            Text(model.t("discord.for_servers")).foregroundStyle(palette.textPrimary)
+            if !compact { Text(model.t("discord.for_servers")).foregroundStyle(palette.textPrimary) }
             ForEach(servers.indices, id: \.self) { i in
                 let server = servers[i]
                 Toggle(server.1, isOn: Binding(
@@ -354,6 +360,9 @@ private struct LevelSettings: View {
     let palette: Palette
 
     @Environment(AppModel.self) private var model
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
+    private var compact: Bool { CompactPhone(horizontal: horizontal, vertical: vertical).on }
     @State private var announce = true
     @State private var day: Int? = nil
     @State private var rows: [LevelRow] = []
@@ -367,7 +376,7 @@ private struct LevelSettings: View {
     var body: some View {
         let roles = Community.levelRoleChoices(guild)
         Section(model.t("discord.levels")) {
-            Hint(text: model.t("discord.levels_hint"), palette: palette)
+            if !compact { Hint(text: model.t("discord.levels_hint"), palette: palette) }
             Toggle(model.t("discord.level_ups"), isOn: $announce)
             Picker(model.t("discord.leaderboard"), selection: $day) {
                 Text(model.t("discord.leaderboard_off")).tag(Int?.none)
