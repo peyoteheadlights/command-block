@@ -165,7 +165,7 @@ fun Main(vm: AppViewModel) {
                         // The new server opens in place of the "+" screen.
                         nav.popBackStack()
                         nav.navigate("server/${Uri.encode(id)}")
-                    })
+                    }, onConnectRented = { nav.navigate("rented-connect") })
                 }
                 composable("server/{id}") { back ->
                     val id = back.arguments?.getString("id").orEmpty()

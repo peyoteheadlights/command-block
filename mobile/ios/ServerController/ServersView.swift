@@ -241,6 +241,8 @@ struct ServersListView: View {
                     ConnectPanelView()
                 case .add:
                     AddServerView()
+                case .addPage(let page):
+                    AddServerView(page: page)
                 case .addSchedule(let id):
                     AddScheduleView(serverId: id)
                 case .newQuest(let id, let which):

@@ -35,6 +35,9 @@ enum ServerRoute: Hashable {
     case connectRented
     /// The "+" on All servers.
     case add
+    /// One page of adding a server on upright phones: a way (AddServer.NEW
+    /// and so on) or "details" for New server's second page.
+    case addPage(String)
     /// Add schedule, from Schedules on upright phones.
     case addSchedule(String)
     /// New quest, New Community event or New poll ("quest", "event", "poll"),

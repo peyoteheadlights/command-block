@@ -1,7 +1,10 @@
 package io.github.peyoteheadlights.mcsc.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -12,12 +15,14 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -26,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import io.github.peyoteheadlights.mcsc.core.AgentClient
 import io.github.peyoteheadlights.mcsc.core.AgentException
 import io.github.peyoteheadlights.mcsc.core.PanelCheck
+import io.github.peyoteheadlights.mcsc.core.PanelServer
 import io.github.peyoteheadlights.mcsc.core.Permissions
 import io.github.peyoteheadlights.mcsc.core.Rented
 import io.github.peyoteheadlights.mcsc.core.RentedBackups
@@ -266,14 +272,18 @@ fun RentedScreen(vm: AppViewModel, id: String, onBack: () -> Unit) {
             )
         }
     }
-    Scaffold(containerColor = colors.sheet, topBar = { Bar(row?.name ?: t("desktop.rented.heading_list"), onBack) }) { padding ->
+    val compact = compactPhone()
+    val body: @Composable (PaddingValues) -> Unit = { padding ->
         LazyColumn(contentPadding = ScreenPadding, verticalArrangement = Gap, modifier = Modifier.padding(padding).fillMaxSize()) {
+            if (compact) item { PageTitle(row?.name ?: t("desktop.rented.heading_list")) }
             pages.list.problem?.let { item { ProblemNote(it, onRetry = pages::load) } }
             if (row == null) {
                 item { Note(t(if (pages.list.loading) "mobile.common.loading" else "mobile.rented.gone")) }
                 return@LazyColumn
             }
-            item {
+            if (compact) {
+                item { RentedTop(vm, row, may(Permissions.SERVER_CONTROL), onKill = { asking = "kill" }) }
+            } else item {
                 Card {
                     Item(t("desktop.rented.heading", "name" to row.name, "host" to row.host), subtitle = Rented.stateLine(strings, row))
                     Note(Rented.usage(strings, row.resources))
@@ -288,7 +298,7 @@ fun RentedScreen(vm: AppViewModel, id: String, onBack: () -> Unit) {
             }
             item { SaidNote(pages.said) }
             if (may(Permissions.CONSOLE_READ)) {
-                item { SectionTitle(t("desktop.rented.console")) }
+                item { Heading(t("desktop.rented.console")) }
                 item {
                     Card {
                         pages.consoleProblem?.let { Note(it, color = colors.danger) }
@@ -307,13 +317,20 @@ fun RentedScreen(vm: AppViewModel, id: String, onBack: () -> Unit) {
                                 keyboardActions = KeyboardActions(onSend = { sendIt() }),
                                 modifier = Modifier.fillMaxWidth().padding(16.dp),
                             )
-                            Presses(listOf(Press(t("desktop.rented.send"), sendIt, enabled = pages.busy == null && command.isNotBlank())))
+                            val canSend = pages.busy == null && command.isNotBlank()
+                            if (compact) {
+                                CbButton(t("desktop.rented.send"), sendIt, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), icon = CbIcons.send, enabled = canSend)
+                            } else {
+                                Presses(listOf(Press(t("desktop.rented.send"), sendIt, enabled = canSend)))
+                            }
                         }
                     }
                 }
             }
-            item { SectionTitle(t("desktop.rented.backups")) }
-            item {
+            item { Heading(t("desktop.rented.backups")) }
+            if (compact) {
+                item { RentedBackupsPart(vm, id, may(Permissions.BACKUPS_CREATE)) }
+            } else item {
                 Card {
                     val backups = pages.backups
                     backups.problem?.let { Note(it.text(strings), color = colors.danger) }
@@ -327,15 +344,17 @@ fun RentedScreen(vm: AppViewModel, id: String, onBack: () -> Unit) {
                     }
                 }
             }
-            item { SectionTitle(t("desktop.rented.needs_pc")) }
-            item {
-                Card {
-                    for (key in Rented.NEEDS_THIS_PC) Note(t(key), color = colors.text3)
-                    Note(t("desktop.rented.later"), color = colors.text3)
+            if (!compact) {
+                item { SectionTitle(t("desktop.rented.needs_pc")) }
+                item {
+                    Card {
+                        for (key in Rented.NEEDS_THIS_PC) Note(t(key), color = colors.text3)
+                        Note(t("desktop.rented.later"), color = colors.text3)
+                    }
                 }
             }
             if (owner) {
-                item { SectionTitle(t("desktop.rented.discord")) }
+                item { Heading(t("desktop.rented.discord")) }
                 item {
                     Card {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -349,6 +368,62 @@ fun RentedScreen(vm: AppViewModel, id: String, onBack: () -> Unit) {
                     }
                 }
             }
+        }
+    }
+    if (compact) PaperPage(onBack, content = body) else Scaffold(containerColor = colors.sheet, topBar = { Bar(row?.name ?: t("desktop.rented.heading_list"), onBack) }, content = body)
+}
+
+/** Upright phones: the status with the server's name on its host, then the power buttons that can be used now. */
+@Composable
+private fun RentedTop(vm: AppViewModel, row: RentedServer, control: Boolean, onKill: () -> Unit) {
+    val pages = vm.rented
+    val strings = vm.strings
+    val colors = LocalColors.current
+    Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Gap) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatusMark(row.state)
+            Text(t("desktop.rented.heading", "name" to row.name, "host" to row.host), style = LocalType.current.small, color = colors.text2)
+        }
+        Rented.stateLine(strings, row).takeIf { row.state == States.UNKNOWN }?.let { Text(it, style = LocalType.current.small, color = colors.text2) }
+        Text(Rented.usage(strings, row.resources), style = LocalType.current.small, color = colors.text2)
+        if (control) {
+            val free = pages.busy == null
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (action in Rented.POWER.filter { Rented.enabled(row.state, it) }) {
+                    val icon = when (action) {
+                        "start" -> CbIcons.play
+                        "restart" -> CbIcons.restart
+                        else -> null
+                    }
+                    CbButton(t("action.$action"), { pages.power(row.id, action, strings) }, kind = ButtonKind.TONAL, icon = icon, enabled = free)
+                }
+                if (Rented.enabled(row.state, "kill")) CbButton(t("desktop.rented.kill"), onKill, kind = ButtonKind.DANGER, enabled = free)
+            }
+        }
+    }
+}
+
+/** Upright phones: the host's backups as rows, then Make a backup. */
+@Composable
+private fun RentedBackupsPart(vm: AppViewModel, id: String, canMake: Boolean) {
+    val pages = vm.rented
+    val strings = vm.strings
+    val colors = LocalColors.current
+    val backups = pages.backups
+    Column(verticalArrangement = Gap) {
+        backups.problem?.let { Note(it.text(strings), color = colors.danger) }
+        val b = backups.value
+        when {
+            b == null -> if (backups.problem == null) Note(t("mobile.common.loading"))
+            b.backups.isEmpty() -> ListGroup(rows = listOf { ListRow(t("desktop.rented.no_backups")) })
+            else -> ListGroup(rows = b.backups.map { one -> @Composable { ListRow(Rented.backupLine(strings, one)) } })
+        }
+        b?.limit?.let { Note(t("desktop.rented.backup_limit", "n" to it.toString()), color = colors.text3) }
+        if (canMake) {
+            CbButton(
+                t("desktop.rented.make_backup"), { pages.makeBackup(id, strings) },
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp), ButtonKind.TONAL, CbIcons.backup, big = true, enabled = pages.busy == null,
+            )
         }
     }
 }
@@ -369,60 +444,75 @@ fun ConnectPanelScreen(vm: AppViewModel, onBack: () -> Unit) {
     var picked by remember { mutableStateOf(setOf<String>()) }
     LaunchedEffect(Unit) { pages.forget() }
     val found = pages.found
-    Scaffold(containerColor = colors.sheet, topBar = { Bar(t("desktop.rented.connect"), onBack) }) { padding ->
+    val compact = compactPhone()
+    val look = { picked = emptySet(); pages.check(address, key, strings) }
+    val canLook = pages.busy == null && allow && address.isNotBlank() && key.isNotBlank()
+    val add = { found?.let { f -> pages.connect(address, key, f.servers.map { it.identifier }.filter { it in picked }, strings, onBack) } }
+    val canAdd = pages.busy == null && picked.isNotEmpty()
+    val body: @Composable (PaddingValues) -> Unit = { padding ->
         LazyColumn(contentPadding = ScreenPadding, verticalArrangement = Gap, modifier = Modifier.padding(padding).fillMaxSize()) {
-            item { Note(t("desktop.rented.connect_intro"), color = colors.text) }
+            if (compact) item { PageTitle(t("desktop.rented.connect")) } else item { Note(t("desktop.rented.connect_intro"), color = colors.text) }
             item {
-                Card {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedTextField(
-                            value = address,
-                            onValueChange = { address = it.take(300) },
-                            label = { Text(t("desktop.rented.address")) },
-                            placeholder = { Text("https://panel.example.com") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        PasswordField(key, { key = it.take(200) }, t("desktop.rented.key"), hint = t("desktop.rented.key_hint"))
-                    }
-                    Tick(t("desktop.rented.allow"), checked = allow) { allow = it }
-                    Presses(
-                        listOf(
-                            Press(
-                                t("desktop.rented.look"),
-                                { picked = emptySet(); pages.check(address, key, strings) },
-                                enabled = pages.busy == null && allow && address.isNotBlank() && key.isNotBlank(),
-                            ),
-                        ),
+                val fields = @Composable {
+                    OutlinedTextField(
+                        value = address,
+                        onValueChange = { address = it.take(300) },
+                        label = { Text(t("desktop.rented.address")) },
+                        placeholder = { Text("https://panel.example.com") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri),
+                        modifier = Modifier.fillMaxWidth(),
                     )
+                    PasswordField(key, { key = it.take(200) }, t("desktop.rented.key"), hint = t("desktop.rented.key_hint").takeUnless { compact })
+                }
+                if (compact) {
+                    Column(verticalArrangement = Gap) {
+                        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { fields() }
+                        ListGroup(rows = listOf { Tick(t("desktop.rented.allow"), checked = allow) { allow = it } })
+                        CbButton(t("desktop.rented.look"), look, Modifier.fillMaxWidth().padding(horizontal = 16.dp), big = true, enabled = canLook)
+                    }
+                    return@item
+                }
+                Card {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { fields() }
+                    Tick(t("desktop.rented.allow"), checked = allow) { allow = it }
+                    Presses(listOf(Press(t("desktop.rented.look"), look, enabled = canLook)))
                 }
             }
             item { SaidNote(pages.said) }
             if (found != null) {
                 if (found.fullAccount) item { Note(t("desktop.rented.full_account"), color = colors.danger) }
-                item {
-                    Card {
-                        if (found.servers.isEmpty()) Note(t("desktop.rented.none_on_panel"))
-                        else Note(t("desktop.rented.pick"))
-                        for (server in found.servers) {
-                            Tick(server.name, checked = server.identifier in picked) {
-                                picked = if (it) picked + server.identifier else picked - server.identifier
-                            }
+                val tick = { server: PanelServer ->
+                    @Composable {
+                        Tick(server.name, checked = server.identifier in picked) {
+                            picked = if (it) picked + server.identifier else picked - server.identifier
                         }
-                        Presses(
-                            listOf(
-                                Press(
-                                    t("desktop.rented.add"),
-                                    { pages.connect(address, key, found.servers.map { it.identifier }.filter { it in picked }, strings, onBack) },
-                                    enabled = pages.busy == null && picked.isNotEmpty(),
-                                ),
-                            ),
-                        )
+                    }
+                }
+                item {
+                    val words = t(if (found.servers.isEmpty()) "desktop.rented.none_on_panel" else "desktop.rented.pick")
+                    if (compact) {
+                        Column(verticalArrangement = Gap) {
+                            Note(words)
+                            if (found.servers.isNotEmpty()) ListGroup(rows = found.servers.map(tick))
+                            CbButton(t("desktop.rented.add"), { add() }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), big = true, enabled = canAdd)
+                        }
+                        return@item
+                    }
+                    Card {
+                        Note(words)
+                        for (server in found.servers) tick(server)()
+                        Presses(listOf(Press(t("desktop.rented.add"), { add() }, enabled = canAdd)))
                     }
                 }
             }
             item {
+                if (compact) {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        TextButton(onClick = { openLink(context, Rented.ATERNOS) }) { Text(t("desktop.rented.aternos"), color = colors.accentInk) }
+                    }
+                    return@item
+                }
                 Card {
                     Note(t("desktop.rented.aternos_note"))
                     Item(t("desktop.rented.aternos"), external = true, onClick = { openLink(context, Rented.ATERNOS) })
@@ -430,4 +520,5 @@ fun ConnectPanelScreen(vm: AppViewModel, onBack: () -> Unit) {
             }
         }
     }
+    if (compact) PaperPage(onBack, content = body) else Scaffold(containerColor = colors.sheet, topBar = { Bar(t("desktop.rented.connect"), onBack) }, content = body)
 }

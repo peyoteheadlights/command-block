@@ -247,7 +247,7 @@ fun DiagnoseScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit) {
  * one before with its round mark (worked, failed, not tried) and a line
  * between the marks. In Simple a test that worked keeps only its name. */
 @Composable
-private fun Steps(lines: List<DiagnoseLine>, technical: Boolean) {
+internal fun Steps(lines: List<DiagnoseLine>, technical: Boolean) {
     val colors = LocalColors.current
     Column(Modifier.padding(16.dp)) {
         for ((index, line) in lines.withIndex()) {
