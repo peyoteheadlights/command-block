@@ -56,7 +56,7 @@ fun NotificationsScreen(vm: AppViewModel, onOpenServer: (String, String?) -> Uni
                             Text(t("mobile.alerts.mark_read"), color = colors.accentInk, style = LocalType.current.button)
                         }
                     }
-                    if (list.isEmpty()) item { Note(t("mobile.alerts.empty")) }
+                    if (list.isEmpty()) item { Note(t("mobile.notifications.empty")) }
                     else item {
                         ListGroup(rows = list.map { alert ->
                             @Composable {
@@ -73,7 +73,7 @@ fun NotificationsScreen(vm: AppViewModel, onOpenServer: (String, String?) -> Uni
     Scaffold(
         containerColor = colors.sheet,
         topBar = {
-            Bar(t("mobile.alerts.title"), actions = {
+            Bar(t("mobile.tab.notifications"), actions = {
                 if (vm.alerts.unread > 0) {
                     TextButton(onClick = { vm.markAllRead() }) { Text(t("mobile.alerts.mark_read")) }
                 }
@@ -86,7 +86,7 @@ fun NotificationsScreen(vm: AppViewModel, onOpenServer: (String, String?) -> Uni
             modifier = Modifier.padding(padding).fillMaxSize(),
         ) {
             LazyColumn(contentPadding = ScreenPadding, verticalArrangement = Gap, modifier = Modifier.fillMaxSize()) {
-                if (list.isEmpty()) item { Note(t("mobile.alerts.empty")) }
+                if (list.isEmpty()) item { Note(t("mobile.notifications.empty")) }
                 items(list, key = { it.id }) { alert ->
                     AlertRow(alert, isNew = alert.id > newAbove, server = alert.serverId?.let { names[it] ?: it }, now = now) { open(alert) }
                     StartRequestButtons(vm, alert, now)

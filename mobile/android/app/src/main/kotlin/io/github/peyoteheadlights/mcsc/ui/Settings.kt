@@ -346,7 +346,7 @@ private fun DeviceAlertsGroup(vm: AppViewModel, chosen: DeviceAlerts) {
 }
 
 /** The shared list from PC settings, or this phone's own choice of alerts
- * (kept with this sign-in on the PC; lock screen and the Alerts tab alike). */
+ * (kept with this sign-in on the PC; lock screen and the Notifications tab alike). */
 @Composable
 private fun DeviceAlertsCard(vm: AppViewModel, chosen: DeviceAlerts) {
     val on = chosen.events.filterValues { it }.keys

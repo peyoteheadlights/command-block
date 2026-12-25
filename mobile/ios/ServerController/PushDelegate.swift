@@ -42,7 +42,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
         Task { @MainActor in PushDelegate.gotAddress?(nil) }
     }
 
-    // While the app is open its Alerts tab already shows the alert.
+    // While the app is open its Notifications tab already shows the alert.
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         [.list]
     }

@@ -32,7 +32,7 @@ struct NotificationsView: View {
                 }
                 if model.alertState.alerts.isEmpty {
                     Section {
-                        Text(model.t("mobile.alerts.empty"))
+                        Text(model.t("mobile.notifications.empty"))
                             .padding(.vertical, 8)
                     }
                 } else {
@@ -62,7 +62,7 @@ struct NotificationsView: View {
             .refreshable {
                 await model.syncAlerts()
             }
-            .navigationTitle(model.t(compact ? "mobile.tab.notifications" : "mobile.alerts.title"))
+            .navigationTitle(model.t("mobile.tab.notifications"))
             .navigationBarTitleDisplayMode(compact ? .inline : .automatic)
             .toolbar {
                 if compact {

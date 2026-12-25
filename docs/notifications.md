@@ -126,7 +126,7 @@ extra (h2, hpack and hyperframe: about 0.55 MB installed).
 gets the shared list above. In the phone apps' **Settings → Lock-screen
 alerts** (the desktop app: **Your account**) a device can pick its own; the
 choice is kept with that device's sign-in on the agent and applies to its
-lock-screen alerts and its Alerts tab.
+lock-screen alerts and its Notifications tab.
 
 ## Choosing events
 
