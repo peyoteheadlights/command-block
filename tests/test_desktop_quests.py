@@ -391,8 +391,10 @@ def test_a_starter_set_button_turns_its_features_on(qapp, quests_page):
 
     named(page, QtWidgets.QPushButton, "Turn on the Kids starter set").click()
     ctx = core.servers["survival"]
-    wait_for_window(qapp, lambda: "daily_rewards" in roleplay.turned_on(ctx))
-    assert {"money", "titles", "events"} <= roleplay.turned_on(ctx)
+    # the agent turns the set's features on one at a time
+    wait_for_window(
+        qapp, lambda: {"money", "daily_rewards", "titles", "events"} <= roleplay.turned_on(ctx)
+    )
     assert "bounties" not in roleplay.turned_on(ctx)
 
 
