@@ -1054,6 +1054,8 @@ def test_marks_move_a_mod_to_players_only_and_back(qapp, agent_http, tmp_path):
     wait_for(qapp, lambda: "faithful.zip was added for players." in page.note.text(), 20)
     assert (players / "faithful.zip").is_file()
 
+    # the list is built again after the add, so wait for the row's button
+    wait_for(qapp, lambda: can(page, "Move to the server", "Minimap"))
     row_button(page, "Move to the server", "Minimap").click()
     wait_for(qapp, lambda: "Minimap is now marked Both." in page.note.text(), 20)
     assert (folder / "map.jar").is_file()
