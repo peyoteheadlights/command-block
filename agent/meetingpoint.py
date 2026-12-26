@@ -43,6 +43,7 @@ from . import downloads
 from .config import meeting_point_url
 from .databridge import Bridge
 from .events import Event
+from .security.auth import meeting_key
 
 log = logging.getLogger("msc.meetingpoint")
 # The WebSocket library writes every header (the PC secret) and every message
@@ -75,6 +76,8 @@ MAX_CHANNELS = 6  # TCP connections per app, like a web browser's 6 per site
 WAITING_SECONDS = 120.0  # a session that hasn't connected by now never will
 QUIET_SECONDS = 300.0  # a connected app with no open connection this long is gone
 SWEEP_EVERY = 15.0
+KEYS_EVERY = 5.0  # how often the list of apps to let in is checked
+MAX_KEYS = 200  # the meeting point refuses a longer list
 STEADY_SECONDS = 60.0  # a socket up this long counts as working: the wait starts over
 OUTAGE_SECONDS = 600.0  # not connected this long: the owner is told once
 
@@ -288,6 +291,9 @@ class MeetingPoint:
         self._told_day: Any = None
         self._down_since: float | None = None
         self._told_down = False
+        self._keys_sent: tuple[Any, list[str]] | None = (
+            None  # (socket, hashes) the meeting point has
+        )
 
     def status(self) -> dict[str, Any]:
         connected = sum(1 for s in self.sessions.values() if s.connected)
@@ -308,6 +314,7 @@ class MeetingPoint:
         self._tasks = [
             asyncio.create_task(self._run(url), name="meeting-point"),
             asyncio.create_task(self._sweep(), name="meeting-point-sweep"),
+            asyncio.create_task(self._keys_loop(), name="meeting-point-keys"),
         ]
 
     async def stop(self) -> None:
@@ -389,6 +396,40 @@ class MeetingPoint:
                 wait = FIRST_WAIT
             await asyncio.sleep(random.uniform(wait / 2, wait))
             wait = min(wait * 2, MAX_WAIT)
+
+    def _app_keys(self) -> list[str]:
+        """The SHA-256 of the app key of each app this PC lets in through
+        the meeting point: signed-in apps, open invites, the owner's other PCs
+        and the pairing code on show (see meeting_key)."""
+        core = self.core
+        digests = core.auth.meeting_digests()
+        digests += [
+            str(pc["body"].get("sync_key_hash") or "")
+            for pc in core.auth.records.all("pc")
+            if pc["key"] != core.auth.records.pc
+        ]
+        from .pairing import open_pairing_key
+
+        digests.append(open_pairing_key() or "")
+        keys = {hashlib.sha256(meeting_key(d).encode()).hexdigest() for d in digests if d}
+        return sorted(keys)[:MAX_KEYS]
+
+    async def _keys_loop(self) -> None:
+        """Tells the meeting point which apps to let in, when it changes and
+        on every new connection. An app that isn't listed is turned away
+        before it costs a connection or gets a TURN login."""
+        while True:
+            ws = self._ws
+            if ws is not None:
+                try:
+                    keys = await asyncio.to_thread(self._app_keys)
+                except Exception as exc:  # a database that is busy; the next pass tries again
+                    log.warning("The list of apps couldn't be made (%s)", type(exc).__name__)
+                    keys = None
+                if keys is not None and self._keys_sent != (ws, keys):
+                    await self._send({"type": "keys", "hashes": keys})
+                    self._keys_sent = (ws, keys)
+            await asyncio.sleep(KEYS_EVERY)
 
     async def _send(self, message: dict[str, Any]) -> None:
         ws = self._ws

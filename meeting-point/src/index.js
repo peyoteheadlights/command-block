@@ -5,7 +5,12 @@
 // app and the PC talk to each other directly (or through TURN), not through here.
 //
 // Each PC id gets its own Durable Object (a PcRoom). It stores only the hash
-// of the PC's secret and today's count: never IP addresses, offers or candidates.
+// of the PC's secret, the hashes of the app keys its agent accepts, and
+// today's count: never IP addresses, offers or candidates.
+//
+// An app sends its app key (made from its sign-in, see agent/meetingpoint.py)
+// and is only let in when the PC's agent listed that key, so nobody who just
+// knows a PC id can use up its connections or get TURN logins.
 import { DurableObject } from "cloudflare:workers";
 import { LIMITS } from "./config.js";
 import { iceServersFor } from "./turn.js";
@@ -14,8 +19,9 @@ const ROUTE = /^\/v1\/pc\/([^/]+)\/(agent|app)$/;
 const PC_ID = /^[a-z2-7]{26}$/; // 128 random bits in base32
 const SECRET = /^[A-Za-z0-9_-]{43}$/; // 256 random bits in base64url
 const SESSION = /^[0-9a-f]{32}$/;
+const APP_KEY = /^[0-9a-f]{64}$/; // an HMAC-SHA256 in hex, and its SHA-256 in the "keys" list
 const APP_SENDS = new Set(["offer", "candidate", "bye"]);
-const AGENT_SENDS = new Set(["answer", "candidate", "bye"]);
+const AGENT_SENDS = new Set(["answer", "candidate", "bye", "keys"]);
 const DAY_MS = 86_400_000;
 
 const text = (status, body) => new Response(body, { status });
@@ -28,7 +34,8 @@ export default {
     if (!PC_ID.test(pcId)) return text(400, "Bad PC id");
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return text(426, "WebSocket only");
 
-    // Used for this one check and then dropped: never passed on or stored.
+    // Used for these checks and then dropped: never stored. NewPcs keeps a
+    // count per address in memory for the day, to slow down made-up PCs.
     const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
     // Agents connect rarely, and a first connect stores a new PC, so they get a lower limit.
     const checks = [env.PER_IP.limit({ key: ip }), env.PER_PC.limit({ key: `${role}:${pcId}` })];
@@ -36,14 +43,20 @@ export default {
     const results = await Promise.all(checks);
     if (results.some((r) => !r.success)) return text(429, "Too many requests, try again in a minute");
 
-    const headers = new Headers({ Upgrade: "websocket" });
-    if (role === "agent") {
-      const secret = request.headers.get("Authorization")?.match(/^Bearer (\S+)$/)?.[1];
-      if (!secret || !SECRET.test(secret)) return text(401, "Bad PC secret");
-      headers.set("Authorization", `Bearer ${secret}`);
-    }
+    const bearer = request.headers.get("Authorization")?.match(/^Bearer (\S+)$/)?.[1];
+    if (role === "agent" && !(bearer && SECRET.test(bearer))) return text(401, "Bad PC secret");
+    if (role === "app" && !(bearer && APP_KEY.test(bearer))) return text(401, "Bad app key");
+    const headers = new Headers({ Upgrade: "websocket", Authorization: `Bearer ${bearer}` });
     const room = env.PC.get(env.PC.idFromName(pcId));
-    return room.fetch(`https://room/${role}?pc=${pcId}`, { headers });
+    const url = `https://room/${role}?pc=${pcId}`;
+    const res = await room.fetch(url, { headers });
+    if (res.status !== 409) return res;
+    // A PC id seen for the first time: only a few new PCs per address a day.
+    if (!(await env.NEW_PCS.get(env.NEW_PCS.idFromName("all")).claim(ip))) {
+      return text(429, "Too many new PCs from this address today");
+    }
+    headers.set("New-PC", "yes");
+    return room.fetch(url, { headers });
   },
 };
 
@@ -85,7 +98,7 @@ export class PcRoom extends DurableObject {
   async fetch(request) {
     const url = new URL(request.url);
     const pcId = url.searchParams.get("pc");
-    return url.pathname === "/agent" ? this.agentJoins(request, pcId) : this.appJoins(pcId);
+    return url.pathname === "/agent" ? this.agentJoins(request, pcId) : this.appJoins(request, pcId);
   }
 
   agent() {
@@ -97,7 +110,9 @@ export class PcRoom extends DurableObject {
     const hash = await sha256Hex(secret);
     const saved = await this.ctx.storage.get("hash");
     if (saved === undefined) {
-      // First time this PC id is seen: it belongs to whoever holds this secret.
+      // First time this PC id is seen: it belongs to whoever holds this
+      // secret, once the Worker has counted it as a new PC.
+      if (request.headers.get("New-PC") !== "yes") return text(409, "New PC");
       await this.ctx.storage.put("hash", hash);
     } else if (!sameHash(saved, hash)) {
       return text(401, "Wrong PC secret");
@@ -114,7 +129,12 @@ export class PcRoom extends DurableObject {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  async appJoins(pcId) {
+  async appJoins(request, pcId) {
+    const key = request.headers.get("Authorization").slice("Bearer ".length);
+    const keys = (await this.ctx.storage.get("keys")) ?? [];
+    if (!keys.includes(await sha256Hex(key))) {
+      return refuse(this.ctx, { type: "unknown_app" }, 4003, "This PC doesn't know this app");
+    }
     const agent = this.agent();
     if (!agent) return refuse(this.ctx, { type: "offline" }, 4004, "PC not connected");
 
@@ -223,10 +243,17 @@ export class PcRoom extends DurableObject {
     if (!message || typeof message !== "object" || Array.isArray(message) || !allowed.has(message.type)) {
       return isAgent ? ws.close(1008, "Message not allowed") : this.endApp(ws, 1008, "Message not allowed");
     }
-    return isAgent ? this.fromAgent(message, data) : this.fromApp(ws, message);
+    return isAgent ? this.fromAgent(ws, message, data) : this.fromApp(ws, message);
   }
 
-  fromAgent(message, data) {
+  async fromAgent(ws, message, data) {
+    if (message.type === "keys") {
+      const { hashes } = message;
+      if (!Array.isArray(hashes) || hashes.length > LIMITS.appKeys || !hashes.every((h) => typeof h === "string" && APP_KEY.test(h))) {
+        return ws.close(1008, "Bad keys");
+      }
+      return this.ctx.storage.put("keys", hashes);
+    }
     if (typeof message.session !== "string" || !SESSION.test(message.session)) return;
     const app = this.ctx.getWebSockets(`s:${message.session}`)[0];
     if (!app || app.readyState !== WebSocket.OPEN) return; // that app has gone already
@@ -282,5 +309,24 @@ export class PcRoom extends DurableObject {
     } else {
       await this.ctx.storage.deleteAll();
     }
+  }
+}
+
+// Counts new PC ids per address for today, in memory only: never written to
+// storage, and gone when Cloudflare unloads it, which only makes it more lenient.
+export class NewPcs extends DurableObject {
+  day = "";
+  counts = new Map();
+
+  claim(ip) {
+    const today = utcDay(Date.now());
+    if (today !== this.day || this.counts.size >= 100_000) {
+      this.day = today;
+      this.counts.clear();
+    }
+    const used = this.counts.get(ip) ?? 0;
+    if (used >= LIMITS.newPcsPerIpPerDay) return false;
+    this.counts.set(ip, used + 1);
+    return true;
   }
 }

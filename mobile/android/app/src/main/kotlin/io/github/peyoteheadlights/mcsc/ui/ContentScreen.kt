@@ -60,6 +60,7 @@ import io.github.peyoteheadlights.mcsc.core.Display
 import io.github.peyoteheadlights.mcsc.core.DownloadLinks
 import io.github.peyoteheadlights.mcsc.core.IconCache
 import io.github.peyoteheadlights.mcsc.core.Install
+import io.github.peyoteheadlights.mcsc.core.LiveReload
 import io.github.peyoteheadlights.mcsc.core.Mod
 import io.github.peyoteheadlights.mcsc.core.ModFit
 import io.github.peyoteheadlights.mcsc.core.ModChecks
@@ -90,6 +91,7 @@ import io.github.peyoteheadlights.mcsc.core.StillFit
 import io.github.peyoteheadlights.mcsc.core.Tone
 import io.github.peyoteheadlights.mcsc.core.UpdateAll
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /** A question waiting for "yes": its title, words and button. */
@@ -105,6 +107,13 @@ private fun controlsFor(vm: AppViewModel, serverId: String, failed: Boolean): Co
     ui?.status?.let { return Controls(it.label, it.can) }
     val row = vm.servers.list.firstOrNull { it.id == serverId } ?: return Controls(null, emptyList())
     return Controls(row.label, row.can)
+}
+
+/** How a change can go while the server runs: Reload live and/or Install and restart. Empty when stopped. */
+private fun waysFor(vm: AppViewModel, content: ContentPages, mod: Mod? = null): List<String> {
+    val controls = controlsFor(vm, content.serverId, content.mods.problem != null)
+    val changes = Content.changes(vm.canDo(Permissions.MODS_MANAGE), controls.label, controls.can)
+    return Content.ways(changes, vm.technical, content.mods.value?.liveReload, controls.can, vm.canControl(), mod)
 }
 
 /**
@@ -188,8 +197,9 @@ private fun LazyListScope.modsList(vm: AppViewModel, serverId: String, content: 
     val changes = Content.changes(vm.canDo(Permissions.MODS_MANAGE), controls.label, controls.can)
     val busy = content.busy
     val idle = busy == null
+    val ways = waysFor(vm, content)
 
-    item { ChangesCard(vm, serverId, changes, controls, ask) }
+    item { ChangesCard(vm, serverId, changes, controls, ways, read.value?.liveReload, ask) }
     item { TaskNote(content, serverId) }
     item { SaidNote(content.said) }
 
@@ -271,7 +281,7 @@ private fun LazyListScope.modsList(vm: AppViewModel, serverId: String, content: 
     }
     if (kind != ContentKind.PACKS) playersOnly(vm, content, list.playerOnly, list.playerOnlyOptions, kind, changes, ask)
 
-    if (changes == Changes.READY) {
+    if (changes == Changes.READY || ways.isNotEmpty()) {
         item { SectionTitle(t("mobile.content.search_title")) }
         item { SearchCard(vm, content, list.minecraftVersion, vm.server[serverId]?.status?.serverTypeName) }
         foundList(vm, content)
@@ -571,7 +581,7 @@ private fun Choice(title: String, choices: List<Pair<String, String>>, picked: S
 
 /** Why changes are off now, with Stop right here while the server runs. */
 @Composable
-private fun ChangesCard(vm: AppViewModel, serverId: String, changes: Changes, controls: Controls, ask: (ContentAsk) -> Unit) {
+private fun ChangesCard(vm: AppViewModel, serverId: String, changes: Changes, controls: Controls, ways: List<String>, live: LiveReload?, ask: (ContentAsk) -> Unit) {
     val colors = LocalColors.current
     val strings = vm.strings
     when (changes) {
@@ -580,6 +590,8 @@ private fun ChangesCard(vm: AppViewModel, serverId: String, changes: Changes, co
         Changes.UNKNOWN -> Note(t("mobile.content.state_unknown"), color = colors.warning, modifier = Modifier.padding(top = 8.dp))
         Changes.STOP_FIRST -> Card(Modifier.padding(top = 8.dp)) {
             Note(t("mobile.content.stop_first"), color = colors.text, modifier = Modifier.padding(top = 10.dp))
+            if ("restart" in ways) Note(t("mods.live.or_restart"), color = colors.text2)
+            live?.takeIf { vm.technical && it.canInstall }?.reason?.let { Note(it, color = colors.text3) }
             if (Content.canStopHere(controls.can, vm.canControl())) {
                 val busy = vm.server[serverId]?.busyAction
                 Presses(
@@ -652,10 +664,13 @@ private fun ModCard(vm: AppViewModel, content: ContentPages, mod: Mod, changes: 
         Content.held(strings, mod)?.let { Note(it, color = colors.text3) }
         if (vm.technical) Note(Content.technical(strings, mod), color = colors.text3)
         if (changes != Changes.NOT_ALLOWED) {
-            val ready = changes == Changes.READY && idle
+            val ways = waysFor(vm, content, mod)
+            val ready = (changes == Changes.READY || ways.isNotEmpty()) && idle
             Presses(
                 listOfNotNull(
-                    Press(t(if (mod.enabled) "mods.turn_off" else "mods.turn_on"), { content.setEnabled(mod, !mod.enabled, strings) }, enabled = ready),
+                    Press(t(if (mod.enabled) "mods.turn_off" else "mods.turn_on"), {
+                        content.withWay(ways) { how -> content.setEnabled(mod, !mod.enabled, strings, how) }
+                    }, enabled = ready),
                     Press(t("mods.update"), { content.askUpdate(mod) }, enabled = ready).takeIf { mod.updateAvailable != null },
                     Press(t("mobile.content.versions"), { content.showVersions(mod) }, enabled = idle).takeIf { mod.modId.isNotBlank() },
                     Press(t("mods.remove"), { content.askRemove(mod, strings) }, danger = true, enabled = ready),
@@ -819,8 +834,12 @@ private fun ModIcon(icons: IconCache, url: String?) {
 private fun AddFiles(vm: AppViewModel, content: ContentPages, kind: ContentKind) {
     val strings = vm.strings
     val pickJar = rememberFilePicker { file ->
-        if (Content.accepts(kind, file.name)) content.uploadMod(file, strings)
-        else content.tell(Said(strings.t("mobile.content.wrong_file", "kind" to Content.JAR), good = false))
+        if (Content.accepts(kind, file.name)) {
+            val ways = if (file.name.lowercase().endsWith(".jar")) waysFor(vm, content) else emptyList()
+            content.withWay(ways) { how -> content.uploadMod(file, strings, how = how) }
+        } else {
+            content.tell(Said(strings.t("mobile.content.wrong_file", "kind" to Content.JAR), good = false))
+        }
     }
     val pickPack = rememberFilePicker { file ->
         if (Content.accepts(kind, file.name, modpack = true)) content.inspectModpack(file, strings)
@@ -973,12 +992,12 @@ private fun ContentDialogs(vm: AppViewModel, content: ContentPages, onChangeType
         val needed = r.impact.dependents.map { d -> strings.t("mods.needed_by", "name" to d.name, "requires" to (d.requires ?: strings.t("value.unknown"))) }
         val body = (needed.ifEmpty { listOf(strings.t("mods.not_needed")) } + listOfNotNull(r.impact.warning, strings.t("mods.remove_kept"))).joinToString("\n")
         Confirm(strings.t("mods.remove_title", "name" to r.mod.name), body, strings.t("mods.remove"), danger = true,
-            onConfirm = { content.remove(strings) }, onDismiss = content::cancelRemove)
+            onConfirm = { content.withWay(waysFor(vm, content, r.mod)) { how -> content.remove(strings, how) } }, onDismiss = content::cancelRemove)
     }
     content.updating?.let { mod ->
         val body = Content.change(strings, mod.version, mod.updateAvailable?.latestVersion) + "\n" + strings.t("mods.update_archived")
         Confirm(strings.t("mods.update_title", "name" to mod.name), body, strings.t("mods.update"), danger = false,
-            onConfirm = { content.update(strings) }, onDismiss = content::cancelUpdate)
+            onConfirm = { content.withWay(waysFor(vm, content, mod)) { how -> content.update(strings, how) } }, onDismiss = content::cancelUpdate)
     }
     content.versions?.let { v -> VersionsDialog(vm, content, v, ask) }
     content.plan?.let { UpdateAllDialog(vm, content) }
@@ -993,7 +1012,9 @@ private fun ContentDialogs(vm: AppViewModel, content: ContentPages, onChangeType
     content.modLink?.let { read ->
         Question(strings.t("desktop.mods.link_pick", "name" to (read.name ?: read.repo.orEmpty())), confirm = null, onConfirm = {}, onDismiss = content::closeLink) {
             Text(t("desktop.mods.link_pick_body"))
-            for (file in read.files) Item(ModChecks.linkFile(strings, file), onClick = { content.addLinkFile(file, strings) })
+            for (file in read.files) {
+                Item(ModChecks.linkFile(strings, file), onClick = { content.withWay(waysFor(vm, content)) { how -> content.addLinkFile(file, strings, how = how) } })
+            }
         }
     }
     content.unknown?.let { u ->
@@ -1001,6 +1022,33 @@ private fun ContentDialogs(vm: AppViewModel, content: ContentPages, onChangeType
         Confirm(strings.t("desktop.mods.unknown_title"), body, strings.t("desktop.mods.unknown_add"), danger = true,
             onConfirm = { content.addUnknown(strings) }, onDismiss = content::cancelUnknown)
     }
+    RunningDialogs(content)
+}
+
+/** Reload live or Install and restart, with the warning; then the restart countdown, which can still be cancelled. */
+@Composable
+private fun RunningDialogs(content: ContentPages) {
+    content.choice?.let { choice ->
+        Question(t("mods.live.title"), confirm = null, onConfirm = {}, onDismiss = content::cancelChoice) {
+            Text(t("mods.live.warning"))
+            for (way in choice.ways) {
+                Item(t(if (way == "live") "mods.live.reload" else "mods.live.restart"), onClick = { content.chose(way) })
+            }
+        }
+    }
+    val left = content.restartIn ?: return
+    LaunchedEffect(left) {
+        delay(1000)
+        content.tick()
+    }
+    Confirm(
+        title = t("confirm.restart_countdown", "seconds" to left.toString()),
+        body = t("confirm.restart_countdown_body"),
+        confirm = t("confirm.restart_now"),
+        danger = false,
+        onConfirm = { content.tick(now = true) },
+        onDismiss = content::cancelChoice,
+    )
 }
 
 /** A sheet-like question: a title, scrolling words, and one button plus Cancel. */
@@ -1613,7 +1661,7 @@ private fun InstallDialog(vm: AppViewModel, content: ContentPages) {
     Question(
         strings.t("mods.install_title"),
         confirm = strings.t("mods.install_confirm").takeIf { version != null },
-        onConfirm = { content.install(withDeps, strings) },
+        onConfirm = { content.withWay(waysFor(vm, content)) { how -> content.install(withDeps, strings, how) } },
         onDismiss = content::closeProject,
     ) {
         Loading(read)

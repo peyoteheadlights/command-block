@@ -100,6 +100,7 @@ class AgentClient:
         self.http = http  # None until the agent could be reached (see connect)
         self.place = place  # which PC, for its saved sign-in
         self.token: str | None = None
+        self.invite: str | None = None  # an invite being joined, before its sign-in
         self.ssl: ssl.SSLContext | None = None  # the pinned certificate, for the live feed
         self.address: tuple[str, int, str, bool] | None = None
         self.extras: dict[str, str] = {}  # the pairing link's extras (link_extras)
@@ -117,16 +118,19 @@ class AgentClient:
         tls: bool = True,
         extras: dict[str, str] | None = None,
         token: str | None = None,
+        invite: str | None = None,
     ):
         """A client for the agent at host:port (``extras``: see link_extras).
         If the agent isn't running yet, the certificate is checked on the
         first request instead, so the window can open and say so. A saved
-        ``token`` goes in before that, so the meeting point's way can be direct."""
+        ``token`` goes in before that, so the meeting point's way can be direct;
+        an ``invite`` lets the meeting point's way in before there is a sign-in."""
         place = "this PC" if host == "127.0.0.1" else host or (extras or {}).get("id", "")
         client = cls(None, place)
         client.address = (host, port, fingerprint or "", tls)
         client.extras = extras or {}
         client.token = token
+        client.invite = invite
         try:
             client.reach()
         except Unreachable:
@@ -202,12 +206,16 @@ class AgentClient:
     def _tunnel_port(self) -> int:
         """The meeting point's way: a port here that leads to the PC."""
         from agent.meetingclient import MeetingError, Tunnel, WrongPC
+        from agent.security.auth import token_hash
 
         if self.tunnel is not None and self.tunnel.working:
             return self.tunnel.port
         self._close_tunnel()
         extras = self.extras
-        self.tunnel = Tunnel(extras["mp"], extras["id"], extras["ca"], self.token)
+        link_key = extras.get("key") or (token_hash(self.invite) if self.invite else None)
+        self.tunnel = Tunnel(
+            extras["mp"], extras["id"], extras["ca"], self.token, link_key=link_key
+        )
         try:
             return self.tunnel.open()
         except WrongPC as exc:

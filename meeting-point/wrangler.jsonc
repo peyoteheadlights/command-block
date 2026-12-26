@@ -10,9 +10,15 @@
   "observability": { "enabled": false, "logs": { "enabled": false, "invocation_logs": false } },
   "logpush": false,
   "durable_objects": {
-    "bindings": [{ "name": "PC", "class_name": "PcRoom" }]
+    "bindings": [
+      { "name": "PC", "class_name": "PcRoom" },
+      { "name": "NEW_PCS", "class_name": "NewPcs" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PcRoom"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["PcRoom"] },
+    { "tag": "v2", "new_sqlite_classes": ["NewPcs"] }
+  ],
   // Counted in Cloudflare's memory for a minute, never stored.
   "ratelimits": [
     { "name": "PER_IP", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } },

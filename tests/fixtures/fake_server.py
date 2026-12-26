@@ -15,6 +15,7 @@ import json
 import os
 import sys
 import time
+from decimal import Decimal
 
 
 def configured(key: str) -> str:
@@ -82,6 +83,104 @@ INVENTORY: dict[tuple[str, str], int] = {}  # (player, item id) -> count, from "
 # Game rules, answered like Minecraft's /gamerule: a few of each kind.
 GAME_RULES: dict[str, str] = {"keepInventory": "false", "mobGriefing": "true", "spawnRadius": "10"}
 IPS: set[tuple[str, str]] = set()  # (player or "", address): an IP whitelist add-on's list
+TEAMS: set[str] = set()  # teams made with "team add"
+# The scoreboard: objective -> its display name, and (objective, holder) -> score.
+OBJECTIVES: dict[str, str] = {}
+SCORES: dict[tuple[str, str], int] = {}
+LIST_SLOT: list[str] = []  # the objective shown in the player list
+# EssentialsX's balances: a player has one once they joined. ECO_ADDS off makes
+# "eco give" answer without adding, like a plugin that lost the payment.
+ESSENTIALS: dict[str, Decimal] = {}
+ECO_ADDS = [True]
+# The Origins mod's picks: player -> origin id. ORIGIN_SETS off makes
+# "origin set" answer without setting, like a mod that lost the pick.
+ORIGINS: dict[str, str] = {}
+ORIGIN_SETS = [True]
+
+
+def money(amount: Decimal) -> str:
+    return f"${amount:,.2f}"
+
+
+def essentials(parts: list[str]) -> str | None:
+    """EssentialsX's English answers to eco give and balance."""
+    if parts[:2] == ["eco", "give"] and len(parts) == 4:
+        name = parts[2]
+        if name not in ESSENTIALS:
+            return "Player not found."
+        if ECO_ADDS[0]:
+            ESSENTIALS[name] += Decimal(parts[3])
+        return f"{money(Decimal(parts[3]))} added to {name} account. New balance: {money(ESSENTIALS[name])}"
+    if parts[0] == "balance" and len(parts) == 2:
+        if parts[1] not in ESSENTIALS:
+            return "Player not found."
+        return f"Balance of {parts[1]}: {money(ESSENTIALS[parts[1]])}"
+    return None
+
+
+def origins(parts: list[str], players: list[str]) -> str | None:
+    """Origins' English answers to origin set and origin get."""
+    if len(parts) < 3 or parts[2] != "origins:origin":
+        return None
+    name = parts[1]
+    if name not in players:
+        return "No player was found"
+    if parts[0] == "set" and len(parts) == 4:
+        if not parts[3].startswith("origins:"):
+            return f"Unknown origin: {parts[3]}"
+        if ORIGIN_SETS[0]:
+            ORIGINS[name] = parts[3]
+        shown = parts[3].split(":")[-1].title()
+        return f"Set origin of {name} in layer Origin to {shown}."
+    if parts[0] == "get" and len(parts) == 3:
+        origin = ORIGINS.get(name, "origins:empty")
+        return f"{name} has the following Origin: {origin.split(':')[-1].title()} ({origin})"
+    return None
+
+
+def scoreboard(parts: list[str]) -> str | None:
+    """The lines vanilla 1.13+ prints for the scoreboard commands coins use."""
+    if parts[:2] == ["objectives", "add"] and len(parts) >= 4:
+        if parts[2] in OBJECTIVES:
+            return "An objective already exists by that name"
+        OBJECTIVES[parts[2]] = json.loads(" ".join(parts[4:])) if len(parts) > 4 else parts[2]
+        return f"Created new objective [{OBJECTIVES[parts[2]]}]"
+    if parts[:2] == ["objectives", "modify"] and len(parts) >= 5 and parts[3] == "displayname":
+        if parts[2] not in OBJECTIVES:
+            return f"Unknown scoreboard objective '{parts[2]}'"
+        OBJECTIVES[parts[2]] = json.loads(" ".join(parts[4:]))
+        return f"Changed the display name of [{parts[2]}] to [{OBJECTIVES[parts[2]]}]"
+    if parts[:3] == ["objectives", "setdisplay", "list"] and len(parts) == 4:
+        if parts[3] not in OBJECTIVES:
+            return f"Unknown scoreboard objective '{parts[3]}'"
+        if LIST_SLOT == [parts[3]]:
+            return "Nothing changed. That display slot is already showing that objective"
+        LIST_SLOT[:] = [parts[3]]
+        return f"Set display slot list to show objective [{OBJECTIVES[parts[3]]}]"
+    if parts[:2] == ["objectives", "remove"] and len(parts) == 3:
+        if parts[2] not in OBJECTIVES:
+            return f"Unknown scoreboard objective '{parts[2]}'"
+        shown = OBJECTIVES.pop(parts[2])
+        for key in [k for k in SCORES if k[0] == parts[2]]:
+            del SCORES[key]
+        if LIST_SLOT == [parts[2]]:
+            LIST_SLOT.clear()
+        return f"Removed objective [{shown}]"
+    if parts[0] == "players" and len(parts) >= 4 and parts[1] in ("get", "add", "remove"):
+        holder, objective = parts[2], parts[3]
+        if objective not in OBJECTIVES:
+            return f"Unknown scoreboard objective '{objective}'"
+        shown = OBJECTIVES[objective]
+        if parts[1] == "get":
+            if (objective, holder) not in SCORES:
+                return f"Can't get value of {objective} for {holder}; none is set"
+            return f"{holder} has {SCORES[(objective, holder)]} [{shown}]"
+        amount = int(parts[4])
+        now = SCORES.get((objective, holder), 0) + (amount if parts[1] == "add" else -amount)
+        SCORES[(objective, holder)] = now
+        way = "Added {} to" if parts[1] == "add" else "Removed {} from"
+        return f"{way.format(amount)} [{shown}] for {holder} (now {now})"
+    return None
 
 
 def read_list(which: str) -> list[dict]:
@@ -191,6 +290,12 @@ def player_command(cmd: str, players: list[str]) -> str | None:
         if name in players:
             players.remove(name)
         return f"Banned {name}: {reason}"
+    if word == "scoreboard" and len(parts) >= 3:
+        return scoreboard(parts[1:])
+    if word in ("eco", "balance"):
+        return essentials(parts)
+    if word == "origin":
+        return origins(parts[1:], players)
     # Quest rewards and the "bring items" count (clear with 0 takes nothing).
     if word == "give" and len(parts) == 4:
         if parts[1] not in players:
@@ -210,6 +315,34 @@ def player_command(cmd: str, players: list[str]) -> str | None:
         if not held:
             return f"No items were found on player {parts[1]}"
         return f"Found {held} matching item(s) on player {parts[1]}"
+    # Titles (a team with a prefix) and Boss events (a summon next to a player).
+    if word == "team" and len(parts) >= 3 and parts[1] == "add":
+        if parts[2] in TEAMS:
+            return "A team already exists by that name"
+        TEAMS.add(parts[2])
+        return f"Created team [{' '.join(parts[3:]).strip(chr(34))}]"
+    if word == "team" and len(parts) == 3 and parts[1] == "remove":
+        if parts[2] not in TEAMS:
+            return f"Unknown team '{parts[2]}'"
+        TEAMS.discard(parts[2])
+        return f"Removed team [{parts[2]}]"
+    if word == "team" and len(parts) >= 5 and parts[1] == "modify":
+        if parts[2] not in TEAMS:
+            return f"Unknown team '{parts[2]}'"
+        return f"Team prefix set to {' '.join(parts[4:])}"
+    if word == "team" and len(parts) == 4 and parts[1] == "join":
+        if parts[2] not in TEAMS:
+            return f"Unknown team '{parts[2]}'"
+        return f"Added {parts[3]} to team [{parts[2]}]"
+    if word == "execute" and parts[1] == "at" and parts[3:5] == ["run", "summon"]:
+        if parts[2] not in players:
+            return "No entity was found"
+        name = parts[5].split(":")[-1].replace("_", " ").title()
+        return f"Summoned new {name}"
+    if word == "attribute" and len(parts) == 6 and parts[3:5] == ["base", "set"]:
+        if parts[1] not in players:
+            return "No entity was found"
+        return f"Base value for attribute {parts[2]} for entity {parts[1]} set to {parts[5]}"
     if word == "pardon" and len(parts) == 2:
         name = parts[1]
         entries = read_list("banned")
@@ -384,6 +517,7 @@ def main() -> int:
             # "fakejoin Name", or "fakejoin Name <uuid>" for a second account.
             name, _, uuid = cmd.split(" ", 1)[1].partition(" ")
             players.append(name)
+            ESSENTIALS.setdefault(name, Decimal(0))
             out(
                 stamp(
                     "User Authenticator #1",
@@ -403,6 +537,19 @@ def main() -> int:
         if cmd.startswith("fakeline "):
             # A line of the server's own, like a death or an advancement.
             out(stamp("Server thread", "INFO", cmd.split(" ", 1)[1]))
+            continue
+        if cmd.startswith("fakeeco "):
+            # "fakeeco Name 5" sets an EssentialsX balance; "fakeeco loses"
+            # / "fakeeco works" make eco give lose the payment or not.
+            words = cmd.split(" ")[1:]
+            if words[0] in ("loses", "works"):
+                ECO_ADDS[0] = words[0] == "works"
+            else:
+                ESSENTIALS[words[0]] = Decimal(words[1])
+            continue
+        if cmd.startswith("fakeorigins "):
+            # "fakeorigins loses" / "fakeorigins works": origin set loses the pick or not.
+            ORIGIN_SETS[0] = cmd.split(" ")[1] == "works"
             continue
         if cmd.startswith("fakeitem "):
             # "fakeitem Name minecraft:diamond 5": what the player carries.

@@ -176,11 +176,17 @@ class AgentClient(
         tunnel?.takeIf { it.working }?.let { return it.port }
         closeTunnel()
         if (closed) throw NoWayException(AgentException.Unreachable())
-        val made = MeetingPointTunnel(pairing.meetingPoint!!, pairing.pcId!!, pairing.ca!!, rtc!!, baseClient, token = token)
+        val made = MeetingPointTunnel(pairing.meetingPoint!!, pairing.pcId!!, pairing.ca!!, rtc!!, baseClient, token = token, key = ::meetingDigest)
         tunnel = made
         if (closed) made.close() // close() came while this was being made
         return made.open()
     }
+
+    /** An invite being opened, before its sign-in: the meeting point lets it in. */
+    @Volatile var invite: String? = null
+
+    private fun meetingDigest(): String? =
+        (token() ?: invite)?.let { MeetingPointTunnel.sha256(it.toByteArray()) } ?: pairing.key
 
     private fun closeTunnel() {
         tunnel?.close()
@@ -963,9 +969,10 @@ class AgentClient(
     /** "On all servers": who needs each mod on every server this account sees. */
     suspend fun modSides(): ModSides = get("/api/mod-sides", ModSides.serializer())
 
-    /** Turns a mod or plugin on or off without removing it. */
-    suspend fun setModEnabled(serverId: String, filename: String, enabled: Boolean): ModChanged =
-        call(post("${server(serverId)}/mods/${if (enabled) "enable" else "disable"}", fileBody(filename)), ModChanged.serializer())
+    /** Turns a mod or plugin on or off without removing it. [how] is for a running
+     *  server: "live" (PlugManX reloads it) or "restart" (stop, change, start). */
+    suspend fun setModEnabled(serverId: String, filename: String, enabled: Boolean, how: String? = null): ModChanged =
+        call(post("${server(serverId)}/mods/${if (enabled) "enable" else "disable"}", fileBody(filename, how)), ModChanged.serializer(), slow = how != null)
 
     /** Server, Players or Both. Players moves the jar out of the mods folder. */
     suspend fun setModSide(serverId: String, filename: String, side: String): ModSideChanged {
@@ -1001,13 +1008,14 @@ class AgentClient(
         get("${server(serverId)}/mods/impact?filename=${path(filename)}", ModImpact.serializer())
 
     /** Removes a mod; its file is kept so it can be put back. */
-    suspend fun removeMod(serverId: String, filename: String): ModRemoved =
-        call(post("${server(serverId)}/mods/remove", fileBody(filename)), ModRemoved.serializer())
+    suspend fun removeMod(serverId: String, filename: String, how: String? = null): ModRemoved =
+        call(post("${server(serverId)}/mods/remove", fileBody(filename, how)), ModRemoved.serializer(), slow = how != null)
 
-    suspend fun updateMod(serverId: String, filename: String, versionId: String?): ModUpdated {
+    suspend fun updateMod(serverId: String, filename: String, versionId: String?, how: String? = null): ModUpdated {
         val body = buildJsonObject {
             put("filename", filename)
             put("version_id", versionId)
+            if (how != null) put("how", how)
         }
         return call(post("${server(serverId)}/mods/update", body), ModUpdated.serializer(), slow = true)
     }
@@ -1124,11 +1132,12 @@ class AgentClient(
     suspend fun modProject(serverId: String, slug: String): ModProject =
         get("${server(serverId)}/mods/project/${path(slug)}", ModProject.serializer())
 
-    suspend fun installMod(serverId: String, slug: String, versionId: String?, withDependencies: Boolean): ModInstalled {
+    suspend fun installMod(serverId: String, slug: String, versionId: String?, withDependencies: Boolean, how: String? = null): ModInstalled {
         val body = buildJsonObject {
             put("project", slug)
             put("version_id", versionId)
             put("install_dependencies", withDependencies)
+            if (how != null) put("how", how)
         }
         return call(post("${server(serverId)}/mods/install", body), ModInstalled.serializer(), slow = true)
     }
@@ -1145,8 +1154,8 @@ class AgentClient(
 
     /** Adds a mod or plugin file (.jar) picked on the phone. A file no site lists is
      *  refused with a "confirm" problem (the warning) until [confirm] is true. */
-    suspend fun uploadMod(serverId: String, file: PickedFile, confirm: Boolean = false): ModUploaded =
-        call(upload("${server(serverId)}/mods/upload?confirm=$confirm", file), ModUploaded.serializer(), slow = true)
+    suspend fun uploadMod(serverId: String, file: PickedFile, confirm: Boolean = false, how: String? = null): ModUploaded =
+        call(upload("${server(serverId)}/mods/upload?confirm=$confirm${if (how != null) "&how=$how" else ""}", file), ModUploaded.serializer(), slow = true)
 
     /** What a pasted link offers: a GitHub release's files, or "download it in your browser".
      *  Nothing is downloaded. */
@@ -1154,10 +1163,11 @@ class AgentClient(
         call(post("${server(serverId)}/mods/link", buildJsonObject { put("url", url) }), ModLink.serializer(), slow = true)
 
     /** Adds the picked file of a read link; refused with a "confirm" problem like [uploadMod]. */
-    suspend fun addModLink(serverId: String, versionId: String, confirm: Boolean = false): ModUploaded {
+    suspend fun addModLink(serverId: String, versionId: String, confirm: Boolean = false, how: String? = null): ModUploaded {
         val body = buildJsonObject {
             put("version_id", versionId)
             put("confirm", confirm)
+            if (how != null) put("how", how)
         }
         return call(post("${server(serverId)}/mods/link/add", body), ModUploaded.serializer(), slow = true)
     }
@@ -1676,6 +1686,86 @@ class AgentClient(
     suspend fun turnDownIdea(serverId: String, ideaId: Long): QuestsPage =
         call(request("${server(serverId)}/quests/suggestions/$ideaId").delete().build(), QuestsPage.serializer())
 
+    suspend fun dismissSuggested(serverId: String, key: String): QuestsPage =
+        call(post("${server(serverId)}/quests/suggested/dismiss", buildJsonObject { put("key", key) }), QuestsPage.serializer())
+
+    suspend fun giveGuide(serverId: String, on: Boolean): QuestsPage = call(
+        request("${server(serverId)}/quests/guide").put(buildJsonObject { put("on", on) }.toBody()).build(),
+        QuestsPage.serializer(),
+    )
+
+    /** New words for a guide section; null only marks it looked at, "" goes back to Command Block's words. */
+    suspend fun editGuide(serverId: String, key: String, text: String?): QuestsPage = call(
+        request("${server(serverId)}/quests/guide/sections/${path(key)}").put(buildJsonObject { put("text", text) }.toBody()).build(),
+        QuestsPage.serializer(),
+    )
+
+    suspend fun letPlayersSuggest(serverId: String, on: Boolean): QuestsPage = call(
+        request("${server(serverId)}/quests/ideas").put(buildJsonObject { put("on", on) }.toBody()).build(),
+        QuestsPage.serializer(),
+    )
+
+    /** Turns a Roleplay feature on (with [mod], one of its options) or off. Turning on may
+     * only bring back a download card; turning off can take a while when files are removed. */
+    suspend fun turnFeature(serverId: String, key: String, on: Boolean, mod: String? = null): QuestsPage = call(
+        request("${server(serverId)}/quests/features/${path(key)}").put(buildJsonObject { put("on", on); put("mod", mod) }.toBody()).build(),
+        QuestsPage.serializer(),
+        slow = true,
+    )
+
+    /** Downloads what a feature's card lists, then turns it on. */
+    suspend fun installFeature(serverId: String, key: String, card: String): QuestsPage = call(
+        post("${server(serverId)}/quests/features/${path(key)}/install", buildJsonObject { put("card", card) }),
+        QuestsPage.serializer(),
+        slow = true,
+    )
+
+    /** Mod used: without [confirm] only the preview (and a card) comes back; [mod] null is the feature's own. */
+    suspend fun swapFeature(serverId: String, key: String, mod: String?, card: String?, confirm: Boolean): QuestsPage = call(
+        post(
+            "${server(serverId)}/quests/features/${path(key)}/swap",
+            buildJsonObject { put("mod", mod); put("card", card); put("confirm", confirm) },
+        ),
+        QuestsPage.serializer(),
+        slow = true,
+    )
+
+    /** Ticks a starter set's features; may bring back a card for the whole set. */
+    suspend fun applySet(serverId: String, key: String): QuestsPage =
+        call(post("${server(serverId)}/quests/sets/${path(key)}", JsonObject(emptyMap())), QuestsPage.serializer())
+
+    suspend fun installSet(serverId: String, key: String, card: String): QuestsPage = call(
+        post("${server(serverId)}/quests/sets/${path(key)}/install", buildJsonObject { put("card", card) }),
+        QuestsPage.serializer(),
+        slow = true,
+    )
+
+    suspend fun saveMoney(serverId: String, name: String, dailyCap: Int, shop: Boolean): QuestsPage = call(
+        request("${server(serverId)}/quests/money")
+            .put(buildJsonObject { put("name", name.trim()); put("daily_cap", dailyCap); put("shop", shop) }.toBody()).build(),
+        QuestsPage.serializer(),
+    )
+
+    /** Moves every player's coins to [source]; only asked after the owner confirmed. */
+    suspend fun moveMoney(serverId: String, source: String): QuestsPage = call(
+        post("${server(serverId)}/quests/money/source", buildJsonObject { put("source", source); put("confirm", true) }),
+        QuestsPage.serializer(),
+        slow = true,
+    )
+
+    suspend fun summonBoss(serverId: String, boss: String, player: String): QuestsPage = call(
+        post("${server(serverId)}/quests/bosses", buildJsonObject { put("boss", boss); put("player", player.trim()) }),
+        QuestsPage.serializer(),
+    )
+
+    /** The races, their body from [Community.racesBody]. */
+    suspend fun saveRaces(serverId: String, body: JsonObject): QuestsPage =
+        call(request("${server(serverId)}/quests/races").put(body.toBody()).build(), QuestsPage.serializer())
+
+    /** Lets a player pick their race again. */
+    suspend fun resetRace(serverId: String, uuid: String): QuestsPage =
+        call(request("${server(serverId)}/quests/races/picks/${path(uuid)}").delete().build(), QuestsPage.serializer())
+
     suspend fun questEvents(serverId: String): EventsPage = get("${server(serverId)}/quests/events", EventsPage.serializer())
 
     /** A new Community event or poll; the body from [Community.eventBody] or [Community.pollBody]. */
@@ -1780,7 +1870,10 @@ class AgentClient(
 
     private fun post(path: String, body: JsonObject): Request = request(path).post(body.toBody()).build()
 
-    private fun fileBody(filename: String) = buildJsonObject { put("filename", filename) }
+    private fun fileBody(filename: String, how: String? = null) = buildJsonObject {
+        put("filename", filename)
+        if (how != null) put("how", how)
+    }
 
     /** A file picked on the phone, sent as a form upload. */
     private fun upload(path: String, file: PickedFile, progress: ((Long, Long?) -> Unit)? = null): Request {

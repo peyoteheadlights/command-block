@@ -193,6 +193,38 @@ final class CommunityTests: XCTestCase {
         XCTAssertEqual(Community.setupServers(try self.guild(servers: "[]"), servers: ["solo"]), ["solo"])
     }
 
+    func testSuggestedQuestsReadWithTheirKeyAndFormValues() throws {
+        XCTAssertTrue(try quests().suggested.isEmpty)
+        let page = try decode(QuestsPage.self, #"""
+            {"suggested": [{"key": "advancement|gems:king", "title": "Earn Gem King", "details": "Do it",
+             "kind": "advancement", "goal": "gems:king", "count": 1, "repeat": "once", "from": "Gems"}]}
+            """#)
+        let s = try XCTUnwrap(page.suggested.first)
+        XCTAssertEqual(s.key, "advancement|gems:king")
+        XCTAssertEqual([s.kind, s.goal, s.from, s.repeatEvery], ["advancement", "gems:king", "Gems", "once"])
+    }
+
+    func testThePlayerGuideReadsWithItsSectionsAndWhyItCantBeGiven() throws {
+        XCTAssertFalse(try quests().playerGuide.on)
+        let page = try decode(QuestsPage.self, #"""
+            {"player_guide": {"on": true, "why_not": null, "sections": [
+             {"key": "quests", "title": "Quests", "text": "Be kind", "generated": "Welcome", "edited": true, "review": false},
+             {"key": "money", "title": "Money", "text": "Coins", "generated": "Coins", "edited": false, "review": true}]}}
+            """#)
+        let guide = page.playerGuide
+        XCTAssertTrue(guide.on)
+        XCTAssertNil(guide.whyNot)
+        XCTAssertEqual(guide.sections.map(\.key), ["quests", "money"])
+        XCTAssertTrue(guide.sections[0].edited && guide.sections[1].review)
+        let bedrock = try decode(QuestsPage.self, #"{"player_guide": {"on": false, "why_not": "No book"}}"#)
+        XCTAssertEqual(bedrock.playerGuide.whyNot, "No book")
+    }
+
+    func testPlayerQuestIdeasReadAsOffUnlessTheAgentSaysOn() throws {
+        XCTAssertFalse(try quests().playerIdeas)
+        XCTAssertTrue(try decode(QuestsPage.self, #"{"player_ideas": true}"#).playerIdeas)
+    }
+
     func testAServerThatCantCheckEveryKindSaysSo() throws {
         let hint = Community.goalHint(s, kind: "playtime", kinds: try quests().kinds)
         XCTAssertTrue(hint.hasSuffix(s.t("quests.limited_kinds")))
@@ -317,6 +349,154 @@ final class CommunityTests: XCTestCase {
         }
     }
 
+    // The Roleplay part of GET /quests (agent/quests.py) on a plugins server.
+    private func roleplay() throws -> QuestsPage {
+        try decode(QuestsPage.self, #"""
+        {"quests": [], "kinds": ["stat", "job"], "guide": "plugins", "crossplay": true,
+         "features": [
+           {"key": "money", "name": "Coins", "state": "on", "built_in": true},
+           {"key": "jobs", "name": "Jobs", "state": "on", "mods": ["Jobs Reborn"],
+            "options": [{"key": "jobs_reborn", "name": "Jobs Reborn", "state": "in_use"}],
+            "swap": {"uses": "jobs_reborn", "to": [{"key": null, "name": "Built in"}], "not_moved": ["Alex"]}},
+           {"key": "magic", "name": "Magic", "state": "greyed", "reason": "Needs plugins.", "locked": "Only the owner can."},
+           {"key": "titles", "name": "Titles", "state": "off"}],
+         "sets": [{"key": "rpg", "name": "RPG", "features": ["jobs", "magic"]}],
+         "money": {"name": "Gold", "daily_cap": 500, "max_reward": 1000, "max_cap": 5000, "rename_locked": null},
+         "economy": {"source": "coins", "sources": [{"key": "essentials", "name": "EssentialsX", "reason": null}]},
+         "races": {"races": [{"key": "elf", "name": "Elf", "stats": {"speed": 10}}], "most": 20,
+                   "stats": [{"key": "speed", "name": "Speed"}], "picks": [{"uuid": "u1", "player": "Sam", "race": "elf"}]},
+         "cards": [{"player": "Sam", "name": "Aria", "class": "Ranger"}],
+         "jobs": ["miner", "farmer"], "skills": [], "spells": [],
+         "rewards": [{"id": 7, "title": "Diamonds", "value": "{\"kind\": \"money\", \"amount\": 50}", "state": "failed", "answer": "Sam was offline."}],
+         "card": {"id": "c1", "name": "Jobs", "mods": [{"name": "Jobs Reborn", "size": "2 MB", "license": "GPL-3.0",
+                  "source": "SpigotMC", "loaders": "Paper", "java_only": true}], "already_here": ["Vault"]},
+         "preview": {"feature": "jobs", "players": [{"player": "Sam", "before": "Miner 5", "after": "Miner 4", "note": "rounded down"}],
+                     "paused": ["Dig deep"], "backup": "before-swap.zip"}}
+        """#)
+    }
+
+    func testTheRoleplayPartIsReadWithAFeatureOnOnlyWhenItsStateSaysSo() throws {
+        let page = try roleplay()
+        XCTAssertEqual(page.on, ["money", "jobs"])
+        let jobs = page.features[1]
+        XCTAssertEqual(jobs.swap?.notMoved, ["Alex"])
+        XCTAssertNil(jobs.swap?.to.first?.key)
+        XCTAssertEqual(page.features[2].locked, "Only the owner can.")
+        XCTAssertEqual(page.money.name, "Gold")
+        XCTAssertEqual(page.money.maxCap, 5000)
+        XCTAssertEqual(page.cards.first?.role, "Ranger")
+        XCTAssertEqual(page.races.races.first?.stats["speed"], 10)
+        XCTAssertEqual(page.card?.mods.first?.javaOnly, true)
+        XCTAssertTrue(page.crossplay)
+    }
+
+    func testAQuestOnlyGivesTheRoleplayRewardsWhoseFeatureIsOnInTheirLimits() throws {
+        let page = try roleplay()
+        var form = QuestForm()
+        form.title = "Dig"
+        form.kind = "stat"
+        form.goal = "mined stone"
+        form.money = 5000
+        form.rewardTitle = "  Digger  "
+        form.job = "miner"
+        form.jobXp = 20
+        form.jobBoost = 50
+        form.jobMinutes = 500
+        form.spell = "fireball"
+        guard case .array(let rewards)? = Community.questBody(form, page: page)["rewards"] else { return XCTFail("no rewards") }
+        // Titles and magic are off here, so neither is sent.
+        XCTAssertEqual(rewards.map { r -> String in
+            if case .object(let o) = r, case .string(let kind)? = o["kind"] { return kind }
+            return ""
+        }, ["money", "job_xp", "job_pay_boost"])
+        XCTAssertEqual(rewards[0], .object(["kind": .string("money"), "amount": .number(1000)]))
+        guard case .object(let boost) = rewards[2] else { return XCTFail("no boost") }
+        XCTAssertEqual(boost["minutes"], .number(120))
+        // The agent takes a pay boost from 10% up.
+        form.jobBoost = 5
+        guard case .array(let low)? = Community.questBody(form, page: page)["rewards"], case .object(let small) = low[2] else { return XCTFail("no boost") }
+        XCTAssertEqual(small["percent"], .number(10))
+        // With nothing on, no Roleplay reward leaves the phone.
+        XCTAssertEqual(Community.questBody(form)["rewards"], .array([]))
+    }
+
+    func testAJobQuestsHintNamesTheJobsThisServerHas() throws {
+        let page = try roleplay()
+        let hint = Community.goalHint(s, kind: "job", kinds: page.kinds, names: page.jobs)
+        XCTAssertTrue(hint.contains("miner, farmer"), hint)
+    }
+
+    func testAWaitingRewardSaysWhatItIsItsStateAndWhatTheServerAnswered() throws {
+        let line = Community.waitingLine(s, try XCTUnwrap(try roleplay().rewards.first), roles: [:])
+        XCTAssertTrue(line.hasPrefix("Diamonds: "), line)
+        XCTAssertTrue(line.contains(s.t("quests.reward_state.failed")), line)
+        XCTAssertTrue(line.hasSuffix("Sam was offline."), line)
+        // A reward the phone can't read still shows its quest and state.
+        let broken = Community.waitingLine(s, try decode(WaitingReward.self, #"{"id": 1, "title": "X", "value": "not json"}"#), roles: [:])
+        XCTAssertTrue(broken.hasPrefix("X: "), broken)
+    }
+
+    func testTheDownloadCardAndTheSwapPreviewSayWhatWillHappenBeforeAnythingIsDone() throws {
+        let page = try roleplay()
+        let card = Community.cardWords(s, try XCTUnwrap(page.card))
+        for words in ["Jobs Reborn", "GPL-3.0", s.t("quests.card.java_only"), "Vault"] { XCTAssertTrue(card.contains(words), words) }
+        let swap = Community.swapWords(s, try XCTUnwrap(page.preview), card: page.card)
+        for words in ["before-swap.zip", "Sam", "(rounded down)", "Dig deep", "Jobs Reborn"] { XCTAssertTrue(swap.contains(words), words) }
+    }
+
+    func testRacesSendOnlyRowsWithANameOrKeyAndOnlyStatsThatMove() {
+        let body = Community.racesBody(
+            [Race(key: "elf", name: " Elf ", stats: ["speed": 10, "health": 0]), Race(name: "  "), Race(key: "dwarf")],
+            nameTagOnly: true
+        )
+        guard case .array(let races)? = body["races"] else { return XCTFail("no races") }
+        XCTAssertEqual(races, [
+            .object(["key": .string("elf"), "name": .string("Elf"), "stats": .object(["speed": .number(10)])]),
+            .object(["key": .string("dwarf"), "name": .string(""), "stats": .object([:])]),
+        ])
+        XCTAssertEqual(body["name_tag_only"], .bool(true))
+    }
+
+    func testTheRoleplayActionsCallTheAgentsQuestRoutes() async throws {
+        let c = client()
+        let page = "{\"quests\": []}"
+        func check(_ i: Int, _ method: String, _ path: String, _ sent: String? = nil) {
+            XCTAssertEqual(StubAgent.requests[i].request.httpMethod, method, path)
+            XCTAssertEqual(StubAgent.requests[i].request.url?.path, path)
+            if let sent { XCTAssertEqual(body(i), sent, path) }
+        }
+        StubAgent.json(page)
+        _ = try await c.turnFeature(serverId: "survival", key: "money", on: true)
+        check(0, "PUT", "/api/servers/survival/quests/features/money", "{\"mod\":null,\"on\":true}")
+        StubAgent.json(page)
+        _ = try await c.installFeature(serverId: "survival", key: "jobs", card: "c1")
+        check(1, "POST", "/api/servers/survival/quests/features/jobs/install", "{\"card\":\"c1\"}")
+        StubAgent.json(page)
+        _ = try await c.swapFeature(serverId: "survival", key: "jobs", mod: nil, card: nil, confirm: false)
+        check(2, "POST", "/api/servers/survival/quests/features/jobs/swap", "{\"card\":null,\"confirm\":false,\"mod\":null}")
+        StubAgent.json(page)
+        _ = try await c.applySet(serverId: "survival", key: "rpg")
+        check(3, "POST", "/api/servers/survival/quests/sets/rpg")
+        StubAgent.json(page)
+        _ = try await c.installSet(serverId: "survival", key: "rpg", card: "c2")
+        check(4, "POST", "/api/servers/survival/quests/sets/rpg/install", "{\"card\":\"c2\"}")
+        StubAgent.json(page)
+        _ = try await c.saveMoney(serverId: "survival", name: " Gold ", dailyCap: 500, shop: true)
+        check(5, "PUT", "/api/servers/survival/quests/money", "{\"daily_cap\":500,\"name\":\"Gold\",\"shop\":true}")
+        StubAgent.json(page)
+        _ = try await c.moveMoney(serverId: "survival", source: "essentials")
+        check(6, "POST", "/api/servers/survival/quests/money/source", "{\"confirm\":true,\"source\":\"essentials\"}")
+        StubAgent.json(page)
+        _ = try await c.summonBoss(serverId: "survival", boss: "dragon", player: " Sam ")
+        check(7, "POST", "/api/servers/survival/quests/bosses", "{\"boss\":\"dragon\",\"player\":\"Sam\"}")
+        StubAgent.json(page)
+        _ = try await c.saveRaces(serverId: "survival", body: Community.racesBody([], nameTagOnly: false))
+        check(8, "PUT", "/api/servers/survival/quests/races")
+        StubAgent.json(page)
+        _ = try await c.resetRace(serverId: "survival", uuid: "u1")
+        check(9, "DELETE", "/api/servers/survival/quests/races/picks/u1")
+    }
+
     func testEveryWordTheCommunityScreensUseIsInTheTable() {
         var keys: [String] = ["mobile.start_request.started", "mobile.start_request.said_no", "page.quests", "mobile.quests.last_day_hint",
                               "mobile.quests.when_hint", "mobile.discord.hint", "mobile.discord.token_hint"]
@@ -325,6 +505,12 @@ final class CommunityTests: XCTestCase {
         keys += Community.EVENT_KINDS.map { "game_events.kind.\($0)" }
         keys += Community.REMINDERS.map { "discord.reminders.\($0)" }
         keys += (Community.SHARED_CHANNELS + Community.SERVER_CHANNELS).map { "discord.kind.\($0)" }
+        keys += ["off", "on", "greyed"].map { "quests.feature.\($0)" }
+        keys += ["offered", "greyed", "unknown", "in_use"].map { "quests.option.\($0)" }
+        keys += ["waiting", "sending", "sent", "failed"].map { "quests.reward_state.\($0)" }
+        keys += ["vanilla", "plugins", "mods", "bedrock"].map { "quests.guide.\($0)" }
+        keys += ["title", "uses", "move", "not_moved", "preview_title", "preview_body", "player", "paused", "confirm", "done"].map { "quests.swap.\($0)" }
+        keys += ["roleplay", "quests", "events"].map { "quests.part.\($0)" }
         for key in keys { XCTAssertTrue(s.has(key), key) }
     }
 }

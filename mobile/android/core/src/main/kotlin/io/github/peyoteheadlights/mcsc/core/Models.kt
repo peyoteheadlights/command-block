@@ -329,6 +329,6 @@ object Permissions {
     const val SERVERS_MANAGE = "servers.manage"
     const val FILES_BROWSE = "files.browse"
     const val WORLD_REPLACE = "world.replace"
-    /** "Quests and events": quests, events, polls and Level roles on a server. */
+    /** "Manage quests": quests, events, polls and Level roles on a server. */
     const val QUESTS_MANAGE = "quests.manage"
 }

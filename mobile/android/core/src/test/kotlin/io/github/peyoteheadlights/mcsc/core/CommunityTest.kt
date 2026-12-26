@@ -165,6 +165,43 @@ class CommunityTest {
     }
 
     @Test
+    fun `player quest ideas read as off unless the agent says on`() {
+        assertFalse(quests.playerIdeas)
+        assertTrue(json.decodeFromString(QuestsPage.serializer(), """{"player_ideas": true}""").playerIdeas)
+    }
+
+    @Test
+    fun `suggested quests read with their key and filled form values`() {
+        assertTrue(quests.suggested.isEmpty())
+        val page = json.decodeFromString(
+            QuestsPage.serializer(),
+            """{"suggested": [{"key": "advancement|gems:king", "title": "Earn Gem King", "details": "Do it",
+               "kind": "advancement", "goal": "gems:king", "count": 1, "repeat": "once", "from": "Gems"}]}""",
+        )
+        val s = page.suggested.single()
+        assertEquals("advancement|gems:king", s.key)
+        assertEquals(listOf("advancement", "gems:king", "Gems"), listOf(s.kind, s.goal, s.from))
+    }
+
+    @Test
+    fun `the player guide reads with its sections and why it can't be given`() {
+        assertFalse(quests.playerGuide.on)
+        val page = json.decodeFromString(
+            QuestsPage.serializer(),
+            """{"player_guide": {"on": true, "why_not": null, "sections": [{"key": "quests", "title": "Quests",
+               "text": "Be kind", "generated": "Welcome", "edited": true, "review": false},
+               {"key": "money", "title": "Money", "text": "Coins", "generated": "Coins", "edited": false, "review": true}]}}""",
+        )
+        val guide = page.playerGuide
+        assertTrue(guide.on)
+        assertEquals(null, guide.whyNot)
+        assertEquals(listOf("quests", "money"), guide.sections.map { it.key })
+        assertTrue(guide.sections[0].edited && guide.sections[1].review)
+        val bedrock = json.decodeFromString(QuestsPage.serializer(), """{"player_guide": {"on": false, "why_not": "No book"}}""")
+        assertEquals("No book", bedrock.playerGuide.whyNot)
+    }
+
+    @Test
     fun `a server that can't check every kind says so`() {
         val hint = Community.goalHint(strings, "playtime", quests.kinds)
         assertTrue(hint.endsWith(strings.t("quests.limited_kinds")))
@@ -286,12 +323,187 @@ class CommunityTest {
         }
     }
 
+    // The Roleplay part of GET /quests (agent/quests.py) on a plugins server.
+    private val roleplay = AgentJson.decodeFromString(
+        QuestsPage.serializer(),
+        """{"quests": [], "kinds": ["stat", "job"], "guide": "plugins", "crossplay": true,
+            "features": [
+              {"key": "money", "name": "Coins", "state": "on", "built_in": true},
+              {"key": "jobs", "name": "Jobs", "state": "on", "mods": ["Jobs Reborn"],
+               "options": [{"key": "jobs_reborn", "name": "Jobs Reborn", "state": "in_use"}],
+               "swap": {"uses": "jobs_reborn", "to": [{"key": null, "name": "Built in"}], "not_moved": ["Alex"]}},
+              {"key": "magic", "name": "Magic", "state": "greyed", "reason": "Needs plugins.", "locked": "Only the owner can."},
+              {"key": "titles", "name": "Titles", "state": "off"}],
+            "sets": [{"key": "rpg", "name": "RPG", "features": ["jobs", "magic"]}],
+            "money": {"name": "Gold", "daily_cap": 500, "max_reward": 1000, "max_cap": 5000, "rename_locked": null},
+            "economy": {"source": "coins", "sources": [{"key": "essentials", "name": "EssentialsX", "reason": null}]},
+            "races": {"races": [{"key": "elf", "name": "Elf", "stats": {"speed": 10}}], "most": 20,
+                      "stats": [{"key": "speed", "name": "Speed"}], "picks": [{"uuid": "u1", "player": "Sam", "race": "elf"}]},
+            "cards": [{"player": "Sam", "name": "Aria", "class": "Ranger"}],
+            "jobs": ["miner", "farmer"], "skills": [], "spells": [],
+            "rewards": [{"id": 7, "title": "Diamonds", "value": "{\"kind\": \"money\", \"amount\": 50}", "state": "failed", "answer": "Sam was offline."}],
+            "card": {"id": "c1", "name": "Jobs", "mods": [{"name": "Jobs Reborn", "size": "2 MB", "license": "GPL-3.0",
+                     "source": "SpigotMC", "loaders": "Paper", "java_only": true}], "already_here": ["Vault"]},
+            "preview": {"feature": "jobs", "players": [{"player": "Sam", "before": "Miner 5", "after": "Miner 4", "note": "rounded down"}],
+                        "paused": ["Dig deep"], "backup": "before-swap.zip"}}""",
+    )
+
+    @Test
+    fun `the Roleplay part of the page is read, with a feature on only when its state says so`() {
+        assertEquals(setOf("money", "jobs"), roleplay.on)
+        val jobs = roleplay.features[1]
+        assertEquals(listOf("Alex"), jobs.swap!!.notMoved)
+        assertNull(jobs.swap!!.to.single().key)
+        assertEquals("Only the owner can.", roleplay.features[2].locked)
+        assertEquals("Gold", roleplay.money.name)
+        assertEquals(5000, roleplay.money.maxCap)
+        assertEquals("Ranger", roleplay.cards.single().role)
+        assertEquals(10, roleplay.races.races.single().stats["speed"])
+        assertTrue(roleplay.card!!.mods.single().javaOnly)
+        assertTrue(roleplay.crossplay)
+    }
+
+    @Test
+    fun `a quest only gives the Roleplay rewards whose feature is on, in their limits`() {
+        val form = QuestForm(title = "Dig", kind = "stat", goal = "mined stone", money = 5000, rewardTitle = "  Digger  ",
+            job = "miner", jobXp = 20, jobBoost = 50, jobMinutes = 500, spell = "fireball")
+        val rewards = Community.questBody(form, roleplay)["rewards"]!!.jsonArray.map { it.jsonObject }
+        val kinds = rewards.map { it["kind"]!!.jsonPrimitive.content }
+        // Titles and magic are off here, so neither is sent.
+        assertEquals(listOf("money", "job_xp", "job_pay_boost"), kinds)
+        assertEquals("1000", rewards[0]["amount"].toString())
+        assertEquals("120", rewards[2]["minutes"].toString())
+        // The agent takes a pay boost from 10% up.
+        val low = Community.questBody(form.copy(jobBoost = 5), roleplay)["rewards"]!!.jsonArray[2].jsonObject
+        assertEquals("10", low["percent"].toString())
+        // With nothing on, no Roleplay reward leaves the phone.
+        assertTrue(Community.questBody(form)["rewards"]!!.jsonArray.isEmpty())
+    }
+
+    @Test
+    fun `a job quest's hint names the jobs this server has`() {
+        val hint = Community.goalHint(strings, "job", roleplay.kinds, roleplay.jobs)
+        assertTrue(hint, hint.contains("miner, farmer"))
+    }
+
+    @Test
+    fun `a waiting reward says what it is, its state and what the server answered`() {
+        val line = Community.waitingLine(strings, roleplay.rewards.single(), emptyMap())
+        assertTrue(line, line.startsWith("Diamonds: "))
+        assertTrue(line, line.contains(strings.t("quests.reward_state.failed")))
+        assertTrue(line, line.endsWith("Sam was offline."))
+        // A reward the phone can't read still shows its quest and state.
+        val broken = Community.waitingLine(strings, WaitingReward(1, title = "X", value = "not json"), emptyMap())
+        assertTrue(broken, broken.startsWith("X: "))
+    }
+
+    @Test
+    fun `the download card and the swap preview say what will happen before anything is done`() {
+        val card = Community.cardWords(strings, roleplay.card!!)
+        assertTrue(card, card.contains("Jobs Reborn"))
+        assertTrue(card, card.contains("GPL-3.0"))
+        assertTrue(card, card.contains(strings.t("quests.card.java_only")))
+        assertTrue(card, card.contains("Vault"))
+        val swap = Community.swapWords(strings, roleplay.preview!!, roleplay.card)
+        assertTrue(swap, swap.contains("before-swap.zip"))
+        assertTrue(swap, swap.contains("Sam"))
+        assertTrue(swap, swap.contains("(rounded down)"))
+        assertTrue(swap, swap.contains("Dig deep"))
+        assertTrue(swap, swap.contains("Jobs Reborn"))
+    }
+
+    @Test
+    fun `races send only rows with a name or key, and only stats that move`() {
+        val body = Community.racesBody(
+            listOf(Race("elf", " Elf ", mapOf("speed" to 10, "health" to 0)), Race(name = "  "), Race("dwarf", "")),
+            nameTagOnly = true,
+        )
+        val races = body["races"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(2, races.size)
+        assertEquals("Elf", races[0]["name"]!!.jsonPrimitive.content)
+        assertEquals(setOf("speed"), races[0]["stats"]!!.jsonObject.keys)
+        assertEquals("dwarf", races[1]["key"]!!.jsonPrimitive.content)
+        assertEquals("true", body["name_tag_only"].toString())
+    }
+
+    @Test
+    fun `the Roleplay actions call the agent's quest routes`() {
+        TestAgent().use { agent ->
+            val c = client(agent)
+            val page = """{"quests": []}"""
+            fun next() = agent.server.takeRequest()
+            runBlocking {
+                agent.server.enqueue(agent.json(page))
+                c.turnFeature("survival", "money", on = true)
+                next().let {
+                    assertEquals("PUT", it.method)
+                    assertEquals("/api/servers/survival/quests/features/money", it.path)
+                    assertEquals("""{"on":true,"mod":null}""", it.body.readUtf8())
+                }
+                agent.server.enqueue(agent.json(page))
+                c.installFeature("survival", "jobs", "c1")
+                next().let {
+                    assertEquals("/api/servers/survival/quests/features/jobs/install", it.path)
+                    assertEquals("""{"card":"c1"}""", it.body.readUtf8())
+                }
+                agent.server.enqueue(agent.json(page))
+                c.swapFeature("survival", "jobs", null, null, confirm = false)
+                next().let {
+                    assertEquals("/api/servers/survival/quests/features/jobs/swap", it.path)
+                    assertEquals("""{"mod":null,"card":null,"confirm":false}""", it.body.readUtf8())
+                }
+                agent.server.enqueue(agent.json(page))
+                c.applySet("survival", "rpg")
+                assertEquals("/api/servers/survival/quests/sets/rpg", next().path)
+                agent.server.enqueue(agent.json(page))
+                c.installSet("survival", "rpg", "c2")
+                assertEquals("/api/servers/survival/quests/sets/rpg/install", next().path)
+                agent.server.enqueue(agent.json(page))
+                c.saveMoney("survival", " Gold ", 500, shop = true)
+                next().let {
+                    assertEquals("PUT", it.method)
+                    assertEquals("/api/servers/survival/quests/money", it.path)
+                    assertEquals("""{"name":"Gold","daily_cap":500,"shop":true}""", it.body.readUtf8())
+                }
+                agent.server.enqueue(agent.json(page))
+                c.moveMoney("survival", "essentials")
+                next().let {
+                    assertEquals("/api/servers/survival/quests/money/source", it.path)
+                    assertEquals("""{"source":"essentials","confirm":true}""", it.body.readUtf8())
+                }
+                agent.server.enqueue(agent.json(page))
+                c.summonBoss("survival", "dragon", " Sam ")
+                next().let {
+                    assertEquals("/api/servers/survival/quests/bosses", it.path)
+                    assertEquals("""{"boss":"dragon","player":"Sam"}""", it.body.readUtf8())
+                }
+                agent.server.enqueue(agent.json(page))
+                c.saveRaces("survival", Community.racesBody(emptyList(), nameTagOnly = false))
+                next().let {
+                    assertEquals("PUT", it.method)
+                    assertEquals("/api/servers/survival/quests/races", it.path)
+                }
+                agent.server.enqueue(agent.json(page))
+                c.resetRace("survival", "u1")
+                next().let {
+                    assertEquals("DELETE", it.method)
+                    assertEquals("/api/servers/survival/quests/races/picks/u1", it.path)
+                }
+            }
+        }
+    }
+
     @Test
     fun `every word the community screens use is in the table`() {
         val keys = listOf("mobile.start_request.started", "mobile.start_request.said_no", "page.quests", "mobile.quests.last_day_hint", "mobile.quests.when_hint", "mobile.discord.hint", "mobile.discord.token_hint") +
             Community.KINDS.map { "quests.kind.$it" } + Community.REPEATS.map { "quests.repeat_pick.$it" } +
             Community.EVENT_KINDS.map { "game_events.kind.$it" } + Community.REMINDERS.map { "discord.reminders.$it" } +
-            (Community.SHARED_CHANNELS + Community.SERVER_CHANNELS).map { "discord.kind.$it" }
+            (Community.SHARED_CHANNELS + Community.SERVER_CHANNELS).map { "discord.kind.$it" } +
+            listOf("off", "on", "greyed").map { "quests.feature.$it" } + listOf("offered", "greyed", "unknown", "in_use").map { "quests.option.$it" } +
+            listOf("waiting", "sending", "sent", "failed").map { "quests.reward_state.$it" } +
+            listOf("vanilla", "plugins", "mods", "bedrock").map { "quests.guide.$it" } +
+            listOf("title", "uses", "move", "not_moved", "preview_title", "preview_body", "player", "paused", "confirm", "done").map { "quests.swap.$it" } +
+            listOf("roleplay", "quests", "events").map { "quests.part.$it" }
         for (key in keys) assertTrue(key, strings.has(key))
     }
 }

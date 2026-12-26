@@ -24,10 +24,12 @@ public struct Pairing: Codable, Equatable, Hashable, Sendable {
     public var ca: String?
     public var home: String?
     public var meetingPoint: String?
+    public var key: String? // the pairing key: lets this phone past the meeting point before it signs in
 
     public init(
         host: String, port: Int, fingerprint: String?, apiVersion: Int? = nil,
-        pcId: String? = nil, ca: String? = nil, home: String? = nil, meetingPoint: String? = nil
+        pcId: String? = nil, ca: String? = nil, home: String? = nil, meetingPoint: String? = nil,
+        key: String? = nil
     ) {
         self.host = host
         self.port = port
@@ -37,6 +39,7 @@ public struct Pairing: Codable, Equatable, Hashable, Sendable {
         self.ca = ca
         self.home = home
         self.meetingPoint = meetingPoint
+        self.key = key
     }
 
     public var origin: String {
@@ -145,7 +148,8 @@ public enum PairingLink {
             pcId: extra("id") { isPcId($0) ? $0 : nil },
             ca: extra("ca") { isHex64($0) ? $0.lowercased() : nil },
             home: extra("home") { isHomeAddress($0) ? $0 : nil },
-            meetingPoint: extra("mp", meetingPointUrl)
+            meetingPoint: extra("mp", meetingPointUrl),
+            key: extra("key") { isPairingKey($0) ? $0 : nil }
         )
     }
 
@@ -241,6 +245,14 @@ public enum PairingLink {
         let upper = v >= 65 && v <= 90
         let lower = v >= 97 && v <= 122
         return digit || upper || lower || c == "." || c == "-"
+    }
+
+    /// 43 characters of base64url, as agent/security/pairing.py makes it.
+    static func isPairingKey(_ text: String) -> Bool {
+        text.count == 43 && text.allSatisfy { c in
+            guard let v = c.asciiValue else { return false }
+            return (v >= 48 && v <= 57) || (v >= 65 && v <= 90) || (v >= 97 && v <= 122) || c == "-" || c == "_"
+        }
     }
 
     static func isHex64(_ text: String) -> Bool {

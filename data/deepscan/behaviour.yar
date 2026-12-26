@@ -78,3 +78,35 @@ rule hides_encoded_code
     condition:
         uint32be(0) == 0xCAFEBABE and any of them
 }
+
+rule can_shut_down_the_server
+{
+    meta:
+        words = "deepscan.rule.shuts_down"
+    strings:
+        // Whole entries of the class file's constant pool: a 01 tag, the
+        // length, then the text. So "exit" inside "onExit" doesn't count.
+        $system = { 01 00 10 6A 61 76 61 2F 6C 61 6E 67 2F 53 79 73 74 65 6D }       // java/lang/System
+        $runtime = { 01 00 11 6A 61 76 61 2F 6C 61 6E 67 2F 52 75 6E 74 69 6D 65 }  // java/lang/Runtime
+        $exit = { 01 00 04 65 78 69 74 }      // exit
+        $halt = { 01 00 04 68 61 6C 74 }      // halt
+        $int_void = { 01 00 04 28 49 29 56 }  // (I)V, a method that takes an int and returns nothing
+        // A class with "public static void main(String[])" is a command-line
+        // tool packed in the jar, and ending the process is normal there.
+        // WorldEdit, CoreProtect and Multiverse-Core all carry one.
+        $main = { 01 00 04 6D 61 69 6E }      // main
+        $main_args = { 01 00 16 28 5B 4C 6A 61 76 61 2F 6C 61 6E 67 2F 53 74 72 69 6E 67 3B 29 56 }  // ([Ljava/lang/String;)V
+        // Library classes whose whole job is ending the process: Guava's
+        // uncaught-error helper, Kotlin's exitProcess() and JUnit's. Many
+        // jars carry a copy, and the copy alone does nothing. Javassist's
+        // MapMaker has a field named "exit", which looks the same here.
+        $guava = "google/common/util/concurrent/UncaughtExceptionHandlers"
+        $kotlin = "kotlin/system/ProcessKt"
+        $junit = "junit/internal/RealSystem"
+        $javassist = "javassist/bytecode/stackmap/MapMaker"
+    condition:
+        uint32be(0) == 0xCAFEBABE and $int_void
+        and (($system and $exit) or ($runtime and ($exit or $halt)))
+        and not ($main and $main_args)
+        and not any of ($guava, $kotlin, $junit, $javassist)
+}

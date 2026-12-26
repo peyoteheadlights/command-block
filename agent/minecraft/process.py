@@ -23,6 +23,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import re
 import shutil
 import subprocess
 import time
@@ -39,6 +40,11 @@ from ..safechange import blocked_message, unfinished
 from . import cpu
 from .console import ConsoleBuffer, ConsoleLine, extract_signals
 from .state import NORMAL_REASONS, ExitReason, ServerState
+
+# Paper and Spigot start a plugin's console lines with its name: "[Essentials] ...".
+PLUGIN_TAG = re.compile(r"\[([A-Za-z0-9_.\-]{1,64})\] ")
+# Said when the server ended without Stop and without a crash report.
+STOPPED_BY_ITSELF = "The server stopped without Stop being pressed and left no crash report."
 
 if TYPE_CHECKING:
     from .java import JavaInfo
@@ -157,6 +163,7 @@ class MinecraftServer:
 
         self.signal_hook: Callable[..., Awaitable[Any]] | None = None  # PlayerTracker / metrics
         self.crash_hook: Callable[..., Awaitable[Any]] | None = None  # CrashReporter
+        self.plugin_names: Callable[[], set[str]] | None = None  # installed plugins' names
         # Set by the agent when it manages several servers: reasons this one
         # must not start now (another running server holds its port or
         # folder), and things worth a warning (the port looks busy).
@@ -1081,6 +1088,36 @@ class MinecraftServer:
         )
         return any(any(mk in ln.raw for mk in markers) for ln in self.console.tail(60))
 
+    def _last_plugin_seen(self) -> str | None:
+        """The installed plugin that last wrote to the console, from the
+        "[Name]" at the start of its line. None when no line names one."""
+        if not self.plugin_names:
+            return None
+        try:
+            names = {n.lower(): n for n in self.plugin_names() if n}
+        except Exception:
+            log.exception("could not list plugins")
+            return None
+        for line in reversed(self.console.tail(300)):
+            tag = PLUGIN_TAG.match(line.message) if line.source == "stdout" else None
+            if tag and tag.group(1).lower() in names:
+                return names[tag.group(1).lower()]
+        return None
+
+    def _stopped_by_itself(self) -> dict[str, Any]:
+        """What the stop event carries when nobody pressed Stop and there
+        is no crash report: a flag and the last plugin seen, if any. Empty
+        when someone typed stop in the console or in the game."""
+        for line in self.console.tail(300):
+            typed = line.source == "command" and line.raw.strip() in ("> stop", "> /stop")
+            if typed or "issued server command: /stop" in line.message:
+                return {}
+        plugin = self._last_plugin_seen()
+        message = STOPPED_BY_ITSELF
+        if plugin:
+            message += f" The last plugin in the log was {plugin}."
+        return {"stopped_by_itself": True, "last_plugin": plugin, "message": message}
+
     def _classify_exit(self, code: int | None) -> ExitReason:
         if self._stop_requested:
             return (
@@ -1126,6 +1163,7 @@ class MinecraftServer:
         self._emit_console(f"[agent] process {pid} exited with code {code} ({reason.value})")
 
         if reason in NORMAL_REASONS or reason in (ExitReason.FORCE_KILLED, ExitReason.UNKNOWN):
+            itself = self._stopped_by_itself() if reason == ExitReason.CLEAN_EXIT else {}
             self.started_at = None
             await self._set_state(
                 ServerState.OFFLINE,
@@ -1136,12 +1174,13 @@ class MinecraftServer:
             await self.bus.publish(
                 Event(
                     type="server_stopped",
-                    message="Server stopped",
+                    message=itself.pop("message", "Server stopped"),
                     data={
                         "exit_code": code,
                         "reason": reason.value,
                         "uptime": uptime,
                         "restart": restart_wanted,
+                        **itself,
                     },
                 )
             )
@@ -1182,10 +1221,15 @@ class MinecraftServer:
             except Exception:
                 log.exception("crash hook failed")
         crashed = reason == ExitReason.CRASH
+        message = "Server crashed" if crashed else "Server failed to start"
+        if crashed and not context.get("crash_report"):
+            itself = self._stopped_by_itself()
+            message = itself.pop("message", message)
+            context = {**context, **itself}
         await self.bus.publish(
             Event(
                 type="server_crashed",
-                message="Server crashed" if crashed else "Server failed to start",
+                message=message,
                 level="error",
                 data=context,
             )

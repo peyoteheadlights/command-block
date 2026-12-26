@@ -1,13 +1,17 @@
 package io.github.peyoteheadlights.companion.fabric;
 
 import com.mojang.authlib.GameProfile;
+import io.github.peyoteheadlights.companion.QuestEvents;
 import io.github.peyoteheadlights.companion.ServerSide;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.util.function.Consumer;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.networking.v1.FabricServerConfigurationPacketListenerImpl;
 import net.fabricmc.fabric.api.networking.v1.ServerConfigurationConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerConfigurationNetworking;
@@ -16,6 +20,7 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -38,6 +43,13 @@ public final class CompanionServer implements ModInitializer {
         ServerLifecycleEvents.SERVER_STARTING.register(server -> side = ServerSide.load(
                 FabricLoader.getInstance().getConfigDir().resolve(SETTINGS_FILE), server.getServerDirectory(),
                 LOG::info, LOG::warn));
+        ServerLifecycleEvents.SERVER_STARTED.register(server -> LOG.info(QuestEvents.ON));
+        ServerLivingEntityEvents.AFTER_DEATH.register(QuestHooks::died);
+        UseEntityCallback.EVENT.register((player, level, hand, entity, hit) -> {
+            QuestHooks.used(player, hand, entity);
+            return InteractionResult.PASS; // never takes the click from the NPC
+        });
+        CommandRegistrationCallback.EVENT.register((dispatcher, registries, environment) -> QuestHooks.register(dispatcher));
         ServerConfigurationConnectionEvents.CONFIGURE.register((handler, server) -> {
             if (side == null) {
                 return; // no settings: the app hasn't made a modpack here
@@ -70,6 +82,9 @@ public final class CompanionServer implements ModInitializer {
             }
         });
         ServerTickEvents.END_SERVER_TICK.register(server -> {
+            if (server.getTickCount() % 40 == 0) {
+                QuestHooks.explore(server.getPlayerList().getPlayers());
+            }
             if (side != null && server.getTickCount() % 20 == 0) { // once a second is enough
                 side.tick(server.getPlayerList().getPlayers().stream().map(CompanionServer::online).toList());
             }

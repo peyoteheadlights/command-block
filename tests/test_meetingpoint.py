@@ -21,9 +21,10 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 
-from agent import databridge, meetingpoint
+from agent import databridge, meetingpoint, pairing
 from agent.config import SECRET_ENV_KEYS, ConfigError, meeting_point_url
 from agent.databridge import Bridge
+from agent.security.auth import meeting_key
 from installer.setup_tool import read_env
 
 PC_ID = "abcdefghijklmnopqrstuvwxyz"
@@ -84,7 +85,7 @@ class FakeMeetingPoint:
         async with asyncio.timeout(20):
             while True:
                 message = await self.from_agent.get()
-                if message["type"] == kind and session in (None, message["session"]):
+                if message["type"] == kind and session in (None, message.get("session")):
                     return message
 
 
@@ -296,6 +297,44 @@ async def test_a_newer_agent_with_this_id_is_shown(fake, make_agent, stopping, m
     await until(lambda: waits)
     assert point.state == "replaced"
     assert waits[0] == meetingpoint.MAX_WAIT
+
+
+class Listed(FakeAuth):
+    """Sign-ins and invites in force, and the owner's PCs (this one too)."""
+
+    def __init__(self, digests):
+        self.digests = digests
+        self.records = SimpleNamespace(
+            pc="this-pc",
+            all=lambda kind: [
+                {"key": "this-pc", "body": {"sync_key_hash": "t" * 64}},
+                {"key": "other-pc", "body": {"sync_key_hash": "p" * 64}},
+            ],
+        )
+
+    def meeting_digests(self):
+        return list(self.digests)
+
+
+def listed(*digests: str) -> list[str]:
+    return sorted(hashlib.sha256(meeting_key(d).encode()).hexdigest() for d in digests)
+
+
+async def test_the_meeting_point_is_told_which_apps_to_let_in(
+    fake, make_agent, stopping, monkeypatch
+):
+    monkeypatch.setattr(meetingpoint, "KEYS_EVERY", 0.01)
+    monkeypatch.setattr(pairing, "_pairing", {"key": "", "until": 0.0})
+    point = make_agent(fake.url)
+    auth = Listed(["d" * 64])
+    point.core.auth = auth
+    point.start()
+    stopping(point)
+    first = await fake.next("keys")
+    assert first["hashes"] == listed("d" * 64, "p" * 64), "never this PC's own key"
+    shown = pairing.pairing_key()
+    auth.digests.append("i" * 64)
+    assert (await fake.next("keys"))["hashes"] == listed("d" * 64, "i" * 64, "p" * 64, shown)
 
 
 # ------------------------------------------------------------------ a real app

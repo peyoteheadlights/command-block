@@ -26,11 +26,12 @@ from __future__ import annotations
 import hashlib
 from typing import TYPE_CHECKING, Any
 
+from ..minecraft.state import ServerState
 from ..safechange import SafeChange, run_safe_change
 from ..security.auth import AuthError
-from . import github
+from . import github, live
 from .curseforge import MALWARE, fingerprint
-from .manager import OWN_JAR_NEEDED, ModError, is_datapack
+from .manager import LIVE, OWN_JAR_NEEDED, ModError, is_datapack
 from .sources import SourceError
 from .updateall import folder_in_server
 
@@ -82,14 +83,21 @@ async def add_file(
     confirm: bool = False,
     *,
     own_jar: bool,
+    how: str | None = None,
 ) -> dict[str, Any]:
     """Add one file as a change of its own (backup first, one Undo). A jar
     no site lists needs ``own_jar`` (the account holds "Add own .jar") and
-    ``confirm`` (the warning was shown)."""
+    ``confirm`` (the warning was shown). ``how`` is as in
+    ServerContext.mod_change. A datapack added to a running world is
+    turned on with Minecraft's own /reload."""
     mods = ctx.mods
     ctx.require_free()
-    mods.require_server_offline(f"add a {mods.word}")
     datapack = is_datapack(data)
+    # A datapack needs no stop or PlugManX: Minecraft's /reload reads it
+    # while running. "restart" still restarts.
+    running_datapack = datapack and how != "restart" and ctx.server.state == ServerState.ONLINE
+    if not running_datapack:
+        live.check(ctx, how, f"add a {mods.word}")
     if not datapack:
         found = await known_source(mods, data)
         if found:
@@ -103,18 +111,45 @@ async def add_file(
     folder = folder_in_server(ctx, mods.datapacks_dir if datapack else ctx.config.mods_dir)
     title = f"Add {filename}"
 
-    async def change(job: JobHandle | None) -> dict[str, Any]:
+    async def place() -> dict[str, Any]:
         return await mods.install_local_file(filename, data, user, source=source, version=version)
+
+    async def change(job: JobHandle | None) -> dict[str, Any]:
+        if running_datapack:
+            token = LIVE.set(True)
+            try:
+                result = await place()
+            finally:
+                LIVE.reset(token)
+            result["loaded_detail"] = await live.reload_datapacks(ctx)
+            return result
+        if how == "live":
+            return await live.live(ctx, place)
+        return await place()
 
     top = ctx.config.server_dir / (folder or "")
     if folder is None or not any(p.is_file() for p in top.rglob("*")):
         # A backup holds only what is inside the server folder, and an empty
         # folder has nothing to put back: no Undo then (Remove takes it out).
-        return await ctx.mod_change(f"Adding {filename}", lambda: change(None), user)
+        if running_datapack:  # nothing waits for a restart: /reload reads it
+            _, outcome = await ctx.core.jobs.run(
+                "mods",
+                f"{title} on {ctx.name}",
+                change,
+                server_id=ctx.server_id,
+                risky=True,
+                user=user,
+            )
+            return outcome
+        return await ctx.mod_change(f"Adding {filename}", place, user, how=how)
     plan = SafeChange(
         title=title,
         change=change,
-        stop_server=True,  # already stopped; this holds it so nothing starts it meanwhile
+        # Stops a running server ("restart"); otherwise it is already stopped
+        # and this holds it so nothing starts it meanwhile. Not for a change
+        # made while it runs.
+        stop_server=how != "live" and not running_datapack,
+        start_after=how == "restart",
         take_backup=True,
         backup_name="before-add",
         backup_note=f"Before {title}",
@@ -122,7 +157,10 @@ async def add_file(
     )
 
     async def run(job: JobHandle | None) -> dict[str, Any]:
-        mods.require_server_offline(f"add a {mods.word}")
+        if how == "restart":
+            await live.warn_players(ctx)
+        elif not running_datapack:
+            live.check(ctx, how, f"add a {mods.word}")
         return await run_safe_change(ctx.server, ctx.backups, plan, job=job, user=user)
 
     _, outcome = await ctx.core.jobs.run(
@@ -154,11 +192,22 @@ async def read_link(mods: ModManager, url: str) -> dict[str, Any]:
 
 
 async def add_from_link(
-    ctx: ServerContext, version_id: str, user: str, confirm: bool = False, *, own_jar: bool
+    ctx: ServerContext,
+    version_id: str,
+    user: str,
+    confirm: bool = False,
+    *,
+    own_jar: bool,
+    how: str | None = None,
 ) -> dict[str, Any]:
     """Download the GitHub release file the owner picked, then add it."""
     ctx.require_free()
-    ctx.mods.require_server_offline(f"add a {ctx.mods.word}")
+    if how is None and ctx.server.state != ServerState.ONLINE:
+        ctx.mods.require_server_offline(f"add a {ctx.mods.word}")  # a datapack may still be added
+    elif how is not None:
+        live.check(ctx, how, f"add a {ctx.mods.word}")
     version = await ctx.mods.github.version(version_id)
     data, filename, _ = await ctx.mods.github.download(version)
-    return await add_file(ctx, filename, data, user, "github", version, confirm, own_jar=own_jar)
+    return await add_file(
+        ctx, filename, data, user, "github", version, confirm, own_jar=own_jar, how=how
+    )

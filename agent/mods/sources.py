@@ -22,6 +22,7 @@ LABELS = {
     "hangar": "Hangar",
     "curseforge": "CurseForge",
     "github": "GitHub",
+    "spiget": "SpigotMC",
     "file": "a file",
 }
 

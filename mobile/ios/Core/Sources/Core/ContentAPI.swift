@@ -30,8 +30,9 @@ extension AgentClient {
     }
 
     /// Turns a mod or plugin on or off without removing it.
-    public func setModEnabled(serverId: String, filename: String, enabled: Bool) async throws -> ModChanged {
-        try await call("POST", content(serverId) + "/mods/" + (enabled ? "enable" : "disable"), body: try fileBody(filename), as: ModChanged.self)
+    /// `how` while the server runs: "live" (PlugManX) or "restart"; nil while it is stopped.
+    public func setModEnabled(serverId: String, filename: String, enabled: Bool, how: String? = nil) async throws -> ModChanged {
+        try await call("POST", content(serverId) + "/mods/" + (enabled ? "enable" : "disable"), body: try fileBody(filename, how: how), slow: how != nil, as: ModChanged.self)
     }
 
     /// Server, Players or Both. Players moves the jar out of the mods folder.
@@ -65,12 +66,12 @@ extension AgentClient {
     }
 
     /// Removes a mod; its file is kept so it can be put back.
-    public func removeMod(serverId: String, filename: String) async throws -> ModRemoved {
-        try await call("POST", content(serverId) + "/mods/remove", body: try fileBody(filename), as: ModRemoved.self)
+    public func removeMod(serverId: String, filename: String, how: String? = nil) async throws -> ModRemoved {
+        try await call("POST", content(serverId) + "/mods/remove", body: try fileBody(filename, how: how), slow: how != nil, as: ModRemoved.self)
     }
 
-    public func updateMod(serverId: String, filename: String, versionId: String?) async throws -> ModUpdated {
-        let body = try AgentClient.encode(UpdateBody(filename: filename, versionId: versionId))
+    public func updateMod(serverId: String, filename: String, versionId: String?, how: String? = nil) async throws -> ModUpdated {
+        let body = try AgentClient.encode(UpdateBody(filename: filename, versionId: versionId, how: how))
         return try await call("POST", content(serverId) + "/mods/update", body: body, slow: true, as: ModUpdated.self)
     }
 
@@ -210,8 +211,8 @@ extension AgentClient {
         try await call("GET", content(serverId) + "/mods/project/" + AgentClient.pathSegment(slug), as: ModProject.self)
     }
 
-    public func installMod(serverId: String, slug: String, versionId: String?, withDependencies: Bool) async throws -> ModInstalled {
-        let body = try AgentClient.encode(InstallBody(project: slug, versionId: versionId, installDependencies: withDependencies))
+    public func installMod(serverId: String, slug: String, versionId: String?, withDependencies: Bool, how: String? = nil) async throws -> ModInstalled {
+        let body = try AgentClient.encode(InstallBody(project: slug, versionId: versionId, installDependencies: withDependencies, how: how))
         return try await call("POST", content(serverId) + "/mods/install", body: body, slow: true, as: ModInstalled.self)
     }
 
@@ -230,8 +231,8 @@ extension AgentClient {
 
     /// Adds a mod or plugin file (.jar) picked on the phone. A file no site lists is
     /// refused with a "confirm" problem (the warning) until `confirm` is true.
-    public func uploadMod(serverId: String, file: PickedFile, confirm: Bool = false) async throws -> ModUploaded {
-        try await upload(content(serverId) + "/mods/upload?confirm=\(confirm)", file, as: ModUploaded.self)
+    public func uploadMod(serverId: String, file: PickedFile, confirm: Bool = false, how: String? = nil) async throws -> ModUploaded {
+        try await upload(content(serverId) + "/mods/upload?confirm=\(confirm)" + (how.map { "&how=" + $0 } ?? ""), file, as: ModUploaded.self)
     }
 
     /// What a pasted link offers: a GitHub release's files, or "download it in your browser".
@@ -242,8 +243,8 @@ extension AgentClient {
     }
 
     /// Adds the picked file of a read link; refused with a "confirm" problem like `uploadMod`.
-    public func addModLink(serverId: String, versionId: String, confirm: Bool = false) async throws -> ModUploaded {
-        let body = try AgentClient.encode(LinkAddBody(versionId: versionId, confirm: confirm))
+    public func addModLink(serverId: String, versionId: String, confirm: Bool = false, how: String? = nil) async throws -> ModUploaded {
+        let body = try AgentClient.encode(LinkAddBody(versionId: versionId, confirm: confirm, how: how))
         return try await call("POST", content(serverId) + "/mods/link/add", body: body, slow: true, as: ModUploaded.self)
     }
 
@@ -470,8 +471,10 @@ extension AgentClient {
         "/api/servers/" + AgentClient.pathSegment(id)
     }
 
-    private func fileBody(_ filename: String) throws -> Data {
-        try AgentClient.encode(["filename": filename])
+    private func fileBody(_ filename: String, how: String? = nil) throws -> Data {
+        var body = ["filename": filename]
+        body["how"] = how
+        return try AgentClient.encode(body)
     }
 
     /// Sends a picked file as a form upload (field
@@ -512,9 +515,10 @@ extension AgentClient {
     private struct UpdateBody: Encodable {
         let filename: String
         let versionId: String?
+        var how: String?
 
         enum CodingKeys: String, CodingKey {
-            case filename
+            case filename, how
             case versionId = "version_id"
         }
 
@@ -522,6 +526,7 @@ extension AgentClient {
             var c = encoder.container(keyedBy: CodingKeys.self)
             try c.encode(filename, forKey: .filename)
             try c.encode(versionId, forKey: .versionId)
+            try c.encodeIfPresent(how, forKey: .how)
         }
     }
 
@@ -572,9 +577,10 @@ extension AgentClient {
         let project: String
         let versionId: String?
         let installDependencies: Bool
+        var how: String?
 
         enum CodingKeys: String, CodingKey {
-            case project
+            case project, how
             case versionId = "version_id"
             case installDependencies = "install_dependencies"
         }
@@ -584,14 +590,16 @@ extension AgentClient {
             try c.encode(project, forKey: .project)
             try c.encode(versionId, forKey: .versionId)
             try c.encode(installDependencies, forKey: .installDependencies)
+            try c.encodeIfPresent(how, forKey: .how)
         }
     }
 
     private struct LinkAddBody: Encodable {
         let versionId: String
         let confirm: Bool
+        var how: String?
         enum CodingKeys: String, CodingKey {
-            case confirm
+            case confirm, how
             case versionId = "version_id"
         }
     }

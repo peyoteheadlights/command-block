@@ -6,7 +6,7 @@ phone's camera opens it in the browser, and the phone app
 reads the same link to pair:
 
     https://<address>:<port>/?pair=1&fp=<certificate SHA-256>&api=<API version>
-        &id=<PC id>&ca=<CA SHA-256>&home=<home address>
+        &id=<PC id>&ca=<CA SHA-256>&home=<home address>&key=<pairing key>
 
 * ``address``: the full name the agent's certificate is for, else the PC's
   Tailscale name or address, else its home network address. Never guessed:
@@ -24,8 +24,13 @@ reads the same link to pair:
 * ``home``: this PC's address on the home network, which apps try first
   when they are on the same Wi-Fi. Only when it isn't the address already.
 
-Apps that don't know ``id``, ``ca`` or ``home`` skip them, so ``pair``
-stays 1. It never holds the password, a token or any other secret.
+* ``key``: a pairing key the agent makes up and keeps only in memory. It
+  lets a new app in through the meeting point for 30 minutes after the code
+  was shown, and is a different one after that. Only on the codes made to
+  be shown (``open_key``).
+
+Apps that don't know ``id``, ``ca``, ``home`` or ``key`` skip them, so
+``pair`` stays 1. It never holds the password or a sign-in.
 """
 
 from __future__ import annotations
@@ -33,6 +38,8 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
+import secrets
+import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
@@ -45,6 +52,10 @@ from .security.tls import fingerprint, local_ca_fingerprint
 PAIRING_FILE = "pairing.json"
 HOME_NETWORKS = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")  # home Wi-Fi addresses
 
+PAIRING_KEY_SECONDS = 30 * 60
+PAIRING_KEY = re.compile(r"[A-Za-z0-9_-]{43}")
+_pairing: dict[str, Any] = {"key": "", "until": 0.0}
+
 # The home address the running agent listens on; empty in other programs.
 _listening: list[str | None] = []
 
@@ -53,6 +64,21 @@ def listening_on_home(address: str | None) -> None:
     """Called by the agent once its sockets are open, so the link only ever
     offers a home address that answers."""
     _listening[:] = [address]
+
+
+def pairing_key() -> str:
+    """The key in the code shown now. Showing a code again keeps it for
+    another 30 minutes; once it has run out the next code gets a new one."""
+    now = time.time()
+    if _pairing["until"] <= now:
+        _pairing["key"] = secrets.token_urlsafe(32)
+    _pairing["until"] = now + PAIRING_KEY_SECONDS
+    return _pairing["key"]
+
+
+def open_pairing_key() -> str | None:
+    """The pairing key apps are let in with right now, or None."""
+    return _pairing["key"] if _pairing["until"] > time.time() else None
 
 
 def certificate_fingerprint(config) -> str | None:
@@ -108,15 +134,17 @@ def _address(config, home: str | None) -> tuple[str | None, str]:
 def link_extras(query: dict[str, list[str]]) -> dict[str, str]:
     """The pairing link's optional parts (a parsed query string): ``id``
     (the PC at the meeting point), ``ca`` (the SHA-256 of the PC's own CA),
-    ``home`` (its home Wi-Fi address) and ``mp`` (the meeting point).
-    ValueError when one is there but isn't right."""
-    extras = {k: (query.get(k) or [""])[0] for k in ("id", "ca", "home", "mp")}
+    ``home`` (its home Wi-Fi address), ``mp`` (the meeting point) and
+    ``key`` (a pairing key). ValueError when one is there but isn't right."""
+    extras = {k: (query.get(k) or [""])[0] for k in ("id", "ca", "home", "mp", "key")}
     extras["ca"] = extras["ca"].lower()
     extras = {k: v for k, v in extras.items() if v}
     if "id" in extras and not PC_ID.fullmatch(extras["id"]):
         raise ValueError("id")
     if "ca" in extras and not re.fullmatch(r"[0-9a-f]{64}", extras["ca"]):
         raise ValueError("ca")
+    if "key" in extras and not PAIRING_KEY.fullmatch(extras["key"]):
+        raise ValueError("key")
     if "home" in extras:
         home = ipaddress.IPv4Address(extras["home"])  # ValueError when it isn't one
         if not any(home in ipaddress.IPv4Network(net) for net in HOME_NETWORKS):
@@ -129,8 +157,9 @@ def link_extras(query: dict[str, list[str]]) -> dict[str, str]:
     return extras
 
 
-def pairing_code(config) -> dict[str, Any]:
-    """The code, its parts and its QR squares, or why there isn't one."""
+def pairing_code(config, open_key: bool = False) -> dict[str, Any]:
+    """The code, its parts and its QR squares, or why there isn't one.
+    ``open_key``: it is going to be shown, so it carries the pairing key."""
     port = config.network.port
     fp = certificate_fingerprint(config)
     home = home_address()
@@ -171,6 +200,8 @@ def pairing_code(config) -> dict[str, Any]:
     if pc_id and ca and config.network.relay and config.network.meeting_point.strip():
         # Where an app finds this PC from anywhere; it needs the id and the CA to check it.
         params["mp"] = config.network.meeting_point.strip()
+        if open_key:
+            params["key"] = pairing_key()
     url = address_url + "?" + urlencode(params)
     base.update(ok=True, url=url, address_url=address_url, qr=qr_rows(url))
     return base

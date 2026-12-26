@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLineEdit,
     QMenu,
+    QMessageBox,
     QPushButton,
     QSpinBox,
     QToolButton,
@@ -568,6 +569,57 @@ class ModsPage(SharePage):
         account allowed to; until /mods answers, the state isn't known."""
         return self.may("mods.manage") and "change" in (self.data.get("can") or [])
 
+    def running_ways(self, mod: dict | None = None) -> list[str]:
+        """How a change can be made while the server runs: "live" reloads
+        plugins with PlugManX (Technical mode only), "restart" warns players,
+        stops, changes and starts. Empty when it is stopped or not allowed."""
+        if self.can_change or not self.may("mods.manage"):
+            return []
+        ways = []
+        reload = self.data.get("live_reload") or {}
+        mine = mod is None or (
+            mod.get("loader") != "paper" and (mod.get("mod_id") or "").lower() != "plugmanx"
+        )
+        if mode["technical"] and reload.get("ready") and reload.get("allowed") and mine:
+            ways.append("live")
+        if "stop" in (self.data.get("can") or []) and self.may("server.control"):
+            ways.append("restart")
+        return ways
+
+    def way(self, mod: dict | None = None) -> str | bool | None:
+        """None when the server is stopped (the usual change), else "live" or
+        "restart" as picked, or False when cancelled."""
+        if self.can_change:
+            return None
+        ways = self.running_ways(mod)
+        if "live" in ways:
+            box = QMessageBox(
+                QMessageBox.Icon.Warning,
+                text("mods.live.title"),
+                text("mods.live.warning"),
+                parent=self.window_,
+            )
+            live = box.addButton(text("mods.live.reload"), QMessageBox.ButtonRole.AcceptRole)
+            restart = None
+            if "restart" in ways:
+                restart = box.addButton(text("mods.live.restart"), QMessageBox.ButtonRole.YesRole)
+            box.addButton(QMessageBox.StandardButton.Cancel)
+            box.exec()
+            if box.clickedButton() is live:
+                return "live"
+            if restart is None or box.clickedButton() is not restart:
+                return False
+        elif "restart" not in ways:
+            return None  # the agent says "stop the server first"
+        return "restart" if self.window_.restart_countdown() else False
+
+    def ran(self, result: dict) -> list[str]:
+        """What a live or restart change adds to its toast."""
+        words = [result["loaded_detail"]] if result.get("loaded_detail") else []
+        if result.get("server_started") is False:
+            words.append(text("mods.live.not_started"))
+        return words
+
     def load(self) -> None:
         for set_words, key in self.wording:
             set_words(text(key))
@@ -634,7 +686,18 @@ class ModsPage(SharePage):
             )
         )
         can = data.get("can") or []
-        self.stop_words.setText(text("mobile.content.stop_first"))
+        reload = data.get("live_reload") or {}
+        self.stop_words.setText(
+            " ".join(
+                [text("mobile.content.stop_first")]
+                + ([text("mods.live.or_restart")] if "restart" in self.running_ways() else [])
+                + (
+                    [reload["reason"]]
+                    if mode["technical"] and reload.get("can_install") and reload.get("reason")
+                    else []
+                )
+            )
+        )
         # Off but busy (a restore, say) isn't "stop it first".
         off = data.get("label") in ("offline", "crashed")
         self.stop_row.setVisible("change" not in can and not off and self.may("mods.manage"))
@@ -662,7 +725,7 @@ class ModsPage(SharePage):
             self.install_missing,
             *self.hits_widget.findChildren(QPushButton),
         ]:
-            button.setEnabled(self.can_change)
+            button.setEnabled(self.can_change or bool(self.running_ways()))
         self.update_all_ready()
         self.show_linked(data.get("modpack"))
         self.make_card.show(self.row)
@@ -716,6 +779,10 @@ class ModsPage(SharePage):
             words.addWidget(label(text("desktop.mods.checked_sha1"), "muted"))
         if mod.get("added_by_you"):
             words.addWidget(label(text("linked.added_by_you"), "muted"))
+        if mod.get("used_by"):
+            words.addWidget(
+                label(text("mods.used_by_roleplay", names=", ".join(mod["used_by"])), "muted")
+            )
         side = self.side_words(mod)
         if side:
             words.addWidget(label(side, "muted"))
@@ -733,15 +800,15 @@ class ModsPage(SharePage):
             if newer:
                 update = IconButton("update", text("mods.update"), "accent")
                 update.setAccessibleName(f"{text('mods.update')}: {name}")
-                update.setEnabled(self.can_change)
+                update.setEnabled(self.can_change or bool(self.running_ways(mod)))
                 update.clicked.connect(lambda: self.update_mod(mod))
                 h.addWidget(update)
             # The switch turns the mod on or off at once, like the button did.
             on = bool(mod.get("enabled"))
             turn = Switch(f"{text('mods.turn_off' if on else 'mods.turn_on')}: {name}")
             turn.setChecked(on)
-            turn.setEnabled(self.can_change)
-            turn.toggled.connect(lambda now: self.turn(mod["filename"], now))
+            turn.setEnabled(self.can_change or bool(self.running_ways(mod)))
+            turn.toggled.connect(lambda now: self.turn(mod, now))
             h.addWidget(turn)
         guide = self.guides.get(mod["filename"])
         if guide:
@@ -752,7 +819,7 @@ class ModsPage(SharePage):
         if manage:
             remove = IconButton("remove", text("mods.remove"), "danger")
             remove.setAccessibleName(f"{text('mods.remove')}: {name}")
-            remove.setEnabled(self.can_change)
+            remove.setEnabled(self.can_change or bool(self.running_ways(mod)))
             remove.clicked.connect(lambda: self.remove(mod))
             h.addWidget(remove)
         more = IconButton("more", text("desktop.more"))
@@ -968,13 +1035,21 @@ class ModsPage(SharePage):
         )
 
     # ------------------------------------------------------------ one mod
-    def turn(self, filename: str, on: bool) -> None:
+    def turn(self, mod: dict, on: bool) -> None:
+        how = self.way(mod)
+        if how is False:
+            self.changed()  # the list again, so the switch shows what is true
+            return
+
         def done(result: dict) -> None:
-            mod = result["mod"]
-            name = mod.get("name") or mod["filename"]
+            now = result["mod"]
+            name = now.get("name") or now["filename"]
             self.say(
-                text("mods.turned_on" if on else "mods.turned_off", name=name),
-                lambda: self.turn(mod["filename"], not on),
+                " ".join(
+                    [text("mods.turned_on" if on else "mods.turned_off", name=name)]
+                    + self.ran(result)
+                ),
+                None if how else lambda: self.turn(now, not on),
             )
             self.after_change()
 
@@ -987,7 +1062,7 @@ class ModsPage(SharePage):
             "/mods/enable" if on else "/mods/disable",
             done,
             refused,
-            body={"filename": filename},
+            body={"filename": mod["filename"], "how": how},
         )
 
     def update_mod(self, mod: dict) -> None:
@@ -999,8 +1074,20 @@ class ModsPage(SharePage):
             text("mods.update"),
         ):
             return
+        how = self.way(mod)
+        if how is False:
+            return
 
         def done(result: dict) -> None:
+            if how:
+                self.say(
+                    " ".join(
+                        [text("mods.updated_toast", version=result["updated"]["version"])]
+                        + self.ran(result)
+                    )
+                )
+                self.after_change()
+                return
             back = {
                 "mod_id": result["updated"]["mod_id"],
                 "archive_path": result["rollback_archive"],
@@ -1023,7 +1110,7 @@ class ModsPage(SharePage):
             "/mods/update",
             done,
             self.said,
-            body={"filename": mod["filename"], "version_id": newer["version_id"]},
+            body={"filename": mod["filename"], "version_id": newer["version_id"], "how": how},
             slow=True,
         )
 
@@ -1075,12 +1162,21 @@ class ModsPage(SharePage):
                 text("mods.remove_title", name=name), "\n\n".join(lines), text("mods.remove")
             ):
                 return
+            how = self.way(mod)
+            if how is False:
+                return
 
-            def done(_r) -> None:
-                self.say(text("mods.removed_toast", name=name))
+            def done(result: dict) -> None:
+                self.say(" ".join([text("mods.removed_toast", name=name)] + self.ran(result)))
                 self.after_change()
 
-            self.ask("POST", "/mods/remove", done, self.said, body={"filename": mod["filename"]})
+            self.ask(
+                "POST",
+                "/mods/remove",
+                done,
+                self.said,
+                body={"filename": mod["filename"], "how": how},
+            )
 
         self.ask("GET", f"/mods/impact?filename={quote(mod['filename'])}", ask_first, self.said)
 
@@ -1478,7 +1574,7 @@ class ModsPage(SharePage):
             turn = push(text("mods.turn_off"))
             turn.setAccessibleName(f"{turn.text()}: {item['name']}")
             turn.setEnabled(self.can_change)
-            turn.clicked.connect(lambda: self.turn(item["filename"], False))
+            turn.clicked.connect(lambda: self.turn(item, False))
             h.addWidget(turn)
         return row
 
@@ -1504,7 +1600,7 @@ class ModsPage(SharePage):
         turn = push(text("mods.turn_off"), "primary" if main else "")
         turn.setAccessibleName(f"{turn.text()}: {mod['name']} {mod['version']}")
         turn.setEnabled(self.can_change)
-        turn.clicked.connect(lambda: self.turn(mod["filename"], False))
+        turn.clicked.connect(lambda: self.turn(mod, False))
         h.addWidget(turn)
         return row
 
@@ -1753,6 +1849,9 @@ class ModsPage(SharePage):
                 ):
                     return
                 with_needed = False
+            how = self.way()
+            if how is False:
+                return
 
             def done(result: dict) -> None:
                 got = result["installed"]
@@ -1763,7 +1862,7 @@ class ModsPage(SharePage):
                     words.append(text("mods.deps_missing"))
                 if result.get("needs_you"):
                     words.append(text("desktop.mods.needs_you_added"))
-                self.say(" ".join(words))
+                self.say(" ".join(words + self.ran(result)))
                 self.after_change()
 
             self.say(text("mobile.content.working"))
@@ -1776,6 +1875,7 @@ class ModsPage(SharePage):
                     "project": slug,
                     "version_id": latest.get("version_id"),
                     "install_dependencies": with_needed,
+                    "how": how,
                 },
                 slow=True,
             )
@@ -1966,39 +2066,60 @@ class ModsPage(SharePage):
         if path:
             self.add_files([path])
 
-    def add_files(self, paths: list[str], added: list[dict] | None = None, sure=False) -> None:
+    def add_files(
+        self, paths: list[str], added: list[dict] | None = None, sure=False, how=None
+    ) -> None:
         """One file at a time, so a file no site lists can be asked about.
         No check here: a drop opens the page before /mods answers, and the
-        agent says "stop the server first" itself."""
+        agent says "stop the server first" itself. A running server is asked
+        about once, for the .jar files; a datapack is added and /reload sent."""
         added = added or []
         if not paths:
             self.added(added)
             return
+        if how is None and added == [] and any(p.lower().endswith(".jar") for p in paths):
+            how = self.way()
+            if how is False:
+                return
         sid, agent = self.row["id"], self.window_.agent
         path, rest = paths[0], paths[1:]
+        url = f"/servers/{sid}/mods/upload?confirm={str(sure).lower()}"
+        if how and path.lower().endswith(".jar"):
+            url += f"&how={how}"
 
         def failed(exc: AgentError) -> None:
             if exc.problems.get("confirm") and not sure:
                 if self.sure_unknown(Path(path).name, exc.problems):
-                    self.add_files(paths, added, sure=True)
+                    self.add_files(paths, added, sure=True, how=how)
                 else:
-                    self.add_files(rest, added)
+                    self.add_files(rest, added, how=how)
                 return
             self.added(added, f"{Path(path).name}: {exc}")  # the ones before it stay added
 
         self.say(text("mobile.content.reading"))
         self.run_here(
-            lambda: agent.upload(f"/servers/{sid}/mods/upload?confirm={str(sure).lower()}", path),
-            lambda result: self.add_files(rest, [*added, result]),
+            lambda: agent.upload(url, path),
+            lambda result: self.add_files(rest, [*added, result], how=how),
             failed,
         )
 
     def added(self, results: list[dict], problem: str = "") -> None:
         """What was added from files or a link, and Undo for the last one."""
-        packs = [r["installed"] for r in results if r["installed"].get("kind") == "datapack"]
         jars = [r["installed"] for r in results if r["installed"].get("kind") != "datapack"]
         words = [text("mobile.content.added", name=names(jars, "name"))] if jars else []
-        words += [text("desktop.mods.datapack_added", name=p["name"]) for p in packs]
+        words += [
+            text("desktop.mods.datapack_added", name=r["installed"]["name"])
+            for r in results
+            if r["installed"].get("kind") == "datapack" and not r.get("loaded_detail")
+        ]
+        words += [
+            text("desktop.mods.datapack_reloaded", name=r["installed"]["name"])
+            for r in results
+            if r["installed"].get("kind") == "datapack" and r.get("loaded_detail")
+        ]
+        for r in results:
+            if r["installed"].get("kind") != "datapack":
+                words += self.ran(r)
         if any(not r.get("checked_by") for r in results):
             words.append(f"{text('desktop.mods.not_checked')}.")
         undo = results[-1].get("undo") if results else None
@@ -2029,6 +2150,9 @@ class ModsPage(SharePage):
             if picked is None:
                 return
             version_id = files[picked]["version_id"]
+            how = self.way()
+            if how is False:
+                return
 
             def failed(exc: Exception) -> None:
                 problems = getattr(exc, "problems", {})
@@ -2046,7 +2170,7 @@ class ModsPage(SharePage):
                     "/mods/link/add",
                     lambda result: self.added([result]),
                     failed,
-                    body={"version_id": version_id, "confirm": sure},
+                    body={"version_id": version_id, "confirm": sure, "how": how},
                     slow=True,
                 )
 

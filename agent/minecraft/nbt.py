@@ -194,9 +194,10 @@ def bedrock_level_info(data: bytes) -> dict[str, Any]:
     }
 
 
-def write_for_tests(level: dict[str, Any]) -> bytes:
-    """A gzip-compressed level.dat holding ``level`` as its Data compound.
-    Only strings, ints (as TAG_Long when large), and nested dicts. Used by
+def write_for_tests(level: dict[str, Any], wrap: bool = True) -> bytes:
+    """A gzip-compressed level.dat holding ``level`` as its Data compound
+    (``wrap`` False: as the root, like a player's .dat file). Only strings,
+    ints (as TAG_Long when large), nested dicts and lists of dicts. Used by
     the tests to make real-looking worlds."""
 
     def encode(value: Any) -> tuple[int, bytes]:
@@ -210,6 +211,9 @@ def write_for_tests(level: dict[str, Any]) -> bytes:
             if -(2**31) <= value < 2**31:
                 return INT, struct.pack(">i", value)
             return LONG, struct.pack(">q", value)
+        if isinstance(value, list):
+            items = [encode(v)[1] for v in value]
+            return LIST, bytes([COMPOUND]) + struct.pack(">i", len(items)) + b"".join(items)
         raise TypeError(type(value))
 
     def named(key: str, value: Any) -> bytes:
@@ -217,7 +221,7 @@ def write_for_tests(level: dict[str, Any]) -> bytes:
         raw = key.encode("utf-8")
         return bytes([tag]) + struct.pack(">H", len(raw)) + raw + body
 
-    root = named("", {"Data": level})
+    root = named("", {"Data": level} if wrap else level)
     return gzip.compress(root)
 
 

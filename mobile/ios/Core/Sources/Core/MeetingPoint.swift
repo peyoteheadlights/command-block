@@ -67,9 +67,9 @@ final class WebSocketSignalling: Signalling {
     private let session: URLSession
     private let task: URLSessionWebSocketTask
 
-    init(url: URL, configuration: URLSessionConfiguration) {
+    init(request: URLRequest, configuration: URLSessionConfiguration) {
         session = URLSession(configuration: configuration)
-        task = session.webSocketTask(with: url)
+        task = session.webSocketTask(with: request)
         task.resume()
     }
 
@@ -111,13 +111,15 @@ public final class MeetingPointTunnel: @unchecked Sendable {
     public static let writeHigh = 2 * 1024 * 1024
     public static let signedAs = "commandblock-webrtc-v1"
     public static let directAs = "commandblock-direct-v1"
+    public static let meetingAs = "commandblock-meeting-v1"
 
     private let url: URL?
     private let ca: String
     private let rtc: Rtc
     private let openWait: TimeInterval
     private let token: () -> String? // the signed-in session's: proves who made the offer
-    private let signalling: (URL) -> Signalling
+    private let key: () -> String? // the digest the app key comes from (agent/security/auth.py meeting_digests)
+    private let signalling: (URLRequest) -> Signalling
     private let lock = NSLock()
     private var peer: RtcPeer?
     private var socket: Signalling?
@@ -133,14 +135,16 @@ public final class MeetingPointTunnel: @unchecked Sendable {
         configuration: URLSessionConfiguration = .ephemeral,
         openWait: TimeInterval = MeetingPointTunnel.openWait,
         token: @escaping () -> String? = { nil },
-        signalling: ((URL) -> Signalling)? = nil
+        key: (() -> String?)? = nil,
+        signalling: ((URLRequest) -> Signalling)? = nil
     ) {
         url = URL(string: "\(meetingPoint)/v1/pc/\(pcId)/app")
         self.ca = ca
         self.rtc = rtc
         self.openWait = openWait
         self.token = token
-        self.signalling = signalling ?? { WebSocketSignalling(url: $0, configuration: configuration) }
+        self.key = key ?? { token().map { certificateFingerprint(der: Data($0.utf8)) } }
+        self.signalling = signalling ?? { WebSocketSignalling(request: $0, configuration: configuration) }
     }
 
     /// The port on 127.0.0.1 that leads to the PC, once open.
@@ -189,7 +193,10 @@ public final class MeetingPointTunnel: @unchecked Sendable {
         guard let url = url, !closedNow else { throw AgentError.unreachable }
         let deadline = Date().addingTimeInterval(openWait)
         func left() -> TimeInterval { max(0, deadline.timeIntervalSinceNow) }
-        let ws = signalling(url)
+        // The app key: the meeting point only lets in apps the PC lists.
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \(MeetingPointTunnel.meetingKey(digest: key() ?? ""))", forHTTPHeaderField: "Authorization")
+        let ws = signalling(request)
         lock.lock()
         socket = ws
         lock.unlock()
@@ -207,6 +214,7 @@ public final class MeetingPointTunnel: @unchecked Sendable {
             } catch {
                 if left() <= 0 { throw MeetingPointTunnel.problem("mobile.error.meeting_no_answer") }
                 if (error as? SignalClosed)?.status == 429 { throw MeetingPointTunnel.problem("mobile.error.meeting_busy") }
+                if (error as? SignalClosed)?.status == 401 { throw MeetingPointTunnel.problem("mobile.error.meeting_unknown_app") }
                 throw MeetingPointTunnel.problem(heard ? "mobile.error.meeting_closed" : "mobile.error.meeting_unreachable")
             }
             heard = true
@@ -218,6 +226,7 @@ public final class MeetingPointTunnel: @unchecked Sendable {
             case "paused": throw MeetingPointTunnel.paused(message["until"])
             case "busy": throw MeetingPointTunnel.problem("mobile.error.meeting_busy")
             case "bye": throw MeetingPointTunnel.problem("mobile.error.meeting_refused")
+            case "unknown_app": throw MeetingPointTunnel.problem("mobile.error.meeting_unknown_app")
             default: return message
             }
         }
@@ -308,6 +317,12 @@ public final class MeetingPointTunnel: @unchecked Sendable {
             if urls.isEmpty { return nil }
             return IceServer(urls: Array(urls.prefix(8)), username: entry["username"] as? String, credential: entry["credential"] as? String)
         }
+    }
+
+    /// The app key: HMAC-SHA256 of `meetingAs`, keyed with the digest (agent/security/auth.py meeting_key).
+    static func meetingKey(digest: String) -> String {
+        let mac = HMAC<SHA256>.authenticationCode(for: Data(meetingAs.utf8), using: SymmetricKey(data: Data(digest.utf8)))
+        return mac.map { String(format: "%02x", $0) }.joined()
     }
 
     /// HMAC-SHA256 of the offer, keyed with the session's token hash (agent/security/auth.py direct_proof).

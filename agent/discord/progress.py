@@ -118,8 +118,21 @@ def task(quest: dict[str, Any]) -> str:
         "advancement": f"earn the advancement {short_id(goal)}",
         "playtime": f"play {count:,} h",
         "joins": f"join {count:,} times",
+        "streak": f"log in {count:,} days in a row",
         "items": f"bring {count:,} {short_id(goal)} (/quest done)",
         "approval": "show the owner or a moderator (/quest done)",
+        "bounty": f"defeat {escape(goal)} {count:,} times",
+        "boss": f"defeat the boss {short_id(goal)} {count:,} times",
+        "event": f"come to {count:,} events",
+        "card": "fill in their character card",
+        "job": f"reach level {count:,} as a {short_id(goal)}",
+        "claims": f"claim land {count:,} times",
+        "sales": f"sell {count:,} items in their shop",
+        "town": "join or found a town",
+        "skill": f"reach {short_id(goal)} level {count:,}",
+        "spells": f"cast {count:,} spells",
+        "npc": f"talk to {escape(goal)}",
+        "dungeon": f"find {count:,} dungeons",
     }[quest["kind"]]
 
 
@@ -129,12 +142,24 @@ def rewards(given: list[dict[str, Any]]) -> str:
         "item": lambda r: f"{r['count']} {short_id(r['item'])}",
         "xp": lambda r: f"{r['levels']} Minecraft XP levels",
         "level_xp": lambda r: f"{r['amount']} Level XP",
+        "money": lambda r: f"{r['amount']:,} Coins",
+        "title": lambda r: f"the title {escape(r['title'])}",
+        "trophy": lambda r: f"a {short_id(r['item'])} trophy",
+        "event_entry": lambda r: "entry to an event",
+        "double_hour": lambda r: "an hour of double rewards",
+        "job_xp": lambda r: f"{r['amount']:,} {short_id(r['job'])} job XP",
+        "job_pay_boost": lambda r: (
+            f"{r['percent']}% more {short_id(r['job'])} pay for {r['minutes']} min"
+        ),
+        "claim_blocks": lambda r: f"{r['amount']:,} claim blocks",
+        "skill_xp": lambda r: f"{r['amount']:,} {short_id(r['skill'])} skill XP",
+        "spell": lambda r: f"a {short_id(r['item'])}",
     }
     return ", ".join(words[r["kind"]](r) for r in given) or "bragging rights"
 
 
 def needed(quest: dict[str, Any], progress: int) -> str:
-    unit = " h" if quest["kind"] == "playtime" else ""
+    unit = {"playtime": " h", "streak": " days"}.get(quest["kind"], "")
     return f"{min(progress, quest['count']):,}/{quest['count']:,}{unit}"
 
 
@@ -145,10 +170,12 @@ def quest_line(quest: dict[str, Any]) -> str:
     if quest.get("ends_at"):
         parts.append(f"until <t:{int(quest['ends_at']) - 1}:f>")
     parts.append(f"reward: {rewards(quest['rewards'])}")
+    if quest.get("paused"):
+        parts.append(f"*{escape(quest['paused'])}*")
     return f"**{quest['id']}. {escape(quest['title'])}**: " + " · ".join(parts)
 
 
-def board(servers: list[tuple[str, list[dict[str, Any]]]]) -> str:
+def board(servers: list[tuple[str, list[dict[str, Any]]]], ideas: bool = False) -> str:
     """The quests channel's message, edited when something changes."""
     lines = ["**Quests**", "Join one with /quest join and its number."]
     shown = 0
@@ -177,7 +204,7 @@ def board(servers: list[tuple[str, list[dict[str, Any]]]]) -> str:
                 note += f", progress as last saved <t:{int(quest['saved_at'])}:R>"
             lines.append(f"-# {note}")
     if not shown:
-        lines += ["", "No quests right now. Got an idea? /quest suggest"]
+        lines += ["", "No quests right now." + (" Got an idea? /quest suggest" if ideas else "")]
     words = "\n".join(lines)
     return words if len(words) <= 2000 else words[:1950].rsplit("\n", 1)[0] + "\n…and more."
 

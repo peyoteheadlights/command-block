@@ -278,3 +278,60 @@ async def test_a_start_that_takes_too_long_is_alerted_and_left_running(make_conf
     assert server.state is ServerState.STARTING  # an alert only, never stopped
     assert await server.wait_online(timeout=10)
     await server.stop()
+
+
+# ------------------------------------------------------- stopped by itself
+async def test_a_server_that_stops_by_itself_says_so_and_names_the_last_plugin(config):
+    bus = EventBus()
+    seen = collector(bus)
+    server = MinecraftServer(config, bus)
+    server.plugin_names = lambda: {"Essentials", "BadPlugin"}
+    await server.start()
+    assert await server.wait_online(timeout=15)
+    server.console.append("[12:00:01] [Server thread/INFO]: [BadPlugin] Shutting the server down")
+    server.console.append("[12:00:01] [Server thread/INFO]: [NotInstalled] hello")
+    # Nobody pressed Stop or typed it: the server ends on its own.
+    server.process.stdin.write(b"stop\n")
+    await server.process.stdin.drain()
+    assert await server.wait_exit(timeout=15)
+    event = next(e for e in seen if e.type == "server_stopped")
+    assert event.data["stopped_by_itself"] and event.data["last_plugin"] == "BadPlugin"
+    assert "BadPlugin" in event.message and "no crash report" in event.message
+
+
+async def test_no_plugin_is_named_when_the_log_shows_none(config):
+    bus = EventBus()
+    seen = collector(bus)
+    server = MinecraftServer(config, bus)
+    server.plugin_names = lambda: {"Essentials"}
+    await server.start()
+    assert await server.wait_online(timeout=15)
+    server.process.stdin.write(b"stop\n")
+    await server.process.stdin.drain()
+    assert await server.wait_exit(timeout=15)
+    event = next(e for e in seen if e.type == "server_stopped")
+    assert event.data["stopped_by_itself"] and event.data["last_plugin"] is None
+    assert "last plugin" not in event.message
+
+
+async def test_a_stop_typed_in_the_console_is_not_called_unexplained(config):
+    bus = EventBus()
+    seen = collector(bus)
+    server = MinecraftServer(config, bus)
+    await server.start()
+    assert await server.wait_online(timeout=15)
+    await server.send_command("stop")
+    assert await server.wait_exit(timeout=15)
+    event = next(e for e in seen if e.type == "server_stopped")
+    assert "stopped_by_itself" not in event.data
+    assert event.message == "Server stopped"
+
+
+def test_the_desktop_activity_says_the_same():
+    from desktop.activity import sentence
+
+    data = {"reason": "clean_exit", "stopped_by_itself": True, "last_plugin": "BadPlugin"}
+    assert "BadPlugin" in sentence({"type": "server_stopped", "data": data})
+    data["last_plugin"] = None
+    assert "no crash report" in sentence({"type": "server_crashed", "data": data})
+    assert "crash report" not in sentence({"type": "server_stopped", "data": {}})

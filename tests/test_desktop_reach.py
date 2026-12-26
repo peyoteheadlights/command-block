@@ -20,7 +20,7 @@ import pytest
 from agent import meetingclient, meetingpoint
 from agent.meetingpoint import pc_name
 from agent.security import certs, tls
-from agent.security.auth import direct_proof, token_hash
+from agent.security.auth import direct_proof, meeting_key, token_hash
 from desktop.agent import AgentClient, Unreachable, WrongCertificate, link_extras
 
 from .test_meetingpoint import SECRET, USAGE, FakeMeetingPoint, until
@@ -143,6 +143,7 @@ def test_the_links_extras_are_read():
         ("mp", "http://meet.example.dev"),
         ("mp", "https://meet.example.dev/other/path"),
         ("mp", "javascript:alert(1)"),
+        ("key", "short"),
     ],
 )
 def test_a_wrong_extra_is_refused(key, value):
@@ -283,8 +284,10 @@ async def far_pc(served, tmp_path, monkeypatch):
     await until(lambda: point.state == "connected")
     extras = {"id": PC_ID, "ca": ca_pin(tmp_path), "mp": meeting.url}
 
-    def connect(token: str | None = OWNER_TOKEN) -> AgentClient:
-        return AgentClient.connect(DEAD, server.port, None, extras=extras, token=token)
+    def connect(token: str | None = OWNER_TOKEN, invite: str | None = None) -> AgentClient:
+        return AgentClient.connect(
+            DEAD, server.port, None, extras=extras, token=token, invite=invite
+        )
 
     yield SimpleNamespace(meeting=meeting, point=point, connect=connect)
     await point.stop()
@@ -310,6 +313,36 @@ async def test_the_desktop_app_reaches_a_far_pc_through_the_meeting_point(far_pc
     finally:
         await asyncio.to_thread(client.tunnel.close)
     await until(lambda: far_pc.point.status()["apps"] == 0)
+
+
+async def test_the_app_shows_the_meeting_point_its_key_never_its_sign_in(far_pc):
+    client = await asyncio.to_thread(far_pc.connect)
+    await asyncio.to_thread(client.tunnel.close)
+    path, given = far_pc.meeting.requests[-1]
+    assert path == f"/v1/pc/{PC_ID}/app"
+    assert given == f"Bearer {meeting_key(token_hash(OWNER_TOKEN))}"
+    # Not signed in yet: the pairing link's key; signed in, the sign-in's.
+    link_key = "k" * 43
+    for token, digest in ((None, link_key), (OWNER_TOKEN, token_hash(OWNER_TOKEN))):
+        tunnel = meetingclient.Tunnel(
+            far_pc.meeting.url, PC_ID, "ab" * 32, token, link_key=link_key
+        )
+        assert tunnel.entry == meeting_key(digest)
+
+
+async def test_joining_with_an_invite_shows_the_invite_s_key(far_pc):
+    invite = "i" * 40
+    client = await asyncio.to_thread(far_pc.connect, None, invite)
+    if client.tunnel is not None:
+        await asyncio.to_thread(client.tunnel.close)
+    assert far_pc.meeting.requests[-1][1] == f"Bearer {meeting_key(token_hash(invite))}"
+
+
+async def test_a_refused_app_key_is_said_in_words(far_pc):
+    far_pc.meeting.refuse = 401
+    client = await asyncio.to_thread(far_pc.connect)
+    with pytest.raises(Unreachable, match="isn't signed in"):
+        await asyncio.to_thread(client.health)
 
 
 async def test_an_app_that_isnt_signed_in_gets_no_direct_way(far_pc, monkeypatch):
@@ -351,6 +384,7 @@ async def test_an_answer_this_pc_didnt_sign_is_refused(far_pc):
         ({"type": "paused", "until": "2026-12-05T00:00:00Z"}, "paused until"),
         ({"type": "paused"}, "paused for today"),
         ({"type": "busy"}, "Too many apps"),
+        ({"type": "unknown_app"}, "doesn't know this app"),
         ({"type": "welcome", "session": "0" * 32, "iceServers": []}, "meeting point"),
     ],
 )

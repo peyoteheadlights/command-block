@@ -6,9 +6,14 @@ description: Checks that players joining a Command Block server have its modpack
 authors: [peyoteheadlights]
 website: https://github.com/peyoteheadlights/command-block
 # Floodgate (crossplay) says who is a Bedrock player; those are never checked.
+# FancyNpcs: players talking to its NPCs count for quests.
 dependencies:
   server:
     floodgate:
+      load: BEFORE
+      required: false
+      join-classpath: true
+    FancyNpcs:
       load: BEFORE
       required: false
       join-classpath: true

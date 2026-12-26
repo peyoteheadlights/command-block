@@ -1,4 +1,4 @@
-"""Events and polls on the Quests and events page, clicked through against
+"""Events and polls on the Roleplay and Quests page, clicked through against
 the real agent with the fake Discord and the fake Minecraft servers."""
 
 from __future__ import annotations

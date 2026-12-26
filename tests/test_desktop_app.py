@@ -305,7 +305,7 @@ def open_server(qapp, window, name):
 
 def page_tabs(window) -> list[str]:
     return [
-        b.text().strip()
+        " ".join(b.text().split())
         for b in window.findChildren(QtWidgets.QToolButton, "pageTab")
         if b.isVisibleTo(window)
     ]
@@ -327,9 +327,11 @@ def test_simple_shows_seven_page_tabs_and_technical_nine(qapp, agent_http):
         "Backups",
         "Mods",
         "Schedules",
-        "Quests and Community events",
+        "Quests and Roleplay",
         "Settings",
     ]
+    # 184 is the narrowest the tab list gets, so no label makes it wider.
+    assert window.server_screen.page_list.width() == 184
     button(window, "Technical").click()
     wait_for(qapp, lambda: len(page_tabs(window)) == 9)
     assert page_tabs(window) == [
@@ -339,7 +341,7 @@ def test_simple_shows_seven_page_tabs_and_technical_nine(qapp, agent_http):
         "Backups",
         "Mods",
         "Schedules",
-        "Quests and Community events",
+        "Quests and Roleplay",
         "Performance",
         "Settings",
     ]

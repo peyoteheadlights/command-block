@@ -42,6 +42,7 @@ BAD_CLASSES = {
     "sends_to_a_discord_webhook": b"https://discord.com/api/webhooks/123456789012345678/"
     + b"A" * 40,
     "hides_encoded_code": b"yv66vgAAAEEA",
+    "can_shut_down_the_server": b"\x01\x00\x11java/lang/Runtime\x01\x00\x04halt\x01\x00\x04(I)V",
 }
 
 
@@ -71,6 +72,18 @@ def test_the_same_text_outside_a_class_file_is_not_a_finding(body):
 def test_a_plain_class_is_not_a_finding():
     body = b"java/lang/Runtime exec java/net/URL https://modrinth.com loadClass"
     assert yara_findings(scanner(), CLASS + body)[0] == []
+
+
+SYSTEM_EXIT = b"\x01\x00\x10java/lang/System\x01\x00\x04exit\x01\x00\x04(I)V"
+
+
+def test_system_exit_is_worth_a_look_but_not_in_a_command_line_tool_or_a_library_copy():
+    assert names(yara_findings(scanner(), CLASS + SYSTEM_EXIT)[0]) == ["can_shut_down_the_server"]
+    tool = SYSTEM_EXIT + b"\x01\x00\x04main\x01\x00\x16([Ljava/lang/String;)V"
+    guava = SYSTEM_EXIT + b"x/lib/google/common/util/concurrent/UncaughtExceptionHandlers"
+    own_method = b"\x01\x00\x10java/lang/System\x01\x00\x06onExit\x01\x00\x04(I)V"
+    for body in (tool, guava, own_method):
+        assert yara_findings(scanner(), CLASS + body)[0] == []
 
 
 def test_a_class_inside_a_jar_inside_a_jar_says_where():

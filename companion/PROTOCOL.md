@@ -64,6 +64,97 @@ Companion check: <player> passed|failed, modpack <version or ->
 
 Paper puts `[CommandBlockCompanion] ` in front.
 
+## Quest events (server log)
+
+The server side also writes quest moments the world files don't show.
+The agent reads them for Roleplay and Quests (`agent/minecraft/console.py`,
+`COMPANION_KILL_RE`, `COMPANION_NPC_RE`, `COMPANION_STRUCTURE_RE`,
+`COMPANION_QUESTS_RE`). Paper puts the same
+`[CommandBlockCompanion] ` in front. `QuestEvents` in `common` builds them.
+
+One line when the server starts, so the agent counts boss kills from the
+kill lines below and no longer from a mob's name alone:
+
+```
+Companion events: on
+```
+
+A player killed a mob that has a custom name (players don't count). The
+mob type is its registry id, so a zombie with a name tag can't pass as a
+boss:
+
+```
+Companion event: kill 069a79f4-44e9-4726-a5be-fca90e38aaf5 minecraft:wither_skeleton Bone King
+```
+
+A player talked to (right-clicked) an NPC from FancyNpcs on Paper or Easy
+NPC on mods servers. The name is the NPC's name. The same player and NPC
+logs again only after 10 seconds:
+
+```
+Companion event: npc 069a79f4-44e9-4726-a5be-fca90e38aaf5 Old Innkeeper
+```
+
+A player is inside a structure (checked every 2 seconds on mods servers).
+The numbers are the structure's corner, so the same structure always gives
+the same line. The same line logs again only after 30 minutes:
+
+```
+Companion event: structure 069a79f4-44e9-4726-a5be-fca90e38aaf5 nova_structures:tavern -120 48
+```
+
+A player ran `/quests` with any words after it. The agent answers that
+player only, with a private message (`/quests` lists, `/quests claim 2`
+claims quest 2):
+
+```
+Companion quests: 069a79f4-44e9-4726-a5be-fca90e38aaf5 claim 2
+Companion quests: 069a79f4-44e9-4726-a5be-fca90e38aaf5
+```
+
+The player is always named by the id the server gives them, never by
+anything they typed. Names and words have control characters (new lines
+too) replaced by spaces and are cut to 64 and 100 characters.
+
+## Bedrock menu (agent to server)
+
+On a server with Geyser and Floodgate, Bedrock players get the quests as a
+menu (a Floodgate form) instead of chat lines. A bare `/quests` from a
+Bedrock player logs the words `menu`:
+
+```
+Companion quests: 00000000-0000-0000-0009-01eed05d1000 menu
+```
+
+The agent answers by typing a menu into the server console. Only the
+console can run it (on Fabric and NeoForge also a command block or
+function, which only operators control); a player typing it gets the
+normal `/quests` answer. When the menu can't be shown (a Java player, or
+Floodgate isn't there), the mod logs the words `list` for that player
+instead, so the quests come as chat lines. After
+`quests form` come the player id and the menu as Base64 JSON:
+
+```
+quests form 00000000-0000-0000-0009-01eed05d1000 eyJ0aXRsZSI6IlF1ZXN0cyIsInRleHQiOiJQaWNrIG9uZSIsImJ1dHRvbnMiOlt7InRleHQiOiIxLiBCcmluZyBkaWFtb25kcyAobm90IGpvaW5lZCkiLCJ3b3JkcyI6ImNsYWltIDEifSx7InRleHQiOiJTdWdnZXN0IGEgcXVlc3QiLCJ3b3JkcyI6InN1Z2dlc3QiLCJhc2siOiJZb3VyIHF1ZXN0IGlkZWEifV19
+```
+
+which is
+
+```json
+{"title": "Quests", "text": "Pick one", "buttons": [
+  {"text": "1. Bring diamonds (not joined)", "words": "claim 1"},
+  {"text": "Suggest a quest", "words": "suggest", "ask": "Your quest idea"}]}
+```
+
+Pressing a button logs a `Companion quests` line with its words, the same
+line as typing `/quests claim 1`, so a menu can't do anything the player
+couldn't do by typing. A button with `ask` first opens a box to type in,
+and what the player typed goes after the words; nothing typed sends
+nothing. Limits: the Base64 up to 16,000 characters, title 64, text 6,000,
+up to 40 buttons, button text and `ask` 80, words 100. Anything else is
+refused and logged as a warning. Java players and servers without
+Floodgate get no menu. `BedrockMenu` in `common` reads and shows it.
+
 ## Challenge (server to player)
 
 `Challenge.encode` / `decode`.

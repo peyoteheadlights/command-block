@@ -23,7 +23,7 @@ enum ServerRoute: Hashable {
     case content(String)
     case game(String)
     case settings(String)
-    /// Quests and events (the Discord bot's).
+    /// Roleplay and Quests (the Discord bot's).
     case quests(String)
     /// Diagnose server.
     case diagnose(String)
@@ -62,7 +62,7 @@ final class ServerPages {
     let content: ContentPages
     /// Server settings.
     let setup: SetupPages
-    /// Quests and events.
+    /// Roleplay and Quests.
     let quests: QuestPages
     /// Diagnose server.
     let diagnose: DiagnosePage

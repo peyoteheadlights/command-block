@@ -65,6 +65,10 @@ def sentence(event: dict) -> str:
     data = event_data(event)
     if event["type"] == "server_crashed" and data.get("reason") == "startup_failure":
         key = "feed.server_failed_to_start"
+    if data.get("stopped_by_itself"):
+        if data.get("last_plugin"):
+            return text("feed.server_stopped_by_itself_plugin", plugin=data["last_plugin"])
+        return text("feed.server_stopped_by_itself")
     played = data.get("session_seconds")
     if event["type"] == "player_left" and played is None:
         key = "feed.player_left_only"

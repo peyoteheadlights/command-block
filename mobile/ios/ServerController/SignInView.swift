@@ -190,6 +190,7 @@ struct InviteAccountView: View {
     /// Asks the PC who the invite is for; a used, cancelled or run-out one says so.
     private func check() async {
         guard let client = model.client, let invite = model.pendingInvite else { return }
+        client.invite = invite.token
         do {
             _ = try await client.checkInvite(token: invite.token)
             checked = true

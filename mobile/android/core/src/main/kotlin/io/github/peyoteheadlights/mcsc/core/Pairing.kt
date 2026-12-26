@@ -13,7 +13,9 @@ const val DEFAULT_PORT = 8765
  * The pairing code is an ordinary link (agent/pairing.py):
  *   https://<address>:<port>/?pair=1&fp=<certificate SHA-256>&api=<API version>
  * and, from newer agents, &id=<PC id>&ca=<SHA-256 of the PC's own CA>
- * &home=<home Wi-Fi address>&mp=<meeting point>. With [pcId] and [ca] the
+ * &home=<home Wi-Fi address>&mp=<meeting point>, and on a code the PC is
+ * showing right now &key=<pairing key>, which lets the app in at the meeting
+ * point until it is signed in. With [pcId] and [ca] the
  * app trusts any certificate the PC's CA made for `<id>.commandblock.invalid`,
  * and can reach the PC at home, at its address or through the meeting point.
  * A typed address has no fingerprint: the app then only accepts a
@@ -29,6 +31,7 @@ data class Pairing(
     val ca: String? = null,
     val home: String? = null,
     val meetingPoint: String? = null,
+    val key: String? = null,
 ) {
     val origin: String
         get() = "https://${if (host.contains(':')) "[$host]" else host}:$port"
@@ -56,6 +59,7 @@ object PairingLink {
     private val HEX64 = Regex("^[0-9a-fA-F]{64}$")
     private val HOST = Regex("^[A-Za-z0-9.-]+$|^\\[?[0-9A-Fa-f:]+]?$")
     private val PC_ID = Regex("^[a-z2-7]{26}$")
+    private val PAIRING_KEY = Regex("^[A-Za-z0-9_-]{43}$")
     private val IPV4 = Regex("^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$")
     private val LOCAL_HOSTS = setOf("localhost", "127.0.0.1", "::1")
 
@@ -95,6 +99,7 @@ object PairingLink {
             ca = extra("ca") { it.takeIf(HEX64::matches)?.lowercase() },
             home = extra("home") { it.takeIf(::isHomeAddress) },
             meetingPoint = extra("mp", ::meetingPointUrl),
+            key = extra("key") { it.takeIf(PAIRING_KEY::matches) },
         )
     }
 

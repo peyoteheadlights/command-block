@@ -28,6 +28,7 @@ from . import (
     linkedpack,
     memory,
     protection,
+    roleplay_extras,
     safechange,
     supportask,
     watchers,
@@ -124,6 +125,11 @@ class ServerContext:
         # Far view's "Load the world ahead": Chunky at night (agent/farview.py).
         self.night_load = farview.NightLoad(self)
         self.spam = watchers.ChatSpam(self)
+        # The Companion mod reports kills since this server started, and when
+        # a boss's death line counted one ((player id, boss) -> monotonic
+        # time), so the same kill never counts twice (agent/roleplay_extras.py).
+        self.companion_kills = False
+        self.boss_counted: dict[tuple[str, str], float] = {}
         # Online and really answering, or online and stuck.
         self.answering = AnswerWatch(self)
         # Diagnose server's last (or running) result (agent/diagnose.py).
@@ -133,6 +139,9 @@ class ServerContext:
 
         self.server.signal_hook = self._console_signals
         self.server.crash_hook = self.crashes.collect
+        self.server.plugin_names = lambda: {
+            n for m in self.mods.scan(use_cache=True) for n in (m.mod_id, m.name)
+        }
         self.server.maintenance = core.config.maintenance.enabled
         self.scheduler.set_maintenance = core.set_maintenance
         self.server.start_guard = lambda: core.ports.start_conflicts(self)
@@ -155,6 +164,8 @@ class ServerContext:
         the start arguments."""
         from . import testserver
 
+        # Forget kill events until this run's Companion says it sends them.
+        self.companion_kills = False
         try:
             copied = await asyncio.to_thread(testserver.copy_builds, self)
             if copied:
@@ -206,6 +217,18 @@ class ServerContext:
     async def _console_signals(self, sig, line) -> None:
         await self.players.handle_signals(sig, line)
         await self.player_actions.handle(sig, line)
+        if sig.companion_events:
+            self.companion_kills = True
+        if sig.named_death:
+            roleplay_extras.boss_died(self, sig.named_death)
+        if sig.companion_kill:
+            roleplay_extras.boss_killed(self, *sig.companion_kill)
+        if sig.companion_npc:
+            roleplay_extras.npc_talked(self, *sig.companion_npc)
+        if sig.companion_structure:
+            roleplay_extras.structure_entered(self, *sig.companion_structure)
+        if sig.companion_quests:
+            self.core.quests.spawn(self.core.quests.asked(self, *sig.companion_quests))
         await self.core.whitelist.heard(self, line)
         await watchers.heard(self, line)
         consolefriends.heard(self, line)
@@ -214,6 +237,8 @@ class ServerContext:
             return  # a link code: kept out of the chat log, so never bridged to Discord
         if said and said[0] == "player":
             await self.spam.heard(said[1] or "", said[2])
+            # Its own job: "!claim" waits for the console's answer to an item count.
+            self.core.quests.spawn(self.core.quests.heard(self, said[1] or "", said[2]))
         message = self.chat.add(line)
         if message is not None:
             # Not stored in the database: chat is as chatty as the console
@@ -250,14 +275,29 @@ class ServerContext:
             )
 
     async def mod_change(
-        self, title: str, change: Callable[[], Awaitable[Any]], user: str | None = None
+        self,
+        title: str,
+        change: Callable[[], Awaitable[Any]],
+        user: str | None = None,
+        how: str | None = None,
+        targets: tuple[str, ...] = (),
     ) -> Any:
         """Run a change to this server's mods as a risky job, so it never
-        runs during a restore or another change (and they wait for it)."""
+        runs during a restore or another change (and they wait for it).
+        ``how`` is None (server stopped), "live" (PlugManX, ``targets`` are
+        the files it unloads first) or "restart" (agent/mods/live.py)."""
+        from .mods import live
+
         self.require_free()
+        if how is not None:
+            live.check(self, how, "change it")
 
         async def run(job: JobHandle) -> Any:
             job.step(title)
+            if how == "live":
+                return await live.live(self, change, targets)
+            if how == "restart":
+                return await live.restarting(self, change, user or "system", job.id)
             result = await change()
             downtime.mark(self, "mods")  # Minecraft reads mods only at start
             return result

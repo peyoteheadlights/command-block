@@ -402,8 +402,8 @@ class PageList(QScrollArea):
         for at, (page, words, icon) in enumerate(pages):
             button = QToolButton()
             button.setObjectName("pageTab")
-            button.setText(" " + words)
-            button.setAccessibleName(words)
+            button.setText(" " + words.replace("\n", "\n "))  # a long label on two lines
+            button.setAccessibleName(words.replace("\n", " "))
             button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
             button.setCheckable(True)
             button.setProperty("page", page)

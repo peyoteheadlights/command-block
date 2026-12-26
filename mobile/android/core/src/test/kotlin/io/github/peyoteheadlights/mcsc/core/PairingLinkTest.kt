@@ -88,6 +88,13 @@ class PairingLinkTest {
     }
 
     @Test
+    fun `a code the PC is showing also gives its pairing key`() {
+        val key = "Ab_-" + "x".repeat(39)
+        assertEquals(key, PairingLink.parse("$link&key=$key").key)
+        assertNull(PairingLink.parse(link).key)
+    }
+
+    @Test
     fun `home addresses must be home Wi-Fi ones`() {
         for (good in listOf("10.0.0.5", "172.16.0.1", "172.31.255.255", "192.168.0.10")) {
             assertEquals(good, PairingLink.parse("$link&home=$good").home)
@@ -99,10 +106,10 @@ class PairingLinkTest {
     }
 
     @Test
-    fun `a broken id, ca or meeting point refuses the whole code`() {
+    fun `a broken id, ca, key or meeting point refuses the whole code`() {
         val bad = listOf(
             "id=ABCDEFGHIJKLMNOPQRSTUVWXYZ", "id=abc", "id=abcdefghijklmnopqrstuvwxy1",
-            "ca=abc", "ca=${"zz".repeat(32)}",
+            "ca=abc", "ca=${"zz".repeat(32)}", "key=short", "key=${"x".repeat(42)}!",
             "mp=http://meet.example.dev", "mp=ftp://meet.example.dev", "mp=https://meet.example.dev/path",
             "mp=https://meet.example.dev/?x=1", "mp=https://user@meet.example.dev", "mp=meet.example.dev",
         )

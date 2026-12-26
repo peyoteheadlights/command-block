@@ -1,7 +1,7 @@
-"""Events and polls on the Quests and events page: one server's events
+"""Events and polls on the Roleplay and Quests page: one server's events
 (Going / Maybe / Can't answered in Discord, attendance to approve or fix for
 7 days), the new event form, its polls and the new poll form. The agent
-checks every value and the "Quests and events" permission again."""
+checks every value and the "Manage quests" permission again."""
 
 from __future__ import annotations
 

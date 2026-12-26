@@ -127,6 +127,19 @@ public final class AgentClient: @unchecked Sendable {
     private var picking: Task<String, Error>?
     private var tunnel: MeetingPointTunnel?
     private var closed = false
+    private var joining: String?
+
+    /// An invite being joined, before its sign-in: the meeting point's way in uses it.
+    public var invite: String? {
+        get { wayLock.lock(); defer { wayLock.unlock() }; return joining }
+        set { wayLock.lock(); joining = newValue; wayLock.unlock() }
+    }
+
+    /// Where the app key comes from: the sign-in, else the invite, else the pairing link's key.
+    private func meetingDigest() -> String? {
+        if let secret = token() ?? invite { return certificateFingerprint(der: Data(secret.utf8)) }
+        return pairing.key
+    }
 
     public init(
         pairing: Pairing,
@@ -247,7 +260,9 @@ public final class AgentClient: @unchecked Sendable {
         tunnel = nil
         var made: MeetingPointTunnel?
         if !closed, let rtc = rtc, let mp = pairing.meetingPoint, let id = pairing.pcId, let ca = pairing.ca {
-            made = MeetingPointTunnel(meetingPoint: mp, pcId: id, ca: ca, rtc: rtc, configuration: session.configuration, token: token)
+            made = MeetingPointTunnel(meetingPoint: mp, pcId: id, ca: ca, rtc: rtc, configuration: session.configuration, token: token,
+                key: { [weak self] in self?.meetingDigest() }
+            )
             tunnel = made
         }
         wayLock.unlock()

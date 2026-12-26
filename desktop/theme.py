@@ -219,7 +219,9 @@ QToolButton:focus {{ border: 2px solid {t["accent-ring"]}; }}
 QToolButton::menu-indicator {{ image: none; width: 0; }}
 QScrollBar:horizontal {{ height: 8px; background: transparent; }}
 QScrollBar:vertical {{ width: 8px; background: transparent; }}
-QScrollBar::handle {{ background: {t["neutral"]}; border-radius: 4px; min-width: 24px; min-height: 24px; }}
+QScrollBar::handle {{ background: {t["border"]}; border-radius: 4px; min-width: 24px; min-height: 24px; }}
+QScrollBar::handle:hover, QScrollBar::handle:pressed {{ background: {t["border-strong"]}; }}
+QScrollBar#pageBar:vertical {{ width: 26px; padding-left: 18px; }}
 QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{ width: 0; height: 0;
                                                                                        background: none; }}
 QToolButton#pageTab {{ color: {t["band-text"]}; border: 2px solid transparent; border-radius: 9px;

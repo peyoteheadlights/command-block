@@ -300,6 +300,7 @@ final class AppModel {
     func acceptInvite(password: String) async throws {
         guard let client = client, let invite = pendingInvite else { throw AgentError.unreachable }
         let result = try await client.acceptInvite(token: invite.token, password: password, device: deviceLabel)
+        client.invite = nil // used up: the sign-in lets this phone in from now
         // Signed in as someone else before: that sign-in ends here.
         if signedIn {
             stopLive()

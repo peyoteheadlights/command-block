@@ -14,7 +14,15 @@ from desktop.overview import card, dot_of
 from desktop.parts import Box, Bubble, Face, IconButton, Mark, Row, Segmented, Steps, Switch
 from desktop.words import mode
 
-from .test_desktop_app import shown_text, signed_in_on, wait_for
+from .test_desktop_app import (
+    open_server,
+    open_window,
+    owner,
+    shown_text,
+    sign_in,
+    signed_in_on,
+    wait_for,
+)
 from .test_desktop_mods import can, mods_page, row_button, with_mods
 from .test_desktop_pages import open_page, running
 
@@ -134,9 +142,27 @@ def test_a_switch_the_agent_refuses_goes_back(qapp, agent_http):
 
 
 def test_a_running_server_greys_the_switch_and_the_remove_button(qapp, agent_http):
+    # The owner gets Install and restart (test_desktop_mods); an account that
+    # may change mods but not stop the server has no way while it runs.
     with_mods(agent_http)
     running(qapp, agent_http)
-    window, page = mods_page(qapp, agent_http)
+    made = agent_http.post(
+        "/api/accounts",
+        json={
+            "username": "sam",
+            "password": "moderator password",
+            "servers": ["survival"],
+            "permissions": ["server.view", "mods.manage"],
+        },
+        headers=owner(agent_http),
+    )
+    assert made.status_code == 200, made.text
+    window = open_window(qapp, agent_http)
+    sign_in(qapp, window, "sam", "moderator password")
+    wait_for(qapp, lambda: window.screen_name == "All servers" and "Survival" in shown_text(window))
+    open_server(qapp, window, "Survival")
+    page = open_page(qapp, window, "Mods")
+    wait_for(qapp, lambda: window.role is not None and not window._tasks)
     wait_for(qapp, lambda: "Alpha" in shown_text(page))
     assert not row_button(page, "Turn off", "Alpha").isEnabled()
     assert not row_button(page, "Remove", "Alpha").isEnabled()

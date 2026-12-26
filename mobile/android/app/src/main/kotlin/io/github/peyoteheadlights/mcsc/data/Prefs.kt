@@ -21,11 +21,12 @@ class Prefs(context: Context) {
                 ca = p.getString("ca", null),
                 home = p.getString("home", null),
                 meetingPoint = p.getString("mp", null),
+                key = p.getString("pairing_key", null),
             )
         }
         set(value) = p.edit {
             if (value == null) {
-                for (key in listOf("host", "port", "fingerprint", "api", "pc_id", "ca", "home", "mp")) remove(key)
+                for (key in listOf("host", "port", "fingerprint", "api", "pc_id", "ca", "home", "mp", "pairing_key")) remove(key)
             } else {
                 putString("host", value.host)
                 putInt("port", value.port)
@@ -35,6 +36,7 @@ class Prefs(context: Context) {
                 putString("ca", value.ca)
                 putString("home", value.home)
                 putString("mp", value.meetingPoint)
+                putString("pairing_key", value.key)
             }
         }
 

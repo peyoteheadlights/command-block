@@ -156,6 +156,31 @@ class ContentTest {
     }
 
     @Test
+    fun `a running server offers Reload live in Technical mode and Install and restart when Stop works`() {
+        val live = LiveReload(ready = true, canInstall = true, allowed = true)
+        val running = listOf("stop", "restart")
+        assertEquals(listOf("live", "restart"), Content.ways(Changes.STOP_FIRST, technical = true, live = live, can = running, canControl = true))
+        // Simple mode keeps the restart.
+        assertEquals(listOf("restart"), Content.ways(Changes.STOP_FIRST, technical = false, live = live, can = running, canControl = true))
+        // Not ready, or the "Reload plugins" permission is off.
+        assertEquals(listOf("restart"), Content.ways(Changes.STOP_FIRST, true, live.copy(ready = false), running, true))
+        assertEquals(listOf("restart"), Content.ways(Changes.STOP_FIRST, true, live.copy(allowed = false), running, true))
+        // Paper plugins and PlugManX itself never reload live.
+        assertEquals(listOf("restart"), Content.ways(Changes.STOP_FIRST, true, live, running, true, Mod(filename = "p.jar", loader = "paper")))
+        assertEquals(listOf("restart"), Content.ways(Changes.STOP_FIRST, true, live, running, true, Mod(filename = "x.jar", modId = "PlugManX")))
+        assertEquals(listOf("live"), Content.ways(Changes.STOP_FIRST, true, live, running, canControl = false))
+        // Stopped: the usual change, no question.
+        assertEquals(emptyList<String>(), Content.ways(Changes.READY, true, live, emptyList(), true))
+    }
+
+    @Test
+    fun `after a running change the words say how it loaded and whether the server came back`() {
+        assertEquals(listOf("Loaded."), Content.ran(strings, ModChanged(loadedDetail = "Loaded.", serverStarted = true)))
+        assertEquals(listOf(strings.t("mods.live.not_started")), Content.ran(strings, ModChanged(serverStarted = false)))
+        assertEquals(emptyList<String>(), Content.ran(strings, ModChanged()))
+    }
+
+    @Test
     fun `only a kept version that is there and not in use can be rolled back to`() {
         val kept = ModVersion(version = "1.0", archivePath = "p", exists = true)
         assertTrue(Content.canRollBack(kept))

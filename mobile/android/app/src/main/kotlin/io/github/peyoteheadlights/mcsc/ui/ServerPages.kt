@@ -63,7 +63,7 @@ class ServerPages(
     /** Server settings. */
     val setup = SetupPages(serverId, scope, client, noted, onListChanged)
 
-    /** Quests and events. */
+    /** Roleplay and Quests. */
     val quests = QuestPages(serverId, scope, client, noted)
 
     /** Diagnose server. */

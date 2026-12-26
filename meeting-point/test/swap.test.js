@@ -3,7 +3,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LIMITS } from "../src/config.js";
 import { fake, stubCloudflare, TURN_SERVERS } from "./fake-cloudflare.js";
-import { appPath, connect, connectAgent, newPc, settle } from "./helpers.js";
+import { appPath, connect, connectApp, connectAgent, newPc, settle } from "./helpers.js";
 
 beforeEach(() => stubCloudflare());
 afterEach(() => vi.useRealTimers() && vi.restoreAllMocks());
@@ -14,14 +14,58 @@ async function pcWithAgent() {
 }
 
 async function openApp(pcId) {
-  const app = await connect(appPath(pcId));
+  const app = await connectApp(pcId);
   const welcome = await app.next();
   return { app, welcome };
 }
 
 describe("offer swap", () => {
+  it("refuses an app key the PC never listed", async () => {
+    const app = await connectApp(newPc().pcId);
+    expect(await app.next()).toEqual({ type: "unknown_app" });
+    expect(await app.closed()).toMatchObject({ code: 4003 });
+  });
+
+  it("refuses an app key the agent took off its list", async () => {
+    const pc = await pcWithAgent();
+    pc.agent.send({ type: "keys", hashes: [] });
+    await settle();
+    const app = await connectApp(pc.pcId);
+    expect(await app.next()).toEqual({ type: "unknown_app" });
+    expect(fake.minted).toEqual([]);
+  });
+
+  it("lets in an app key the agent listed, and only that one", async () => {
+    const other = "a".repeat(64);
+    const pc = newPc();
+    const agent = await connectAgent(pc, [other]);
+    const app = await connectApp(pc.pcId, { Authorization: `Bearer ${other}` });
+    expect((await app.next()).type).toBe("welcome");
+    expect(await (await connectApp(pc.pcId)).next()).toEqual({ type: "unknown_app" });
+    agent.ws.close();
+  });
+
+  it("refuses an app with no key or a badly shaped one before its room", async () => {
+    const { pcId } = newPc();
+    for (const auth of [undefined, "Bearer short", "Bearer " + "A".repeat(64), "Basic " + "a".repeat(64)]) {
+      const { res } = await connect(appPath(pcId), auth ? { Authorization: auth } : {});
+      expect(res.status, String(auth)).toBe(401);
+    }
+  });
+
+  it("closes an agent that sends a bad key list", async () => {
+    for (const hashes of ["x", ["short"], Array(LIMITS.appKeys + 1).fill("a".repeat(64))]) {
+      const pc = await pcWithAgent();
+      pc.agent.send({ type: "keys", hashes });
+      expect(await pc.agent.closed(), JSON.stringify(hashes).slice(0, 20)).toMatchObject({ code: 1008 });
+    }
+  });
+
   it("tells the app when the PC isn't connected", async () => {
-    const app = await connect(appPath(newPc().pcId));
+    const pc = await pcWithAgent();
+    pc.agent.ws.close();
+    await settle();
+    const app = await connectApp(pc.pcId);
     expect(await app.next()).toEqual({ type: "offline" });
     expect(await app.closed()).toMatchObject({ code: 4004 });
   });
@@ -30,7 +74,7 @@ describe("offer swap", () => {
     const pc = await pcWithAgent();
     pc.agent.ws.close();
     await settle();
-    const app = await connect(appPath(pc.pcId));
+    const app = await connectApp(pc.pcId);
     expect(await app.next()).toEqual({ type: "offline" });
   });
 
@@ -138,7 +182,7 @@ describe("offer swap", () => {
   it("says busy when too many apps are connecting at once", async () => {
     const pc = await pcWithAgent();
     for (let i = 0; i < LIMITS.appSockets; i++) expect((await openApp(pc.pcId)).welcome.type).toBe("welcome");
-    const extra = await connect(appPath(pc.pcId));
+    const extra = await connectApp(pc.pcId);
     expect(await extra.next()).toEqual({ type: "busy" });
     expect(await extra.closed()).toMatchObject({ code: 4009 });
   });

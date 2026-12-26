@@ -86,9 +86,11 @@ ALLOWED_HOSTS = frozenset(
         "securetoken.googleapis.com",
         "edge.forgecdn.net",
         "mediafilez.forgecdn.net",
-        # Spiget (a public copy of SpigotMC's list): only paid anti-cheat
-        # prices are read (agent/anticheat.py), nothing is downloaded.
+        # Spiget (a public copy of SpigotMC's list): paid anti-cheat prices
+        # (agent/anticheat.py) and the free plugins Roleplay and Quests
+        # needs (agent/mods/spiget.py). Only the paths in SHARED_HOST_PATHS.
         "api.spiget.org",
+        "cdn.spiget.org",
         # GeyserMC
         "download.geysermc.org",
         # Eclipse Temurin (Adoptium's Java), for the installer and Diagnose
@@ -166,6 +168,7 @@ SHARED_HOST_PATHS = {
     "plugin.tebex.io": ("/information", "/packages"),
     "nodejs.org": ("/dist/",),
     "api.spiget.org": ("/v2/resources/",),
+    "cdn.spiget.org": ("/file/spiget-resources/",),
     "api.playit.gg": ("/claim/setup", "/claim/exchange"),
     "maven.kosmx.dev": ("/dev/kosmx/needles/",),
     "www.virustotal.com": ("/api/v3/files/",),

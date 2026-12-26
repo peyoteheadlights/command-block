@@ -11,6 +11,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,15 +35,17 @@ import java.time.ZoneId
 private data class Ending(val kind: String, val id: Long, val title: String)
 
 /**
- * Quests and events for the owner and people with "Quests and events": the
+ * Roleplay and Quests for the owner and people with "Manage quests": the
  * quests going on (joined in Discord), claims to approve with their
  * screenshot, ideas from /quest suggest, a new quest, then the Community
- * events with who came, the polls, and a new Community event and poll.
+ * events with who came, the polls, and a new Community event and poll,
+ * then the Roleplay features.
  */
 @Composable
 fun QuestsScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit) {
     val quests = vm.pages(serverId).quests
     var ending by remember { mutableStateOf<Ending?>(null) }
+    var asking by remember { mutableStateOf<RoleplayAsk?>(null) }
     // The idea "Make it" copies into the form.
     var form by remember(serverId) { mutableStateOf(QuestForm()) }
     LaunchedEffect(serverId) { quests.load() }
@@ -66,24 +70,56 @@ fun QuestsScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit) {
                     onDismiss = { ending = null },
                 )
             }
+            asking?.let { ask ->
+                when (ask) {
+                    is RoleplayAsk.TurnOff -> Confirm(
+                        title = t("quests.feature.off_title", "name" to ask.name),
+                        body = t("quests.feature.off_body"),
+                        confirm = t("quests.feature.turn_off"),
+                        danger = true,
+                        onConfirm = { asking = null; quests.turnFeature(ask.key, false) },
+                        onDismiss = { asking = null },
+                    )
+                    is RoleplayAsk.MoveMoney -> Confirm(
+                        title = t("quests.money.move_title", "name" to ask.name),
+                        body = t("quests.money.move_body", "name" to ask.name),
+                        confirm = t("quests.money.move"),
+                        danger = true,
+                        onConfirm = { asking = null; quests.moveMoney(ask.key, ask.name) },
+                        onDismiss = { asking = null },
+                    )
+                }
+            }
+            quests.page.value?.let { RoleplayDialogs(quests, it) }
         },
     ) {
         quests.problem?.let { item { ProblemNote(it) } }
+        quests.note?.let { item { Note(it.text(), color = LocalColors.current.accentInk) } }
         val page = quests.page.value
         when {
             quests.page.problem != null -> item { ProblemNote(quests.page.problem!!, quests::load) }
             page == null -> item { Note(t("mobile.common.loading")) }
             else -> {
+                item { GuideBox(page) }
+                item { SectionTitle(t("quests.part.quests")) }
                 questsPart(vm, quests, page, onEnd = { ending = Ending("quests.end", it.id, it.title) }, onUse = { idea ->
                     form = form.copy(title = idea.title, details = idea.details, suggestionId = idea.id)
+                }, onAdd = { s ->
+                    form = form.copy(
+                        title = s.title, details = s.details, kind = s.kind, goal = s.goal,
+                        count = s.count, repeat = s.repeat, suggestionId = null,
+                    )
                 })
                 item { NewQuest(quests, page, form, onChange = { form = it }) }
+                if (vm.technical && page.rewards.isNotEmpty()) item { WaitingRewards(vm, page) }
             }
         }
+        item { SectionTitle(t("quests.part.events")) }
         quests.events.problem?.let { item { ProblemNote(it, quests::load) } }
         quests.events.value?.let { events ->
             eventsPart(vm, quests, events, page, onCallOff = { ending = Ending("game_events.call_off", it.id, it.title) })
         }
+        if (page != null) roleplayPart(vm, quests, page, onAsk = { asking = it })
     }
 }
 
@@ -93,6 +129,7 @@ private fun LazyListScope.questsPart(
     page: QuestsPage,
     onEnd: (io.github.peyoteheadlights.mcsc.core.Quest) -> Unit,
     onUse: (io.github.peyoteheadlights.mcsc.core.QuestIdea) -> Unit,
+    onAdd: (io.github.peyoteheadlights.mcsc.core.SuggestedQuest) -> Unit,
 ) {
     val roles = page.roleNames
     if (!page.bot) item { Note(t("quests.no_bot"), color = LocalColors.current.text3) }
@@ -103,6 +140,7 @@ private fun LazyListScope.questsPart(
             Item("${quest.id}. ${quest.title}", subtitle = Community.questLine(vm.strings, quest, roles))
             if (quest.details.isNotBlank()) Note(quest.details, color = LocalColors.current.text3)
             Note(Community.membersLine(vm.strings, quest), color = LocalColors.current.text3)
+            quest.paused?.let { Note(it, color = LocalColors.current.warning) }
             Buttons(listOf(Press(t("quests.end"), { onEnd(quest) }, danger = true)), quests.busy != null)
         }
     }
@@ -121,6 +159,13 @@ private fun LazyListScope.questsPart(
             Buttons(presses, quests.busy != null)
         }
     }
+    item {
+        Card {
+            Item(t("quests.player_ideas"), trailing = {
+                Switch(checked = page.playerIdeas, enabled = quests.busy == null, onCheckedChange = quests::letPlayersSuggest)
+            })
+        }
+    }
     if (page.suggestions.isNotEmpty()) item { SectionTitle(t("quests.ideas")) }
     items(page.suggestions, key = { "i${it.id}" }) { idea ->
         Card {
@@ -132,6 +177,85 @@ private fun LazyListScope.questsPart(
                 ),
                 quests.busy != null,
             )
+        }
+    }
+    if (page.suggested.isNotEmpty()) {
+        item { SectionTitle(t("quests.suggested")) }
+        item { Note(t("quests.suggested_intro"), color = LocalColors.current.text3) }
+    }
+    items(page.suggested, key = { "s${it.key}" }) { s ->
+        Card {
+            Item(s.title, subtitle = t("quests.suggested_from", "name" to s.from, "details" to s.details))
+            Buttons(
+                listOf(
+                    Press(t("quests.add"), { onAdd(s) }),
+                    Press(t("quests.dismiss"), { quests.dismissSuggested(s.key) }),
+                ),
+                quests.busy != null,
+            )
+        }
+    }
+    playerGuide(quests, page.playerGuide)
+}
+
+private fun LazyListScope.playerGuide(quests: QuestPages, guide: io.github.peyoteheadlights.mcsc.core.PlayerGuide) {
+    item { SectionTitle(t("quests.book.title")) }
+    item {
+        Card {
+            Note(t("quests.book.intro"), color = LocalColors.current.text3)
+            Item(t("quests.book.on"), trailing = {
+                Switch(
+                    checked = guide.on,
+                    enabled = quests.busy == null && (guide.whyNot == null || guide.on),
+                    onCheckedChange = quests::giveGuide,
+                )
+            })
+            guide.whyNot?.let { Note(it, color = LocalColors.current.text3) }
+        }
+    }
+    if (!guide.on) return
+    items(guide.sections, key = { "g${it.key}" }) { s ->
+        var words by rememberSaveable(s.key, s.text) { mutableStateOf(s.text) }
+        Card {
+            Item(s.title, subtitle = if (s.review) t("quests.book.review") else null)
+            OutlinedTextField(
+                value = words,
+                onValueChange = { words = it.take(1000) },
+                label = { Text(t("quests.book.words", "title" to s.title)) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Buttons(
+                listOfNotNull(
+                    Press(t("quests.book.save"), { quests.editGuide(s.key, words) }),
+                    if (s.review) Press(t("quests.book.fine"), { quests.editGuide(s.key, null) }) else null,
+                    if (s.edited) Press(t("quests.book.reset"), { quests.editGuide(s.key, "") }) else null,
+                ),
+                quests.busy != null,
+            )
+        }
+    }
+}
+
+/** "How quests work on this server", with Learn more for the longer words. */
+@Composable
+private fun GuideBox(page: QuestsPage) {
+    var more by rememberSaveable { mutableStateOf(false) }
+    var words = t("quests.guide.${page.guide}")
+    if (page.crossplay) words += " " + t("quests.guide.crossplay")
+    Card {
+        Item(t("quests.guide.title"), subtitle = words)
+        if (more) Note(t("quests.guide.more"), color = LocalColors.current.text3)
+        else TextButton(onClick = { more = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(t("help.learn_more")) }
+    }
+}
+
+/** Rewards the server hasn't confirmed yet, for Technical mode. */
+@Composable
+private fun WaitingRewards(vm: AppViewModel, page: QuestsPage) {
+    Column {
+        SectionTitle(t("quests.rewards_waiting"))
+        Card {
+            for (reward in page.rewards) Note(Community.waitingLine(vm.strings, reward, page.roleNames))
         }
     }
 }
@@ -169,7 +293,8 @@ private fun NewQuest(quests: QuestPages, page: QuestsPage, form: QuestForm, onCh
                 Field(t("quests.title"), form.title, 80) { onChange(form.copy(title = it)) }
                 Field(t("quests.details"), form.details, 300) { onChange(form.copy(details = it)) }
                 Picker(t("quests.kind"), t("quests.kind.$kind"), kinds.map { it to t("quests.kind.$it") }) { onChange(form.copy(kind = it)) }
-                Text(Community.goalHint(LocalStrings.current, kind, page.kinds), color = colors.text3)
+                val names = when (kind) { "job" -> page.jobs; "skill" -> page.skills; else -> emptyList() }
+                Text(Community.goalHint(LocalStrings.current, kind, page.kinds, names), color = colors.text3)
                 if (Community.needsGoal(kind)) Field(t("quests.goal"), form.goal, 100) { onChange(form.copy(goal = it)) }
                 if (Community.needsCount(kind)) Count(t("quests.count"), form.count, 1..100_000) { onChange(form.copy(count = it)) }
                 Picker(t("quests.repeat"), t("quests.repeat_pick.${form.repeat}"), Community.REPEATS.map { it to t("quests.repeat_pick.$it") }) {
@@ -189,11 +314,16 @@ private fun NewQuest(quests: QuestPages, page: QuestsPage, form: QuestForm, onCh
                 if (form.item.isNotBlank()) Count(t("quests.reward_item_count"), form.itemCount, 1..64) { onChange(form.copy(itemCount = it)) }
                 Count(t("quests.reward_xp"), form.xpLevels, 0..30) { onChange(form.copy(xpLevels = it)) }
                 Count(t("quests.reward_level_xp"), form.levelXp, 0..500) { onChange(form.copy(levelXp = it)) }
+                RoleplayRewardFields(page, form, onChange)
                 Field(t("quests.last_day"), form.lastDay, 10) { onChange(form.copy(lastDay = it)) }
                 Text(t("mobile.quests.last_day_hint"), color = if (Community.lastDayOk(form.lastDay)) colors.text3 else colors.danger)
                 quests.formProblem?.let { Text(it.text(), color = colors.danger) }
                 Button(
-                    onClick = { quests.make(form.copy(kind = kind)) { onChange(QuestForm()) } },
+                    onClick = {
+                        // The job and skill pickers have no "none": the first is picked until another is.
+                        val sent = form.copy(kind = kind, job = form.job?.takeIf { it in page.jobs } ?: page.jobs.firstOrNull(), skill = form.skill?.takeIf { it in page.skills } ?: page.skills.firstOrNull())
+                        quests.make(sent) { onChange(QuestForm()) }
+                    },
                     enabled = quests.busy == null && form.title.isNotBlank() && Community.lastDayOk(form.lastDay),
                 ) { Text(t("quests.create")) }
             }
@@ -202,26 +332,27 @@ private fun NewQuest(quests: QuestPages, page: QuestsPage, form: QuestForm, onCh
 }
 
 @Composable
-private fun Field(label: String, value: String, max: Int, onChange: (String) -> Unit) {
+internal fun Field(label: String, value: String, max: Int, enabled: Boolean = true, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = value,
         onValueChange = { onChange(it.take(max)) },
         label = { Text(label) },
+        enabled = enabled,
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
 }
 
-/** A whole number kept inside [range]; an empty box reads as the lowest. */
+/** A whole number kept inside [range]; an empty box reads as the lowest (or 0 when the range goes below 0). */
 @Composable
-private fun Count(label: String, value: Int, range: IntRange, onChange: (Int) -> Unit) {
+internal fun Count(label: String, value: Int, range: IntRange, onChange: (Int) -> Unit) {
     var typed by rememberSaveable(label) { mutableStateOf(value.toString()) }
     LaunchedEffect(value) { if (typed.toIntOrNull() != value) typed = value.toString() }
     OutlinedTextField(
         value = typed,
         onValueChange = { text ->
-            typed = text.filter(Char::isDigit).take(6)
-            onChange((typed.toIntOrNull() ?: range.first).coerceIn(range))
+            typed = text.filterIndexed { i, c -> c.isDigit() || (c == '-' && i == 0 && range.first < 0) }.take(6)
+            onChange((typed.toIntOrNull() ?: 0.coerceIn(range)).coerceIn(range))
         },
         label = { Text(label) },
         singleLine = true,
@@ -351,4 +482,4 @@ private fun WhoCame(vm: AppViewModel, quests: QuestPages, event: GameEvent) {
 
 /** The card's buttons, all waiting while one of them works. */
 @Composable
-private fun Buttons(presses: List<Press>, busy: Boolean) = Presses(presses.map { it.copy(enabled = !busy) })
+internal fun Buttons(presses: List<Press>, busy: Boolean) = Presses(presses.map { it.copy(enabled = it.enabled && !busy) })

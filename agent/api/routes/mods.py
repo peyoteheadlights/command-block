@@ -7,14 +7,14 @@ import asyncio
 import time
 from functools import partial
 from itertools import zip_longest
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 
-from ... import linkedpack, protection, suggestions
+from ... import linkedpack, protection, roleplay_mods, suggestions
 from ...jobs import JobConflict
 from ...mods import copy as copy_module
-from ...mods import fit, sides, virustotal
+from ...mods import fit, live, sides, virustotal
 from ...mods.addfrom import add_file, add_from_link, read_link
 from ...mods.dependencies import DependencyError
 from ...mods.sources import SourceError, split
@@ -23,6 +23,8 @@ from ...security.auth import AuthError, Principal
 from ...security.permissions import (
     DEEP_SCAN,
     MODS_MANAGE,
+    PLUGINS_RELOAD,
+    SERVER_CONTROL,
     SERVER_VIEW,
     SETTINGS_SERVER,
     check,
@@ -75,6 +77,7 @@ from .models import (
     JarChangedOkRequest,
     JarScanOptionsRequest,
     JarScanUndoRequest,
+    ModFileChangeRequest,
     ModFileRequest,
     ModInstallRequest,
     ModLinkAddRequest,
@@ -82,7 +85,7 @@ from .models import (
     ModProjectRequest,
     ModRollbackRequest,
     ModSideRequest,
-    ModUpdateRequest,
+    ModUpdateChangeRequest,
     PlayerOnlyOptionsRequest,
     UpdateAllRequest,
     VirusTotalKeyRequest,
@@ -114,6 +117,9 @@ async def list_mods(principal: Principal = Depends(require(SERVER_VIEW)), ctx=De
         pass
     mods = ctx.mods.list_installed()
     sides.add_marks(ctx, mods)
+    used_by = roleplay_mods.used_by(ctx)
+    for mod in mods:
+        mod["used_by"] = used_by.get(mod["mod_id"], [])
     checks = ctx.mods.check_all()
     return {
         "mods": mods,
@@ -127,6 +133,10 @@ async def list_mods(principal: Principal = Depends(require(SERVER_VIEW)), ctx=De
         "directory": str(ctx.config.mods_dir),
         "server_state": ctx.server.state.value,
         **ctx.controls(),
+        "live_reload": {
+            **live.readiness(ctx),
+            "allowed": PLUGINS_RELOAD in on_server(principal, ctx.server_id),
+        },
         "updates_checked_at": ctx.db.get_setting("mod_updates_checked_at"),
         "needs_you": ctx.mods.needs_you(),
         "stored_separately": ctx.db.get_setting("mods_stored_separately") is True,
@@ -331,6 +341,16 @@ async def mod_project(
     }
 
 
+def may_change_running(principal: Principal, ctx, how: str | None) -> None:
+    """ "Reload live" needs "Reload plugins"; "Install and restart" needs
+    "Start and stop" as well as the mods permission the route asks for."""
+    held = on_server(principal, ctx.server_id)
+    if how == "live" and PLUGINS_RELOAD not in held:
+        raise HTTPException(status_code=403, detail="This needs the Reload plugins permission.")
+    if how == "restart" and SERVER_CONTROL not in held:
+        raise HTTPException(status_code=403, detail="Restarting the server needs Start and stop.")
+
+
 @router.post("/mods/install", response_model=ModInstalled)
 async def install_mod(
     payload: ModInstallRequest,
@@ -338,6 +358,10 @@ async def install_mod(
     principal: Principal = Depends(require(MODS_MANAGE)),
     ctx=Depends(get_server),
 ):
+    may_change_running(principal, ctx, payload.how)
+    if payload.how == "live" and payload.allow_replace:
+        # Replacing a loaded jar needs it unloaded first, which Update does.
+        raise HTTPException(status_code=400, detail="Use Update to change an installed plugin.")
     try:
         result = await ctx.mod_change(
             f"Installing {payload.project}",
@@ -349,6 +373,7 @@ async def install_mod(
                 install_dependencies=payload.install_dependencies,
             ),
             principal.user,
+            how=payload.how,
         )
     except JobConflict:
         raise
@@ -369,9 +394,11 @@ async def upload_mod(
     request: Request,
     file: UploadFile = File(...),
     confirm: bool = False,
+    how: Literal["live", "restart"] | None = None,
     principal: Principal = Depends(require(MODS_MANAGE)),
     ctx=Depends(get_server),
 ):
+    may_change_running(principal, ctx, how)
     data = await file.read(320 * 1024 * 1024)
     with audit_failure(ctx, request, "mod_upload", target=file.filename):
         result = await add_file(
@@ -381,6 +408,7 @@ async def upload_mod(
             principal.user,
             confirm=confirm,
             own_jar=may_add_own_jar(principal, ctx.server_id),
+            how=how,
         )
     audit(ctx, request, "mod_upload", target=file.filename)
     return {"ok": True, **result}
@@ -405,6 +433,7 @@ async def mod_link_add(
     principal: Principal = Depends(require(MODS_MANAGE)),
     ctx=Depends(get_server),
 ):
+    may_change_running(principal, ctx, payload.how)
     with audit_failure(ctx, request, "mod_link_add", target=payload.version_id):
         result = await add_from_link(
             ctx,
@@ -412,6 +441,7 @@ async def mod_link_add(
             principal.user,
             payload.confirm,
             own_jar=may_add_own_jar(principal, ctx.server_id),
+            how=payload.how,
         )
     audit(ctx, request, "mod_link_add", target=result["installed"]["filename"])
     return {"ok": True, **result}
@@ -434,21 +464,42 @@ async def mod_impact(
     filename: str, principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)
 ):
     with respond_as(404):
-        return ctx.mods.removal_impact(filename)
+        impact = ctx.mods.removal_impact(filename)
+    roleplay = roleplay_mods.removal_warning(ctx, impact["mod"]["mod_id"])
+    if roleplay:
+        impact["warning"] = " ".join(w for w in (impact["warning"], roleplay) if w)
+    return impact
+
+
+async def without_roleplay(ctx, filename: str, change, user: str) -> Any:
+    """Removes or turns off a mod, and turns off the Roleplay and Quests
+    features that used it (their quests pause, their data folders stay)."""
+    mod_id = ctx.mods.find(filename).mod_id
+    result = await change()
+    await roleplay_mods.mod_gone(ctx, mod_id, user)
+    return result
 
 
 @router.post("/mods/remove", response_model=ModRemoved)
 async def remove_mod(
-    payload: ModFileRequest,
+    payload: ModFileChangeRequest,
     request: Request,
     principal: Principal = Depends(require(MODS_MANAGE)),
     ctx=Depends(get_server),
 ):
+    may_change_running(principal, ctx, payload.how)
     with audit_failure(ctx, request, "mod_remove", target=payload.filename):
         result = await ctx.mod_change(
             f"Removing {payload.filename}",
-            lambda: ctx.mods.remove(payload.filename, user=principal.user),
+            lambda: without_roleplay(
+                ctx,
+                payload.filename,
+                lambda: ctx.mods.remove(payload.filename, user=principal.user),
+                principal.user,
+            ),
             principal.user,
+            how=payload.how,
+            targets=(payload.filename,),
         )
     audit(ctx, request, "mod_remove", target=payload.filename)
     return {"ok": True, **result}
@@ -456,15 +507,18 @@ async def remove_mod(
 
 @router.post("/mods/enable", response_model=ModChanged)
 async def enable_mod(
-    payload: ModFileRequest,
+    payload: ModFileChangeRequest,
     request: Request,
     principal: Principal = Depends(require(MODS_MANAGE)),
     ctx=Depends(get_server),
 ):
+    may_change_running(principal, ctx, payload.how)
     result = await ctx.mod_change(
         f"Turning on {payload.filename}",
         lambda: ctx.mods.set_enabled(payload.filename, True, user=principal.user),
         principal.user,
+        how=payload.how,
+        targets=(payload.filename,),
     )
     audit(ctx, request, "mod_enable", target=payload.filename)
     return {"ok": True, **result}
@@ -472,15 +526,23 @@ async def enable_mod(
 
 @router.post("/mods/disable", response_model=ModChanged)
 async def disable_mod(
-    payload: ModFileRequest,
+    payload: ModFileChangeRequest,
     request: Request,
     principal: Principal = Depends(require(MODS_MANAGE)),
     ctx=Depends(get_server),
 ):
+    may_change_running(principal, ctx, payload.how)
     result = await ctx.mod_change(
         f"Turning off {payload.filename}",
-        lambda: ctx.mods.set_enabled(payload.filename, False, user=principal.user),
+        lambda: without_roleplay(
+            ctx,
+            payload.filename,
+            lambda: ctx.mods.set_enabled(payload.filename, False, user=principal.user),
+            principal.user,
+        ),
         principal.user,
+        how=payload.how,
+        targets=(payload.filename,),
     )
     audit(ctx, request, "mod_disable", target=payload.filename)
     return {"ok": True, **result}
@@ -506,11 +568,12 @@ async def mod_updates(
 
 @router.post("/mods/update", response_model=ModUpdated)
 async def update_mod(
-    payload: ModUpdateRequest,
+    payload: ModUpdateChangeRequest,
     request: Request,
     principal: Principal = Depends(require(MODS_MANAGE)),
     ctx=Depends(get_server),
 ):
+    may_change_running(principal, ctx, payload.how)
     with respond_as(400), audit_failure(ctx, request, "mod_update", target=payload.filename):
         result = await ctx.mod_change(
             f"Updating {payload.filename}",
@@ -518,6 +581,8 @@ async def update_mod(
                 payload.filename, user=principal.user, version_id=payload.version_id
             ),
             principal.user,
+            how=payload.how,
+            targets=(payload.filename,),
         )
     audit(ctx, request, "mod_update", target=payload.filename)
     return {"ok": True, **result}

@@ -146,6 +146,15 @@ def direct_proof(digest: str, offer: str) -> str:
     return hmac.new(digest.encode(), message.encode(), hashlib.sha256).hexdigest()
 
 
+def meeting_key(digest: str) -> str:
+    """The app key an app sends the meeting point to be let in: an HMAC of
+    its own digest (a sign-in's token hash, an invite's, another PC's sync
+    key hash or a pairing key), so the meeting point never holds the digest
+    and the app never sends it. The agent lists the SHA-256 of each one it
+    accepts (see MeetingPoint)."""
+    return hmac.new(digest.encode(), b"commandblock-meeting-v1", hashlib.sha256).hexdigest()
+
+
 # The installer's "Open Command Block": signs the desktop app in as the
 # owner once, from this PC only, within 10 minutes. Only the code's hash and
 # expiry are kept, in the agent's data folder.
@@ -827,6 +836,18 @@ class AuthManager:
         if api_token and hmac.compare_digest(token, api_token):
             return Principal(user="api-token", kind="api_token")
         return self._session(token_hash(token))
+
+    def meeting_digests(self) -> list[str]:
+        """The digest of every sign-in in force and every invite still
+        usable: the apps this PC lets in through the meeting point."""
+        now = time.time()
+        sessions = self.db.query(f"SELECT token_hash FROM sessions WHERE {live_session()}", (now,))
+        invites = self.db.query(
+            "SELECT token_hash FROM invites WHERE used_at IS NULL AND cancelled_at IS NULL "
+            "AND expires_at > ?",
+            (now,),
+        )
+        return [row["token_hash"] for row in (*sessions, *invites)]
 
     def direct_role(self, offer: str, proof: Any) -> str | None:
         """The role of the signed-in app that made this WebRTC offer, "pc"
