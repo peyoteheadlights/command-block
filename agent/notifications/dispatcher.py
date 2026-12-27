@@ -658,6 +658,7 @@ class Notifier:
                     "ts": time.time(),
                     "server_id": event.server_id,
                     "event": event.type,
+                    "level": event.level,
                     "title": message["title"],
                     "body": message["body"],
                     "page": message["page"],

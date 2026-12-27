@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -18,6 +19,8 @@ import io.github.peyoteheadlights.mcsc.core.AgentException
 import io.github.peyoteheadlights.mcsc.core.AlertSync
 import io.github.peyoteheadlights.mcsc.core.AppAlert
 import io.github.peyoteheadlights.mcsc.core.Community
+import io.github.peyoteheadlights.mcsc.core.Display
+import io.github.peyoteheadlights.mcsc.core.ServerColors
 import io.github.peyoteheadlights.mcsc.graph
 
 /** Alerts on the lock screen: read from the PC, then shown by the phone. */
@@ -52,9 +55,21 @@ object Alerts {
             show(context, 0, graph.strings.t("mobile.alerts.new"), graph.strings.t("mobile.alerts.open_to_read"), null)
             return
         }
+        // Names and colors from the last server list this phone read.
+        val servers = graph.widget.read()?.servers.orEmpty().associateBy { it.id }
         for (alert in fresh.takeLast(MAX_SHOWN)) {
             val startRequest = Community.answersStartRequest(alert, System.currentTimeMillis() / 1000.0, mayStart = true)
-            show(context, alert.id.toInt(), alert.title, alert.body, alert.serverId, startRequest)
+            val server = alert.serverId?.let { servers[it] }
+            show(
+                context,
+                alert.id.toInt(),
+                Display.alertTitle(graph.strings, alert, server?.name),
+                Display.alertSentence(graph.strings, graph.shared.feed, alert),
+                alert.serverId,
+                startRequest,
+                alert.page,
+                server?.color,
+            )
         }
     }
 
@@ -64,16 +79,35 @@ object Alerts {
      * PC says no itself to anyone who may not start that server).
      */
     @SuppressLint("MissingPermission") // checked just below
-    fun show(context: Context, id: Int, title: String, body: String, serverId: String?, startRequest: Boolean = false) {
+    fun show(
+        context: Context,
+        id: Int,
+        title: String,
+        body: String,
+        serverId: String?,
+        startRequest: Boolean = false,
+        page: String? = null,
+        serverColor: String? = null,
+    ) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             return
         }
-        val strings = context.graph.strings
+        val graph = context.graph
+        val strings = graph.strings
+        // The icon takes the server's color, or the app's accent. The locked
+        // screen's "New alert" always takes the accent, so it names no server.
+        fun color(hex: String?) = ServerColors.rgb(hex)?.let { Color.rgb(it[0], it[1], it[2]) }
+        val accent = color(ServerColors.binder(null, graph.shared.theme("light"), "light")["--accent"])
+        val tint = color(serverColor) ?: accent
         val open = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            .apply { if (serverId != null) putExtra(MainActivity.EXTRA_SERVER, serverId) }
+            .apply {
+                if (serverId != null) putExtra(MainActivity.EXTRA_SERVER, serverId)
+                // The page the alert is about: a crash opens Activity on Crashes.
+                if (page != null) putExtra(MainActivity.EXTRA_PAGE, page)
+            }
         val tap = PendingIntent.getActivity(
             context,
             id,
@@ -83,10 +117,12 @@ object Alerts {
         // On a locked screen only "New alert" shows until the phone is unlocked.
         val public = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
+            .apply { accent?.let { setColor(it) } }
             .setContentTitle(strings.t("mobile.alerts.new"))
             .build()
         val notification = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
+            .apply { tint?.let { setColor(it) } }
             .setContentTitle(title)
             .setContentText(body.ifBlank { null })
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))

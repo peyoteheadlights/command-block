@@ -164,8 +164,13 @@ def needed(quest: dict[str, Any], progress: int) -> str:
     return f"{min(progress, quest['count']):,}/{quest['count']:,}{unit}"
 
 
+def bar(done: int, count: int, width: int = 10) -> str:
+    filled = min(done, count) * width // count
+    return "▰" * filled + "▱" * (width - filled)
+
+
 def quest_line(quest: dict[str, Any]) -> str:
-    parts = [task(quest)]
+    parts = [("everyone together: " if quest.get("shared") else "") + task(quest)]
     if REPEAT_WORDS[quest["repeat"]]:
         parts.append(REPEAT_WORDS[quest["repeat"]])
     if quest.get("ends_at"):
@@ -176,8 +181,13 @@ def quest_line(quest: dict[str, Any]) -> str:
     return f"**{quest['id']}. {escape(quest['title'])}**: " + " · ".join(parts)
 
 
-def board(servers: list[tuple[str, list[dict[str, Any]]]], ideas: bool = False) -> str:
-    """The quests channel's message, edited when something changes."""
+def board(
+    servers: list[tuple[str, list[dict[str, Any]]]],
+    ideas: bool = False,
+    tops: list[tuple[str, list[tuple[str, list[str]]]]] | None = None,
+) -> str:
+    """The quests channel's message, edited when something changes. tops:
+    each server's leaderboards (agent/leaderboards.py), the top few of each."""
     lines = ["**Quests**", "Join one with /quest join and its number."]
     shown = 0
     for server, quests in servers:
@@ -189,6 +199,9 @@ def board(servers: list[tuple[str, list[dict[str, Any]]]], ideas: bool = False) 
             lines.append(quest_line(quest))
             if quest["details"]:
                 lines.append(escape(quest["details"]))
+            if quest.get("shared"):
+                lines += goal_lines(quest)
+                continue
             finished = [m for m in quest["members"] if m["finished_at"]]
             going = [m for m in quest["members"] if not m["finished_at"]][:3]
             if going:
@@ -206,8 +219,33 @@ def board(servers: list[tuple[str, list[dict[str, Any]]]], ideas: bool = False) 
             lines.append(f"-# {note}")
     if not shown:
         lines += ["", "No quests right now." + (" Got an idea? /quest suggest" if ideas else "")]
+    tops = tops or []
+    if any(boards for _, boards in tops):
+        lines += ["", "**Leaderboards** (this season, !top in the game)"]
+        for server, boards in tops:
+            for name, top in boards:
+                lines.append(f"{escape(server)}, {name}: " + ", ".join(escape(t) for t in top))
     words = "\n".join(lines)
     return words if len(words) <= 2000 else words[:1950].rsplit("\n", 1)[0] + "\n…and more."
+
+
+def goal_lines(quest: dict[str, Any]) -> list[str]:
+    """A server goal on the board: the total so far and who helped most."""
+    total = quest["total"] or 0
+    lines = [f"Together: {bar(total, quest['count'])} {needed(quest, total)}"]
+    if total >= quest["count"]:
+        lines[0] += " · reached!"
+    helpers = [m for m in quest["members"] if m["progress"] > 0]
+    if helpers:
+        lines.append(
+            "Top helpers: "
+            + ", ".join(
+                f"<@{m['discord_id']}>" if m["discord_id"] else escape(m["name"] or "a player")
+                for m in helpers[:5]
+            )
+        )
+    lines.append(f"-# {quest['helpers']} helping, everyone online counts")
+    return lines
 
 
 def my_quests(found: list[dict[str, Any]], server: str) -> str:
@@ -216,7 +254,10 @@ def my_quests(found: list[dict[str, Any]], server: str) -> str:
         return f"You aren't on any quests on {server}. The quests channel lists them."
     lines = [f"Your quests on {server}:"]
     for quest in found:
-        if quest["finished_at"]:
+        if quest.get("shared"):
+            state = f"you added {quest['progress']:,} to the server goal"
+            state += " and it was reached!" if quest["finished_at"] else ""
+        elif quest["finished_at"]:
             state = "done!"
         elif quest["kind"] == "approval":
             state = "waiting for /quest done"

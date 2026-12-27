@@ -45,6 +45,8 @@ final class AddServerPages {
     /// Modpacks found by name; picking one reads it like a picked file.
     private(set) var packsFound: ModSearch?
     private(set) var task: Job?
+    /// The set-up steps seen so far while a new server is made; the last is the one running now.
+    private(set) var stepsSeen: [String] = []
     private(set) var busy: String?
     var said: Said?
     /// Shown after adding a server already on the PC: its name and the agent's warnings.
@@ -100,6 +102,7 @@ final class AddServerPages {
         said = nil
         addedLines = []
         added = nil
+        stepsSeen = []
     }
 
     /// Leaving the screen: a pack read but not used is thrown away, unless it is being made into a server now.
@@ -188,6 +191,7 @@ final class AddServerPages {
         guard let client = client(), let kind = type, let chosen = version, busy == nil else { return }
         busy = "create"
         said = nil
+        stepsSeen = []
         var lost = false
         defer {
             busy = nil
@@ -339,6 +343,7 @@ final class AddServerPages {
         guard let client = client(), let read = pack, busy == nil else { return }
         busy = "create"
         said = nil
+        stepsSeen = []
         var lost = false
         defer {
             busy = nil
@@ -378,6 +383,7 @@ final class AddServerPages {
         if job.kind == "bring_in" && job.state == "succeeded" { Task { await listChanged() } }
         guard job.kind == "server_create" else { return }
         task = job.state == "running" ? job : nil
+        if busy == "create", job.state == "running", let step = job.step, step != stepsSeen.last { stepsSeen.append(step) }
         if job.state == "succeeded" { Task { await listChanged() } }
     }
 

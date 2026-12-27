@@ -155,6 +155,9 @@ final class AppModel {
     /// mcsc://modrinth?..., the browser coming back from Sign in with Modrinth.
     var modrinthReturn: URL? = nil
     var serversPath: [ServerRoute] = []
+    /// Set when a tab in the top view opens another screen: its page starts
+    /// in its sheet and grows out of it.
+    @ObservationIgnored var topViewGrow = false
 
     init() {
         strings = Strings(Bundled.english)
@@ -607,6 +610,12 @@ final class AppModel {
 
     // MARK: - One server's screens
 
+    /// A server's screens if they were opened already, for a glance that
+    /// reads what is there without fetching.
+    func loadedPages(_ serverId: String) -> ServerPages? {
+        pagesById[serverId]
+    }
+
     /// What the Console, Chat, Players, Activity and Crashes screens show.
     func pages(_ serverId: String) -> ServerPages {
         if let known = pagesById[serverId] { return known }
@@ -976,17 +985,21 @@ final class AppModel {
             modrinthReturn = url
             return
         }
-        tab = .servers
         if let id = DeepLink.serverId(from: url) {
-            serversPath = [.server(id)]
+            openServer(id, page: DeepLink.page(from: url))
         } else {
+            tab = .servers
             serversPath = []
         }
     }
 
-    func openServer(_ id: String) {
+    /// A crash alert lands on its Crashes page, if this person may read it.
+    func openServer(_ id: String, page: String? = nil) {
         tab = .servers
         serversPath = [.server(id)]
+        if let page = page.flatMap(ServerPage.init(rawValue:)), page == .crashes, account?.forServer(id).readsConsole != false {
+            serversPath.append(.page(id, page))
+        }
     }
 
     // MARK: - Diagnostics

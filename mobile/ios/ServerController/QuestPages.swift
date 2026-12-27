@@ -27,6 +27,8 @@ final class QuestPages {
     var problem: String? = nil
     /// What the agent said was wrong with the new quest, kept by the form.
     var formProblem: String? = nil
+    /// The new quest's form, kept here so an idea's Make it can fill it from the page.
+    var form = QuestForm()
     /// The one claim screenshot shown (claim id and the picture's bytes);
     /// showing another lets this one go, so a long session keeps one picture.
     var screenshot: (claimId: Int64, data: Data)? = nil
@@ -197,6 +199,23 @@ final class QuestPages {
         await quests("money:move", strings) { [weak self] client, id in
             let read = try await client.moveMoney(serverId: id, source: source)
             self?.note = strings.t("quests.money.moved", ["count": read.moved?.moved ?? 0, "name": name])
+            return read
+        }
+    }
+
+    func saveBoards(names: Bool, sidebar: String, seasons: String, _ strings: Strings) async {
+        await quests("boards", strings) { [weak self] client, id in
+            let read = try await client.saveBoards(serverId: id, names: names, sidebar: sidebar, seasons: seasons)
+            self?.note = strings.t("quests.boards.saved")
+            return read
+        }
+    }
+
+    /// Only after the owner confirmed: place 1 on each board gets its title, then the boards restart.
+    func endSeason(_ strings: Strings) async {
+        await quests("boards:end", strings) { [weak self] client, id in
+            let read = try await client.endSeason(serverId: id)
+            self?.note = strings.t("quests.boards.ended")
             return read
         }
     }

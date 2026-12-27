@@ -3,7 +3,8 @@
 it takes "Manage quests" (quests.manage); turning a roleplay feature on or
 off, or swapping the mod it uses, takes "Manage mods" (mods.manage) too. The Money settings (the coins'
 name, the daily cap, the coin shop) take "Manage quests"; moving the coins
-into an economy plugin takes "Manage mods" too."""
+into an economy plugin takes "Manage mods" too. The leaderboard settings
+and ending a season take "Manage quests"."""
 
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ from ... import (
     coins,
     economy,
     joblevels,
+    leaderboards,
     modquests,
     modswap,
     playerguide,
@@ -32,6 +34,7 @@ from ..deps import audit, get_server
 from ..errors import DOMAIN_ERRORS
 from ..responses import QuestScreenshot, QuestsPage
 from .models import (
+    BoardSettings,
     BossSummon,
     FeatureInstall,
     FeatureSwap,
@@ -44,6 +47,7 @@ from .models import (
     PlayerIdeas,
     QuestAnswer,
     RaceSettings,
+    SeasonEnd,
     SuggestedDismiss,
 )
 
@@ -61,6 +65,7 @@ def page_of(ctx, principal: Principal) -> dict:
     from ...discord import layout
 
     quests, bot = ctx.core.quests, ctx.core.discord
+    board = quests.board(ctx.server_id)
     connected = bot is not None and bot.connected
     guilds = []
     if connected:
@@ -77,7 +82,8 @@ def page_of(ctx, principal: Principal) -> dict:
                     }
                 )
     return {
-        "quests": quests.board(ctx.server_id),
+        "quests": board,
+        "chains": quests.chains(board),
         "claims": [
             {k: v for k, v in c.items() if k not in ("channel_id", "discord_id")}
             for c in quests.claims(ctx.server_id)
@@ -116,6 +122,7 @@ def page_of(ctx, principal: Principal) -> dict:
         "skills": skillsmagic.skill_names(ctx),
         "spells": skillsmagic.spell_items(ctx),
         "money": coins.page(ctx),
+        "boards": quests.boards.page(ctx),
         "economy": economy.page(ctx),
         **roleplay_extras.page(ctx),
         **characters.page(ctx),
@@ -479,6 +486,41 @@ async def change_money(
     return page_of(ctx, principal)
 
 
+@router.put("/boards", response_model=QuestsPage)
+async def change_boards(
+    payload: BoardSettings,
+    request: Request,
+    principal: Principal = Depends(require(QUESTS_MANAGE)),
+    ctx=Depends(get_server),
+):
+    """Show names on boards, the sidebar's board and when seasons end."""
+    try:
+        now = leaderboards.change(ctx, payload.model_dump(), principal.user)
+    except leaderboards.BoardError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    boards = ctx.core.quests.boards
+    ctx.core.quests.spawn(boards.show(ctx))
+    detail = f"names={now['names']}; sidebar={now['sidebar'] or 'off'}; seasons={now['seasons']}"
+    audit(ctx, request, "board_settings", detail=detail)
+    return page_of(ctx, principal)
+
+
+@router.post("/boards/season", response_model=QuestsPage)
+async def end_season(
+    payload: SeasonEnd,
+    request: Request,
+    principal: Principal = Depends(require(QUESTS_MANAGE)),
+    ctx=Depends(get_server),
+):
+    """Ends the season now: the top players get their titles and every
+    board starts again. Nobody loses anything."""
+    if not payload.confirm:
+        raise HTTPException(status_code=400, detail="Ending the season needs a yes first.")
+    ended = await ctx.core.quests.boards.end_season(ctx, principal.user)
+    audit(ctx, request, "season_ended", target=f"Season {ended['season']}")
+    return page_of(ctx, principal)
+
+
 @router.post("/money/source", response_model=QuestsPage)
 async def pick_money_source(
     payload: MoneySource,
@@ -572,6 +614,13 @@ def _after_set(ctx, before: set[str]) -> None:
         ctx.core.quests.characters.sync_everyone(ctx)
 
 
+async def _set_extras(ctx, starter: roleplay.StarterSet, by: str) -> None:
+    """The quest chain and the board names that come with a set."""
+    await ctx.core.quests.add_chain(ctx, starter, by)
+    if starter.names is not None:
+        leaderboards.change(ctx, {"names": starter.names}, by)
+
+
 @router.post("/sets/{key}", response_model=QuestsPage)
 async def apply_set(
     key: str,
@@ -593,6 +642,7 @@ async def apply_set(
         return {**page_of(ctx, principal), "card": card}
     audit(ctx, request, "roleplay_set_on", target=starter.name)
     _after_set(ctx, before)
+    await _set_extras(ctx, starter, principal.user)
     return {**page_of(ctx, principal), "skipped": skipped}
 
 
@@ -623,4 +673,5 @@ async def install_set(
         raise HTTPException(status_code=400, detail=detail) from None
     audit(ctx, request, "roleplay_set_on", target=starter.name)
     _after_set(ctx, before)
+    await _set_extras(ctx, starter, principal.user)
     return page_of(ctx, principal)

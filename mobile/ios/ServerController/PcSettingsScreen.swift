@@ -376,6 +376,10 @@ struct PcSettingsScreen: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.openURL) private var openURL
     @State private var askingOldCopy = false
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
+    /// Upright phones drop explaining lines, show PC link asks on Your PCs, and show how apps reach this PC only in Technical.
+    private var compact: Bool { CompactPhone(horizontal: horizontal, vertical: vertical).on }
 
     var body: some View {
         @Bindable var pages = model.pcSettings
@@ -386,28 +390,8 @@ struct PcSettingsScreen: View {
             if pages.said != nil {
                 Section { SaidRow(said: pages.said, palette: model.basePalette(colorScheme)) }
             }
-            ForEach(pages.asks?.joins ?? []) { ask in
-                Section(model.t("desktop.pcs.allow_title", ["pc": ask.name])) {
-                    Text(PcSettings.joinWords(model.strings, ask))
-                    Button(model.t("desktop.pcs.allow")) { Task { await pages.answerJoin(ask, allow: true) } }
-                        .disabled(pages.busy != nil)
-                        .frame(minHeight: 44)
-                    Button(model.t("desktop.pcs.refuse")) { Task { await pages.answerJoin(ask, allow: false) } }
-                        .disabled(pages.busy != nil)
-                        .frame(minHeight: 44)
-                }
-            }
-            ForEach(pages.asks?.resets ?? []) { reset in
-                Section(model.t("desktop.pcs.reset_title", ["pc": reset.name])) {
-                    Text(model.t("desktop.pcs.reset_words", ["pc": reset.name]))
-                    Button(model.t("desktop.pcs.reset_confirm")) {
-                        Task {
-                            if await pages.confirmReset(reset) { model.signedOutEverywhere(notice: model.t("desktop.pcs.reset_done")) }
-                        }
-                    }
-                    .disabled(pages.busy != nil)
-                    .frame(minHeight: 44)
-                }
+            if !compact {
+                YourPcsAsks()
             }
             Section {
                 NavigationLink {
@@ -415,7 +399,9 @@ struct PcSettingsScreen: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(model.t("mobile.pc.devices"))
-                        Text(model.t("mobile.pc.devices_hint")).font(.footnote).foregroundStyle(.secondary)
+                        if !compact {
+                            Text(model.t("mobile.pc.devices_hint")).font(.footnote).foregroundStyle(.secondary)
+                        }
                     }
                 }
                 .frame(minHeight: 44)
@@ -430,7 +416,9 @@ struct PcSettingsScreen: View {
             if let old = pages.oldCopy, old.offer {
                 Section(model.t("oldcopy.title")) {
                     Text(model.t("oldcopy.body", ["path": old.path]))
-                    Text(model.t("oldcopy.keeps")).font(.footnote).foregroundStyle(.secondary)
+                    if !compact {
+                        Text(model.t("oldcopy.keeps")).font(.footnote).foregroundStyle(.secondary)
+                    }
                     if old.problems.isEmpty {
                         Button(model.t(pages.busy == "oldcopy" ? "oldcopy.removing" : "oldcopy.remove"), role: .destructive) {
                             askingOldCopy = true
@@ -442,7 +430,7 @@ struct PcSettingsScreen: View {
                     }
                 }
             }
-            if let reach = pages.reach {
+            if let reach = pages.reach, !compact || model.technical {
                 reachSection(reach)
             }
             if let view = pages.view.value {
@@ -472,7 +460,7 @@ struct PcSettingsScreen: View {
                         }
                     }
                 }
-                if let words = PcSettings.modFiles(model.strings, view) {
+                if !compact || model.technical, let words = PcSettings.modFiles(model.strings, view) {
                     Section(model.t("modfiles.title")) {
                         Text(words).font(.footnote).foregroundStyle(.secondary)
                     }
@@ -488,7 +476,9 @@ struct PcSettingsScreen: View {
             }
             ExportSection()
             Section(model.t("gethelp.title")) {
-                Text(model.t("gethelp.lead")).foregroundStyle(.secondary)
+                if !compact {
+                    Text(model.t("gethelp.lead")).foregroundStyle(.secondary)
+                }
                 Button(model.t(pages.busy == "help" ? "gethelp.listing" : "mobile.pc.help_share")) {
                     Task { await pages.askForHelpFile() }
                 }
@@ -497,7 +487,7 @@ struct PcSettingsScreen: View {
             }
             startupSection
         }
-        .navigationTitle(model.t("mobile.pc.title"))
+        .navigationTitle(model.t("page.app_settings"))
         .task {
             pages.said = nil
             await pages.load()
@@ -640,7 +630,9 @@ struct PcSettingsScreen: View {
     private var startupSection: some View {
         let pages = model.pcSettings
         return Section(model.t("appset.startup")) {
-            Text(model.t("appset.startup_hint")).foregroundStyle(.secondary)
+            if !compact {
+                Text(model.t("appset.startup_hint")).foregroundStyle(.secondary)
+            }
             if let problem = pages.startup.problem {
                 Text(problem.message(model.strings)).foregroundStyle(.red)
             }
@@ -674,13 +666,18 @@ private struct ExportSection: View {
     @State private var passphrase = ""
     @State private var folder: String?
     @State private var picking = false
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
+    private var compact: Bool { CompactPhone(horizontal: horizontal, vertical: vertical).on }
 
     var body: some View {
         let pages = model.pcSettings
         let totals = pages.sizes.map(PcSettings.totals)
         Section(model.t("export.title")) {
-            Text(model.t("export.lead")).foregroundStyle(.secondary)
-            Text(model.t("mobile.pc.export_hint")).font(.footnote).foregroundStyle(.secondary)
+            if !compact {
+                Text(model.t("export.lead")).foregroundStyle(.secondary)
+                Text(model.t("mobile.pc.export_hint")).font(.footnote).foregroundStyle(.secondary)
+            }
             Toggle(model.t("export.always", ["size": size(totals?.files)]), isOn: .constant(true)).disabled(true)
             Toggle(model.t("export.worlds", ["size": size(totals?.worlds)]), isOn: $worlds)
             Toggle(model.t("export.backups", ["size": size(totals?.backups)]), isOn: $backups)
@@ -716,7 +713,9 @@ private struct ExportSection: View {
                 .disabled(pages.busy != nil || !PcSettings.canExport(folder: folder, secrets: secrets, passphrase: passphrase))
                 .frame(minHeight: 44)
             }
-            Text(model.t("export.other_side")).font(.footnote).foregroundStyle(.secondary)
+            if !compact {
+                Text(model.t("export.other_side")).font(.footnote).foregroundStyle(.secondary)
+            }
         }
         .sheet(isPresented: $picking) {
             FolderPickerView(title: model.t("mobile.pc.export_pick"), start: folder) { picked in
@@ -735,12 +734,17 @@ struct DevicesScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
     @State private var asking = false
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
+    private var compact: Bool { CompactPhone(horizontal: horizontal, vertical: vertical).on }
 
     var body: some View {
         let pages = model.pcSettings
         let me = model.me?.user
         List {
-            Section { Text(model.t("mobile.pc.devices_hint")).foregroundStyle(.secondary) }
+            if !compact {
+                Section { Text(model.t("mobile.pc.devices_hint")).foregroundStyle(.secondary) }
+            }
             if pages.said != nil {
                 Section { SaidRow(said: pages.said, palette: model.basePalette(colorScheme)) }
             }
@@ -810,6 +814,9 @@ struct AlertSettingsScreen: View {
     /// What's typed, so a half-typed number isn't lost or saved.
     @State private var typed: [String: String] = [:]
     @State private var loaded: PcSettingsView?
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
+    private var compact: Bool { CompactPhone(horizontal: horizontal, vertical: vertical).on }
 
     var body: some View {
         let pages = model.pcSettings
@@ -831,7 +838,9 @@ struct AlertSettingsScreen: View {
                             Text(model.t("mobile.pc.email_to", ["addresses": to.joined(separator: ", ")])).font(.footnote).foregroundStyle(.secondary)
                         }
                     }
-                    Text(model.t(model.technical ? "mobile.pc.secrets_technical" : "appset.secrets_note")).font(.footnote).foregroundStyle(.secondary)
+                    if !compact {
+                        Text(model.t(model.technical ? "mobile.pc.secrets_technical" : "appset.secrets_note")).font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
                 Section(model.t("appset.alert_details")) {
                     ForEach(PcSettings.thresholds) { limit in
@@ -914,6 +923,85 @@ struct AlertSettingsScreen: View {
             if wrong {
                 Text(model.t("mobile.pc.number_wrong")).font(.footnote).foregroundStyle(.red)
             }
+        }
+    }
+}
+
+/// PCs asking to join your PCs, and password resets to confirm.
+struct YourPcsAsks: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let pages = model.pcSettings
+        ForEach(pages.asks?.joins ?? []) { ask in
+            Section(model.t("desktop.pcs.allow_title", ["pc": ask.name])) {
+                Text(PcSettings.joinWords(model.strings, ask))
+                Button(model.t("desktop.pcs.allow")) { Task { await pages.answerJoin(ask, allow: true) } }
+                    .disabled(pages.busy != nil)
+                    .frame(minHeight: 44)
+                Button(model.t("desktop.pcs.refuse")) { Task { await pages.answerJoin(ask, allow: false) } }
+                    .disabled(pages.busy != nil)
+                    .frame(minHeight: 44)
+            }
+        }
+        ForEach(pages.asks?.resets ?? []) { reset in
+            Section(model.t("desktop.pcs.reset_title", ["pc": reset.name])) {
+                Text(model.t("desktop.pcs.reset_words", ["pc": reset.name]))
+                Button(model.t("desktop.pcs.reset_confirm")) {
+                    Task {
+                        if await pages.confirmReset(reset) { model.signedOutEverywhere(notice: model.t("desktop.pcs.reset_done")) }
+                    }
+                }
+                .disabled(pages.busy != nil)
+                .frame(minHeight: 44)
+            }
+        }
+    }
+}
+
+/// Settings > Your PCs: the owner's PCs, and PCs asking to join.
+struct YourPcsView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let pages = model.pcSettings
+        let palette = model.basePalette(colorScheme)
+        Form {
+            if pages.said != nil {
+                Section { SaidRow(said: pages.said, palette: palette) }
+            }
+            let pcs = model.elsewhere.pcs.pcs
+            if !pcs.isEmpty {
+                Section(model.t("desktop.pcs.list")) {
+                    ForEach(pcs) { pc in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(pc.name.isEmpty ? pc.address ?? "" : pc.name)
+                                if let address = pc.address {
+                                    Text(pc.port.map { "\(address):\($0)" } ?? address)
+                                        .font(.footnote).foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                            if pc.here { Tag(text: model.t("desktop.pcs.this"), palette: palette) }
+                        }
+                        .accessibilityElement(children: .combine)
+                        .frame(minHeight: 44)
+                    }
+                }
+            }
+            YourPcsAsks()
+        }
+        .navigationTitle(model.t("desktop.pcs.title"))
+        .task {
+            pages.said = nil
+            await pages.load()
+            await model.elsewhere.load(now: true)
+        }
+        .refreshable {
+            await pages.load()
+            await model.elsewhere.load(now: true)
         }
     }
 }

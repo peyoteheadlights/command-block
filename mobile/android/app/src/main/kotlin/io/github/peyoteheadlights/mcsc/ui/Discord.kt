@@ -9,7 +9,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -159,18 +158,20 @@ fun DiscordScreen(vm: AppViewModel, onBack: () -> Unit) {
             onDismiss = { removing = false },
         )
     }
-    Scaffold(containerColor = colors.sheet, topBar = { Bar(t("discord.title"), onBack) }) { padding ->
+    SettingsPage(t("discord.title"), onBack) { padding ->
+        val compact = compactPhone()
         LazyColumn(contentPadding = ScreenPadding, modifier = Modifier.padding(padding).fillMaxSize()) {
+            if (compact) item { PageTitle(t("discord.title")) }
             pages.status.problem?.let { item { ProblemNote(it, onRetry = pages::load) } }
-            item { SaidNote(pages.said) }
+            item { if (compactPhone()) SavedPulse(pages.said) else SaidNote(pages.said) }
             if (status == null) {
                 if (pages.status.problem == null) item { Note(t("mobile.common.loading")) }
             } else {
-                item { SectionTitle(t("discord.bot")) }
+                item { Heading(t("discord.bot")) }
                 // Discord is 13+: said when a server is for "My kids and their friends".
                 if (vm.servers.list.any { it.playedBy == "kids" }) item { HideableNote(vm, "discord.kids_age") }
                 item {
-                    Card {
+                    Panel(compactPhone()) {
                         val connected = status.state == "connected"
                         Item(
                             Community.botState(strings, status),
@@ -188,12 +189,12 @@ fun DiscordScreen(vm: AppViewModel, onBack: () -> Unit) {
                                 Note("${t("discord.switch.$switch")}: ${t(words)}", color = colors.text3)
                             }
                         }
-                        Note(t("discord.pc_on"), color = colors.text3)
+                        if (!compactPhone()) Note(t("discord.pc_on"), color = colors.text3)
                         if (connected) {
                             Tick(t("discord.webhook_with_bot"), checked = status.webhookWithBot, enabled = pages.busy == null) {
                                 pages.webhookToo(it, strings)
                             }
-                            Note(t("discord.alerts_hint"), color = colors.text3)
+                            if (!compactPhone()) Note(t("discord.alerts_hint"), color = colors.text3)
                         }
                     }
                 }
@@ -201,8 +202,8 @@ fun DiscordScreen(vm: AppViewModel, onBack: () -> Unit) {
                 if (status.state == "connected") {
                     status.inviteUrl?.let { url ->
                         item {
-                            SectionTitle(t("discord.invite_title"))
-                            Card {
+                            Heading(t("discord.invite_title"))
+                            Panel(compactPhone()) {
                                 for (i in 1..3) Note(t("discord.server_steps.$i"))
                                 Item(t("discord.invite"), onClick = { openLink(context, url) })
                             }
@@ -210,8 +211,8 @@ fun DiscordScreen(vm: AppViewModel, onBack: () -> Unit) {
                     }
                 }
                 items(status.guilds, key = { it.id }) { guild ->
-                    SectionTitle(guild.name)
-                    Card {
+                    Heading(guild.name)
+                    Panel(compactPhone()) {
                         val problems = Community.problems(strings, guild)
                         when {
                             problems == null -> Item(t("discord.checking"))
@@ -221,14 +222,14 @@ fun DiscordScreen(vm: AppViewModel, onBack: () -> Unit) {
                     }
                     GuildSetup(pages, guild, servers, strings)
                     if (guild.servers.isNotEmpty() && guild.report?.problems != null) {
-                        Card {
+                        Panel(compactPhone()) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text(t("discord.channels"), color = colors.text)
                                 for (row in Community.channelRows(strings, guild, servers)) ChannelPicker(pages, guild, row, strings)
-                                Note(t("discord.console_hint"), color = colors.text3)
+                                if (!compactPhone()) Note(t("discord.console_hint"), color = colors.text3)
                             }
                         }
-                        Card {
+                        Panel(compactPhone()) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Picker(
                                     t("discord.reminders"),
@@ -249,7 +250,7 @@ fun DiscordScreen(vm: AppViewModel, onBack: () -> Unit) {
                 }
                 if (status.tokenSet) {
                     item {
-                        Card {
+                        Panel(compactPhone()) {
                             Item(
                                 t(if (pages.busy == "check") "discord.checking" else "discord.check_again"),
                                 onClick = if (pages.busy == null) ({ pages.check(strings) }) else null,
@@ -266,8 +267,8 @@ fun DiscordScreen(vm: AppViewModel, onBack: () -> Unit) {
 @Composable
 private fun TokenCard(pages: DiscordPages, status: DiscordStatus, strings: Strings, onRemove: () -> Unit, open: (String) -> Unit) {
     var token by remember { mutableStateOf("") }
-    SectionTitle(t("discord.token_title"))
-    Card {
+    Heading(t("discord.token_title"))
+    Panel(compactPhone()) {
         if (!status.tokenSet || status.state == "token_rejected") {
             for (i in 1..6) Note(t("discord.steps.$i"))
             Item(t("discord.portal"), onClick = { open(Community.DEVELOPER_PORTAL) })
@@ -288,8 +289,8 @@ private fun TokenCard(pages: DiscordPages, status: DiscordStatus, strings: Strin
 @Composable
 private fun GuildSetup(pages: DiscordPages, guild: DiscordGuild, servers: List<Pair<String, String>>, strings: Strings) {
     var ticked by remember(guild.id, guild.servers) { mutableStateOf(Community.setupServers(guild, servers.map { it.first }).toSet()) }
-    Card {
-        Note(t("discord.for_servers"))
+    Panel(compactPhone()) {
+        if (!compactPhone()) Note(t("discord.for_servers"))
         for ((id, name) in servers) {
             Tick(name, checked = id in ticked, enabled = pages.busy == null) { ticked = if (it) ticked + id else ticked - id }
         }
@@ -322,9 +323,9 @@ private fun LevelSettings(pages: DiscordPages, guild: DiscordGuild, strings: Str
     var rows by remember(guild.id, saved) { mutableStateOf(saved.roles.map { LevelRow(it.level, it.roleId) }) }
     val roles = Community.levelRoleChoices(guild)
     val days = java.time.DayOfWeek.entries.map { it.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault()) }
-    SectionTitle(t("discord.levels"))
-    Card {
-        Note(t("discord.levels_hint"), color = colors.text3)
+    Heading(t("discord.levels"))
+    Panel(compactPhone()) {
+        if (!compactPhone()) Note(t("discord.levels_hint"), color = colors.text3)
         Tick(t("discord.level_ups"), checked = announce) { announce = it }
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Picker(

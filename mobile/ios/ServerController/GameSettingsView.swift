@@ -21,38 +21,66 @@ struct GameSettingsView: View {
         ServerFrame(serverId: serverId, title: model.t("page.game_settings")) { palette in
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    page(content, palette)
+                    GameSettingsSection(content: content, compact: false, palette: palette) { restarting = true }
                 }
                 .padding(16)
                 .frame(maxWidth: 640)
                 .frame(maxWidth: .infinity)
             }
             .refreshable { await content.loadGame() }
-            .alert(model.t("confirm.restart_title"), isPresented: $restarting) {
-                Button(model.t("action.restart")) {
-                    let strings = model.strings
-                    Task { await content.restart(strings, reload: { await content.loadGame() }) }
-                }
-                Button(model.t("mobile.common.cancel"), role: .cancel) {}
-            } message: {
-                Text(model.t("confirm.restart_body"))
-            }
+            .modifier(GameRestartAsk(content: content, restarting: $restarting))
         }
         .task(id: serverId) {
             content.said = nil
-            await content.loadGame()
-            await content.loadIcon()
-            await content.loadRules()
+            await Self.load(content)
         }
     }
 
-    @ViewBuilder
-    private func page(_ content: ContentPages, _ palette: Palette) -> some View {
+    static func load(_ content: ContentPages) async {
+        await content.loadGame()
+        await content.loadIcon()
+        await content.loadRules()
+    }
+}
+
+/// Asks before Restart now.
+struct GameRestartAsk: ViewModifier {
+    let content: ContentPages
+    @Binding var restarting: Bool
+
+    @Environment(AppModel.self) private var model
+
+    func body(content view: Self.Content) -> some View {
+        view.alert(model.t("confirm.restart_title"), isPresented: $restarting) {
+            Button(model.t("action.restart")) {
+                let strings = model.strings
+                Task { await content.restart(strings, reload: { await content.loadGame() }) }
+            }
+            Button(model.t("mobile.common.cancel"), role: .cancel) {}
+        } message: {
+            Text(model.t("confirm.restart_body"))
+        }
+    }
+}
+
+/// The Game settings cards. `compact` is the upright phone's Settings page:
+/// no help lines, choices as segments, and game rules only in Technical mode.
+struct GameSettingsSection: View {
+    let content: ContentPages
+    let compact: Bool
+    let palette: Palette
+    let onRestart: () -> Void
+
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
         let canEdit = model.can(Permissions.SETTINGS_GAME)
         let strings = model.strings
         let read = content.game
-        Text(model.t("game.intro"))
-            .foregroundStyle(palette.textPrimary)
+        if !compact {
+            Text(model.t("game.intro"))
+                .foregroundStyle(palette.textPrimary)
+        }
         if !canEdit && model.me != nil {
             Hint(text: model.t("mobile.game.read_only"), palette: palette)
         }
@@ -69,7 +97,7 @@ struct GameSettingsView: View {
             } else if settings.running && canEdit {
                 Hint(text: model.t("game.after_restart"), palette: palette)
             }
-            ForEach(GameForm.groups(settings), id: \.titleKey) { group in
+            ForEach(GameForm.groups(settings, technical: model.technical), id: \.titleKey) { group in
                 SectionTitle(text: model.t(group.titleKey), palette: palette)
                 CardBox(palette: palette) {
                     ForEach(group.fields) { field in
@@ -78,7 +106,8 @@ struct GameSettingsView: View {
                             value: content.shown(field),
                             locked: GameForm.locked(field, canEdit: canEdit),
                             problem: content.fieldProblems[field.key],
-                            palette: palette
+                            palette: palette,
+                            compact: compact
                         ) { content.edit(field.key, $0) }
                     }
                 }
@@ -86,25 +115,33 @@ struct GameSettingsView: View {
             if settings.icon != nil {
                 SectionTitle(text: model.t("motd.icon"), palette: palette)
                 CardBox(palette: palette) {
-                    IconCard(content: content, canEdit: canEdit, palette: palette)
+                    IconCard(content: content, canEdit: canEdit, palette: palette, compact: compact)
                 }
             }
-            SectionTitle(text: model.t("gamerules.title"), palette: palette)
-            Hint(text: model.t("gamerules.hint"), palette: palette)
-            CardBox(palette: palette) {
-                RulesCard(content: content, canEdit: canEdit, palette: palette)
+            if !compact || model.technical {
+                SectionTitle(text: model.t("gamerules.title"), palette: palette)
+                if !compact { Hint(text: model.t("gamerules.hint"), palette: palette) }
+                CardBox(palette: palette) {
+                    RulesCard(content: content, canEdit: canEdit, palette: palette)
+                }
             }
             if canEdit {
-                Button {
-                    Task { await content.saveGame(strings) }
-                } label: {
-                    Text(model.t(content.busy == "game" ? "action.saving" : "game.save"))
-                        .frame(minHeight: 32)
+                let words = model.t(content.busy == "game" ? "action.saving" : "game.save")
+                if compact {
+                    Button(words) { Task { await content.saveGame(strings) } }
+                        .buttonStyle(CbButtonStyle(kind: .primary, palette: palette))
+                        .disabled(content.busy != nil || !content.gameChanged)
+                } else {
+                    Button {
+                        Task { await content.saveGame(strings) }
+                    } label: {
+                        Text(words).frame(minHeight: 32)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(palette.accent)
+                    .disabled(content.busy != nil || !content.gameChanged)
+                    Hint(text: model.t("game.copy_kept"), palette: palette)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(palette.accent)
-                .disabled(content.busy != nil || !content.gameChanged)
-                Hint(text: model.t("game.copy_kept"), palette: palette)
             }
             if canEdit && RawText.allowed(model.me, technical: model.technical, permission: Permissions.SETTINGS_GAME) && settings.exists {
                 SectionTitle(text: model.t("game.raw_title"), palette: palette)
@@ -119,10 +156,14 @@ struct GameSettingsView: View {
                     ) { typed in Task { await content.saveGameText(typed, strings) } }
                 }
             }
-            SaidRow(said: content.said, palette: palette)
+            if compact {
+                SavedPulse(said: content.said, palette: palette)
+            } else {
+                SaidRow(said: content.said, palette: palette)
+            }
             if content.gameRestart && model.canControl {
                 Presses(presses: [
-                    Press(title: model.t("action.restart_now"), enabled: content.busy == nil) { restarting = true },
+                    Press(title: model.t("action.restart_now"), enabled: content.busy == nil) { onRestart() },
                 ], palette: palette)
             }
         } else if read.problem == nil {
@@ -138,6 +179,7 @@ private struct GameField: View {
     let locked: Bool
     let problem: String?
     let palette: Palette
+    var compact = false
     let change: (String) -> Void
 
     @Environment(AppModel.self) private var model
@@ -145,6 +187,7 @@ private struct GameField: View {
     var body: some View {
         let strings = model.strings
         let label = GameForm.label(strings, field)
+        let slider = field.key == "view-distance" || field.key == "simulation-distance"
         VStack(alignment: .leading, spacing: 6) {
             switch field.kind {
             case "bool":
@@ -152,7 +195,7 @@ private struct GameField: View {
                     .disabled(locked)
                     .foregroundStyle(palette.textPrimary)
             case "choice":
-                Picker(label, selection: Binding(get: { value }, set: { change($0) })) {
+                let picker = Picker(label, selection: Binding(get: { value }, set: { change($0) })) {
                     // The file's own value stays listed even when it isn't one of the choices.
                     if !field.choices.contains(value) {
                         Text(hiding: value).tag(value)
@@ -161,9 +204,27 @@ private struct GameField: View {
                         Text(GameForm.choiceLabel(strings, choice)).tag(choice)
                     }
                 }
-                .disabled(locked)
-                .foregroundStyle(palette.textPrimary)
+                if compact {
+                    Text(label).foregroundStyle(palette.textPrimary)
+                    picker.pickerStyle(.segmented).disabled(locked)
+                } else {
+                    picker.disabled(locked).foregroundStyle(palette.textPrimary)
+                }
             default:
+                if slider, let chunks = Int(value) {
+                    HStack {
+                        Text(label).foregroundStyle(palette.textPrimary)
+                        Spacer()
+                        Text(hiding: value).foregroundStyle(palette.textPrimary).monospacedDigit()
+                    }
+                    SnapSlider(
+                        value: chunks,
+                        // The saved value stays a stop, so opening the page never changes it.
+                        marks: Set(GameForm.viewDistanceMarks.filter { $0 >= (field.min ?? 0) && $0 <= (field.max ?? Int.max) } + [chunks]).sorted(),
+                        label: label, say: { String($0) }, palette: palette, change: { change(String($0)) }
+                    )
+                    .disabled(locked)
+                } else {
                 Text(label)
                     .foregroundStyle(palette.textPrimary)
                 if Motd.keys.contains(field.key) {
@@ -178,6 +239,7 @@ private struct GameField: View {
                 .textInputAutocapitalization(.never)
                 .disabled(locked)
                 }
+                }
             }
             if let problem = problem {
                 Text(hiding: problem)
@@ -190,7 +252,7 @@ private struct GameField: View {
                     .foregroundStyle(palette.tone(.warning))
             }
             let hint = GameForm.hint(strings, field)
-            if !hint.isEmpty {
+            if !compact && !hint.isEmpty {
                 Hint(text: hint, palette: palette)
             }
         }
@@ -278,6 +340,7 @@ private struct IconCard: View {
     let content: ContentPages
     let canEdit: Bool
     let palette: Palette
+    var compact = false
 
     @Environment(AppModel.self) private var model
     @State private var picked: PhotosPickerItem?
@@ -294,7 +357,7 @@ private struct IconCard: View {
                     .frame(width: 64, height: 64)
                     .accessibilityLabel(model.t("motd.icon"))
             }
-            Hint(text: model.t("motd.icon_hint"), palette: palette)
+            if !compact { Hint(text: model.t("motd.icon_hint"), palette: palette) }
         }
         if unreadable {
             Text(model.t("motd.icon_unreadable"))

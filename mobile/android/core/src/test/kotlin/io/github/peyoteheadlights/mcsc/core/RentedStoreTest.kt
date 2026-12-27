@@ -107,6 +107,7 @@ class RentedStoreTest {
             assertTrue(Store.usable(view))
             assertEquals("✓ Supporter  5 EUR", Store.packageLine(view, view.packages!![0]))
             assertEquals("Kit  4.99 EUR", Store.packageLine(view, view.packages!![1]))
+            assertEquals("4.99 EUR", Store.price(view, view.packages!![1]))
             assertEquals(listOf("Kit"), view.remind)
         }
     }

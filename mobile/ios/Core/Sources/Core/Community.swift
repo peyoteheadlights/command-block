@@ -329,12 +329,25 @@ public struct Quest: Decodable, Equatable, Sendable, Identifiable {
     public var members: [QuestMember]
     /// Why its reward is paused (a Mod used swap), or nil.
     public var paused: String?
+    /// The quest it starts after (a chain), or nil.
+    public var afterId: Int64?
+    /// Told to a player when it opens for them.
+    public var story: String
+    /// A player takes only one of the choices that start after the same quest.
+    public var choice: Bool
+    /// A server goal: everyone online adds to one total.
+    public var shared: Bool
+    /// A server goal's total this period, or nil for a quest of its own.
+    public var total: Int?
+    /// Players who added to it this period.
+    public var helpers: Int
 
     enum CodingKeys: String, CodingKey {
-        case id, title, details, kind, goal, count, rewards, joined, members, paused
+        case id, title, details, kind, goal, count, rewards, joined, members, paused, story, choice, shared, total, helpers
         case repeatEvery = "repeat"
         case endsAt = "ends_at"
         case savedAt = "saved_at"
+        case afterId = "after_id"
     }
 
     public init(from decoder: Decoder) throws {
@@ -352,6 +365,30 @@ public struct Quest: Decodable, Equatable, Sendable, Identifiable {
         savedAt = c.maybe(.savedAt)
         members = c.each(.members)
         paused = c.maybe(.paused)
+        afterId = c.maybe(.afterId)
+        story = c.value(.story, "")
+        choice = c.value(.choice, false)
+        shared = c.value(.shared, false)
+        total = c.maybe(.total)
+        helpers = c.value(.helpers, 0)
+    }
+}
+
+/// One step of a quest chain; depth 0 is the first step.
+public struct ChainStep: Decodable, Equatable, Sendable, Identifiable {
+    public var id: Int64
+    public var title: String
+    public var depth: Int
+    public var choice: Bool
+
+    enum CodingKeys: String, CodingKey { case id, title, depth, choice }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(Int64.self, forKey: .id)
+        title = c.value(.title, "")
+        depth = c.value(.depth, 0)
+        choice = c.value(.choice, false)
     }
 }
 
@@ -789,6 +826,118 @@ public struct Economy: Decodable, Equatable, Sendable {
     }
 }
 
+public struct BoardRow: Decodable, Equatable, Sendable {
+    public var place: Int
+    public var player: String
+    public var value: Int
+
+    enum CodingKeys: String, CodingKey { case place, player, value }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        place = try c.decode(Int.self, forKey: .place)
+        player = try c.decode(String.self, forKey: .player)
+        value = c.value(.value, 0)
+    }
+}
+
+/// One leaderboard; `reason` says why it is empty on this server.
+public struct Board: Decodable, Equatable, Sendable, Identifiable {
+    public var key: String
+    public var name: String
+    public var title: String
+    public var reason: String?
+    public var top: [BoardRow]
+    public var id: String { key }
+
+    enum CodingKeys: String, CodingKey { case key, name, title, reason, top }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = try c.decode(String.self, forKey: .key)
+        name = try c.decode(String.self, forKey: .name)
+        title = c.value(.title, "")
+        reason = c.maybe(.reason)
+        top = c.each(.top)
+    }
+}
+
+public struct SeasonWinner: Decodable, Equatable, Sendable {
+    public var board: String
+    public var title: String
+    public var player: String
+    public var value: Int
+
+    enum CodingKeys: String, CodingKey { case board, title, player, value }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        board = c.value(.board, "")
+        title = c.value(.title, "")
+        player = c.value(.player, "")
+        value = c.value(.value, 0)
+    }
+}
+
+public struct PastSeason: Decodable, Equatable, Sendable, Identifiable {
+    public var number: Int
+    public var startedAt: Double = 0
+    public var endedAt: Double? = nil
+    public var winners: [SeasonWinner] = []
+    public var id: Int { number }
+
+    enum CodingKeys: String, CodingKey {
+        case number, winners
+        case startedAt = "started_at"
+        case endedAt = "ended_at"
+    }
+
+    public init(number: Int) { self.number = number }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        number = try c.decode(Int.self, forKey: .number)
+        startedAt = c.value(.startedAt, 0)
+        endedAt = c.maybe(.endedAt)
+        winners = c.each(.winners)
+    }
+}
+
+/// The leaderboards and the season they count.
+public struct Boards: Decodable, Equatable, Sendable {
+    public var names = true
+    /// The board on the players' sidebar, "" for none.
+    public var sidebar = ""
+    /// "manual" or "monthly".
+    public var seasons = "manual"
+    /// 0 from an agent without leaderboards.
+    public var season = 0
+    public var startedAt: Double = 0
+    public var boards: [Board] = []
+    public var sidebarReason: String? = nil
+    public var past: [PastSeason] = []
+
+    enum CodingKeys: String, CodingKey {
+        case names, sidebar, seasons, season, boards, past
+        case startedAt = "started_at"
+        case sidebarReason = "sidebar_reason"
+    }
+
+    public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        names = c.value(.names, true)
+        sidebar = c.value(.sidebar, "")
+        seasons = c.value(.seasons, "manual")
+        season = c.value(.season, 0)
+        startedAt = c.value(.startedAt, 0)
+        boards = c.each(.boards)
+        sidebarReason = c.maybe(.sidebarReason)
+        past = c.each(.past)
+    }
+}
+
 public struct CoinsMoved: Decodable, Equatable, Sendable {
     public var moved: Int
     public var left: [String]
@@ -1044,6 +1193,8 @@ public struct RoleplayRewards: Equatable, Sendable {
 
 public struct QuestsPage: Decodable, Equatable, Sendable {
     public var quests: [Quest]
+    /// The quests in a chain, in chain order.
+    public var chains: [ChainStep]
     public var claims: [QuestClaim]
     public var suggestions: [QuestIdea]
     /// The quest kinds this server can check.
@@ -1069,6 +1220,7 @@ public struct QuestsPage: Decodable, Equatable, Sendable {
     /// After a Mod used swap.
     public var swapped: Swapped?
     public var titles: [TitleHeld]
+    public var boards: Boards
     public var bosses: [Boss]
     public var entryEvents: [EntryEvent]
     public var races: Races
@@ -1086,8 +1238,8 @@ public struct QuestsPage: Decodable, Equatable, Sendable {
     public var crossplay: Bool
 
     enum CodingKeys: String, CodingKey {
-        case quests, claims, suggestions, kinds, bot, guilds, suggested
-        case rewards, features, sets, skipped, money, economy, moved, preview, swapped, titles, bosses
+        case quests, chains, claims, suggestions, kinds, bot, guilds, suggested
+        case rewards, features, sets, skipped, money, economy, moved, preview, swapped, titles, boards, bosses
         case races, cards, said, jobs, skills, spells, card, guide, crossplay
         case playerIdeas = "player_ideas"
         case playerGuide = "player_guide"
@@ -1097,6 +1249,7 @@ public struct QuestsPage: Decodable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         quests = c.each(.quests)
+        chains = c.each(.chains)
         claims = c.each(.claims)
         suggestions = c.each(.suggestions)
         kinds = c.value(.kinds, [])
@@ -1115,6 +1268,7 @@ public struct QuestsPage: Decodable, Equatable, Sendable {
         preview = c.maybe(.preview)
         swapped = c.maybe(.swapped)
         titles = c.each(.titles)
+        boards = c.value(.boards, Boards())
         bosses = c.each(.bosses)
         entryEvents = c.each(.entryEvents)
         races = c.value(.races, Races())
@@ -1293,6 +1447,12 @@ public struct QuestForm: Equatable, Sendable {
     public var lastDay = ""
     /// The /quest suggest idea it was made from, answered once made.
     public var suggestionId: Int64? = nil
+    /// The quest it starts after (a chain); story and choice only go with one.
+    public var after: Int64? = nil
+    public var story = ""
+    public var choice = false
+    /// A server goal; it can't start after another quest.
+    public var shared = false
     // Roleplay rewards: each is sent only while its feature is on.
     public var money = 0
     public var rewardTitle = ""
@@ -1436,11 +1596,43 @@ public enum Community {
     /// The quest's line under its title: what to do, how often, until when, its rewards.
     public static func questLine(_ strings: Strings, _ quest: Quest, roles: [String: String], money: String = "Coins") -> String {
         var parts = [taskWords(strings, quest)]
+        if quest.shared { parts.insert(strings.t("quests.server_goal"), at: 0) }
         if quest.repeatEvery != "once" { parts.append(strings.t("quests.repeat.\(quest.repeatEvery)")) }
         if let ends = quest.endsAt { parts.append(strings.t("quests.until", ["time": Display.dateTime(strings, ends - 60)])) }
+        if let after = quest.afterId {
+            parts.append(strings.t("quests.starts_after_n", ["id": after]))
+            if quest.choice { parts.append(strings.t("quests.one_path")) }
+        }
         let given = quest.rewards.map { rewardWords(strings, $0, roles: roles, money: money) }
         parts.append(strings.t("quests.rewards", ["rewards": given.isEmpty ? strings.t("quests.no_reward") : given.joined(separator: ", ")]))
         return parts.joined(separator: " · ")
+    }
+
+    /// A server goal's shared total, or nil for a quest of its own.
+    public static func goalLine(_ strings: Strings, _ quest: Quest) -> String? {
+        guard quest.shared else { return nil }
+        return strings.t("quests.together", ["total": quest.total ?? 0, "count": quest.count, "n": quest.helpers])
+    }
+
+    /// One leaderboard: its top places, why it is empty, or that nobody is on it yet.
+    public static func boardLine(_ strings: Strings, _ board: Board) -> String {
+        let top = board.top.map {
+            strings.t("quests.boards.place", ["place": $0.place, "player": $0.player, "value": $0.value])
+        }.joined(separator: ", ")
+        return "\(board.name): \(board.reason ?? (top.isEmpty ? strings.t("quests.boards.empty") : top))"
+    }
+
+    /// An ended season and who got its titles.
+    public static func pastLine(_ strings: Strings, _ season: PastSeason) -> String {
+        let winners = season.winners.map { "\($0.player) (\($0.title))" }.joined(separator: ", ")
+        return strings.t("quests.boards.past", ["number": season.number, "winners": winners.isEmpty ? strings.t("quests.boards.no_winners") : winners])
+    }
+
+    /// One step of a chain, set in by how deep it is.
+    public static func chainLine(_ strings: Strings, _ step: ChainStep) -> String {
+        var line = String(repeating: "    ", count: step.depth) + (step.depth > 0 ? "↳ " : "") + "\(step.id). \(step.title)"
+        if step.choice { line += " · " + strings.t("quests.one_path") }
+        return line
     }
 
     /// Who joined and who finished; Technical also says how far the rest are.
@@ -1559,6 +1751,10 @@ public enum Community {
             "ends": lastDay.isEmpty ? .null : .string(lastDay),
             "rewards": .array(given),
             "suggestion_id": form.suggestionId.map { .number(Double($0)) } ?? .null,
+            "after": form.after.map { .number(Double($0)) } ?? .null,
+            "story": .string(form.after == nil ? "" : form.story.trimmingCharacters(in: .whitespaces)),
+            "choice": .bool(form.after != nil && form.choice),
+            "shared": .bool(form.after == nil && form.shared),
         ]
     }
 

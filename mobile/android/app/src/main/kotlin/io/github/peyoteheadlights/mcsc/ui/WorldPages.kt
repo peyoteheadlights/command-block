@@ -549,6 +549,10 @@ class WorldPages(
         read({ health }, { health = it }) { it.serverHealth(serverId) }
     }
 
+    /** The numbers and graphs alone, for the Overview: the slow disk and
+     * health checks are kept from the last full read. */
+    fun loadNumbers() = loadSeries(storage = false, kept = performance.value?.storage)
+
     /** Only the graphs change with the range: the disk use and the health
      * checks (both slow on the PC) are kept from the last full read. */
     fun showRange(hours: Int) {

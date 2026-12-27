@@ -249,6 +249,14 @@ object Memory {
         return minOf(total, maxOf(memory.minMb, snapped))
     }
 
+    /** Where the phone slider stops: the lowest limit, every whole GB, and
+     * all of the PC's memory. Empty when there is no slider. */
+    fun marks(memory: MemoryOverview): List<Int> {
+        val total = memory.totalMb ?: return emptyList()
+        val gbs = (memory.minMb + 1023) / 1024..total / 1024
+        return (listOf(memory.minMb) + gbs.map { it * 1024 } + total).filter { it in memory.minMb..total }.distinct()
+    }
+
     /** The warning when this server, with the others running, may use more
      * than the PC has. Null when it fits or the PC's memory isn't known. */
     fun warning(strings: Strings, memory: MemoryOverview, chosen: Int): String? {

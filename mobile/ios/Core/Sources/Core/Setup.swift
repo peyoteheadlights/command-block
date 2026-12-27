@@ -241,6 +241,20 @@ public enum Memory {
     }
 
     /// A slider position, snapped to the step and kept inside the bounds.
+    /// Where the slider stops: the smallest it takes, every whole GB, and
+    /// all the PC has. Empty when the PC's memory couldn't be read.
+    public static func marks(_ memory: MemoryOverview) -> [Int] {
+        guard let total = memory.totalMb, total >= memory.minMb else { return [] }
+        var marks = [memory.minMb]
+        var gb = (memory.minMb + 1023) / 1024 * 1024
+        while gb <= total {
+            if gb != marks.last { marks.append(gb) }
+            gb += 1024
+        }
+        if total != marks.last { marks.append(total) }
+        return marks
+    }
+
     public static func snap(_ memory: MemoryOverview, _ mb: Double) -> Int {
         guard let total = memory.totalMb else { return memory.minMb }
         let step = Double(max(1, memory.stepMb))

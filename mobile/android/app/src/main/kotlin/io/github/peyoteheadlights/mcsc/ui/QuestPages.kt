@@ -36,6 +36,9 @@ class QuestPages(
     var events: Read<EventsPage> by mutableStateOf(Read())
         private set
 
+    /** The new quest's form, kept here so an idea's Make it can fill it from the page. */
+    var form: QuestForm by mutableStateOf(QuestForm())
+
     /** "end:3", "claim:4", "make" while that button works. */
     var busy: String? by mutableStateOf(null)
         private set
@@ -154,6 +157,15 @@ class QuestPages(
         c.moveMoney(serverId, source).also {
             note = Message("quests.money.moved", mapOf("count" to (it.moved?.moved ?: 0).toString(), "name" to name))
         }
+    }
+
+    fun saveBoards(names: Boolean, sidebar: String, seasons: String) = quests("boards") { c ->
+        c.saveBoards(serverId, names, sidebar, seasons).also { note = Message("quests.boards.saved") }
+    }
+
+    /** Only after the owner confirmed: place 1 on each board gets its title, then the boards restart. */
+    fun endSeason() = quests("boards:end") { c ->
+        c.endSeason(serverId).also { note = Message("quests.boards.ended") }
     }
 
     fun summonBoss(boss: String, player: String) = quests("boss") { it.summonBoss(serverId, boss, player) }

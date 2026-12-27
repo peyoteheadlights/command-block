@@ -497,6 +497,9 @@ public enum Modpacks {
 /// The Game settings form (game-settings.js): which fields, in which
 /// groups, their words, and what Save sends.
 public enum GameForm {
+    /// Where the view distance slider stops (chunks), as on the desktop.
+    public static let viewDistanceMarks = [2, 6, 10, 16, 24, 32]
+
     /// Each key's label and hint. Bedrock's allow-list shares the whitelist's label.
     public static let LABELS: [String: (label: String, hint: String)] = [
         "difficulty": ("game.difficulty", "game.difficulty_hint"),
@@ -506,6 +509,7 @@ public enum GameForm {
         "white-list": ("game.whitelist", "game.whitelist_hint"),
         "pvp": ("game.pvp", "game.pvp_hint"),
         "view-distance": ("game.view_distance", "game.view_distance_hint"),
+        "simulation-distance": ("game.simulation_distance", "game.simulation_distance_hint"),
         "motd": ("game.motd", "game.motd_hint"),
         "server-port": ("game.port", "game.port_hint"),
         "allow-list": ("mobile.game.allowlist", "game.allowlist_hint"),
@@ -519,8 +523,11 @@ public enum GameForm {
     public static let ORDER: [(title: String, keys: [String])] = [
         ("game.group_play", ["gamemode", "difficulty", "pvp", "allow-cheats"]),
         ("game.group_who", ["motd", "server-name", "max-players", "white-list", "allow-list"]),
-        ("game.group_world", ["level-seed", "view-distance", "server-port"]),
+        ("game.group_world", ["level-seed", "view-distance", "simulation-distance", "server-port"]),
     ]
+
+    /// Fields only Technical mode shows.
+    public static let technicalKeys: Set<String> = ["simulation-distance"]
 
     public struct Group: Equatable, Sendable {
         public let titleKey: String
@@ -528,9 +535,10 @@ public enum GameForm {
     }
 
     /// The groups with the fields this server's file has, in order.
-    public static func groups(_ settings: GameSettings) -> [Group] {
+    public static func groups(_ settings: GameSettings, technical: Bool = true) -> [Group] {
         ORDER.compactMap { entry in
-            let fields = entry.keys.compactMap { key in settings.fields.first { $0.key == key } }
+            let keys = technical ? entry.keys : entry.keys.filter { !technicalKeys.contains($0) }
+            let fields = keys.compactMap { key in settings.fields.first { $0.key == key } }
             return fields.isEmpty ? nil : Group(titleKey: entry.title, fields: fields)
         }
     }

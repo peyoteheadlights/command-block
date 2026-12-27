@@ -567,6 +567,8 @@ class ServerContext:
             },
             "crossplay": bool(self.config.server.crossplay),
             "game_port": self.core.ports.port_of(self).to_dict(),
+            # Game speed, null until the server has reported it.
+            "tps": status["tps"],
             "directory": status["directory"],
             "default": self.server_id == self.core.config.default_server_id,
             "recent_crashes": status["recent_crashes"],

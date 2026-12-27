@@ -102,7 +102,7 @@ fun LazyListScope.elsewhereSection(vm: AppViewModel, search: String) {
                 val (action, can) = OtherPcs.mainAction(row)
                 Card {
                     Item(title = row.name, subtitle = row.minecraftVersion, leading = { ServerDot(row.color) })
-                    Row(Modifier.fillMaxWidth().padding(start = 42.dp, end = 16.dp, bottom = 4.dp)) { StateText(row.label) }
+                    Row(Modifier.fillMaxWidth().padding(start = 42.dp, end = 16.dp, bottom = 4.dp)) { StatusMark(row.label) }
                     Presses(listOf(Press(t("action.$action"), { pages.act(other.pc, row, action) }, danger = action == "force_stop", enabled = can)))
                 }
             }

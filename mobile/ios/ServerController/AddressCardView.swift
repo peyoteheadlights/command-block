@@ -10,6 +10,7 @@ struct AddressCardView: View {
     let setup: SetupPages
     let serverId: String
     let palette: Palette
+    var compact = false
     let ask: (SetupAsk) -> Void
 
     @Environment(AppModel.self) private var model
@@ -21,7 +22,7 @@ struct AddressCardView: View {
             if let problem = setup.internet.problem {
                 Text(problem.message(model.strings)).foregroundStyle(palette.danger)
             }
-            Hint(text: model.t("address.consoles"), palette: palette)
+            if !compact { Hint(text: model.t("address.consoles"), palette: palette) }
             if let info = setup.internet.value {
                 details(info)
             }
@@ -32,6 +33,10 @@ struct AddressCardView: View {
     @ViewBuilder
     private func details(_ info: InternetReach) -> some View {
         let owner = model.me?.isOwner == true
+        if compact, let shown = Internet.address(info) {
+            Text(model.t("address.title")).foregroundStyle(palette.textPrimary)
+            CopyRow(text: shown, palette: palette)
+        }
         Toggle(model.t("address.internet_label"), isOn: Binding(
             get: { info.on },
             set: { on in Task { await setup.setInternet(on, model.strings) } }

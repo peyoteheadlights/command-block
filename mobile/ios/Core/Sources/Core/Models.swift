@@ -179,6 +179,9 @@ public struct ServerRow: Codable, Equatable, Identifiable, Sendable {
     public var test: Bool
     /// Who it's for (first run's question): "community" servers may get the Store.
     public var playedBy: String?
+    public var gamePort: GamePort?
+    /// Game speed (ticks per second); nil until the server has reported it.
+    public var tps: Double?
 
     /// What every app shows (a state.* word), worked out by the agent.
     public var label: String
@@ -186,8 +189,9 @@ public struct ServerRow: Codable, Equatable, Identifiable, Sendable {
     public var can: [String]
 
     enum CodingKeys: String, CodingKey {
-        case id, name, color, state, uptime, content, edition, capabilities, answering, position, group, test, label, can
+        case id, name, color, state, uptime, content, edition, capabilities, answering, position, group, test, label, can, tps
         case playedBy = "played_by"
+        case gamePort = "game_port"
         case stateVerified = "state_verified"
         case playersOnline = "players_online"
         case playersVerified = "players_verified"
@@ -216,6 +220,8 @@ public struct ServerRow: Codable, Equatable, Identifiable, Sendable {
         group: String? = nil,
         test: Bool = false,
         playedBy: String? = nil,
+        gamePort: GamePort? = nil,
+        tps: Double? = nil,
         label: String = "unknown",
         can: [String] = []
     ) {
@@ -238,6 +244,8 @@ public struct ServerRow: Codable, Equatable, Identifiable, Sendable {
         self.group = group
         self.test = test
         self.playedBy = playedBy
+        self.gamePort = gamePort
+        self.tps = tps
         self.label = label
         self.can = can
     }
@@ -263,8 +271,19 @@ public struct ServerRow: Codable, Equatable, Identifiable, Sendable {
         group = try? c.decodeIfPresent(String.self, forKey: .group)
         test = (try? c.decodeIfPresent(Bool.self, forKey: .test)) ?? false
         playedBy = try? c.decodeIfPresent(String.self, forKey: .playedBy)
+        gamePort = try? c.decodeIfPresent(GamePort.self, forKey: .gamePort)
+        tps = try? c.decodeIfPresent(Double.self, forKey: .tps)
         label = try c.decodeIfPresent(String.self, forKey: .label) ?? "unknown"
         can = try c.decodeIfPresent([String].self, forKey: .can) ?? []
+    }
+}
+
+/// The port players join on; nil until the agent knows it.
+public struct GamePort: Codable, Equatable, Sendable {
+    public var port: Int?
+
+    public init(port: Int? = nil) {
+        self.port = port
     }
 }
 
@@ -438,13 +457,15 @@ public struct AppAlert: Codable, Equatable, Identifiable, Sendable {
     public var body: String
     public var page: String
     public var url: String
+    public var level: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, ts, event, title, body, page, url
+        case id, ts, event, title, body, page, url, level
         case serverId = "server_id"
     }
 
-    public init(id: Int64, ts: Double, serverId: String?, event: String, title: String, body: String, page: String, url: String) {
+    public init(id: Int64, ts: Double, serverId: String?, event: String, title: String, body: String, page: String, url: String, level: String? = nil) {
+        self.level = level
         self.id = id
         self.ts = ts
         self.serverId = serverId

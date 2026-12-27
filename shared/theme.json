@@ -1,6 +1,8 @@
 {
  "light": {
   "desk": "#E4E4E8",
+  "desk-cool": "#B4CBE9",
+  "desk-warm": "#E9C6A8",
   "sheet": "#F7F7F9",
   "surface": "#FFFFFF",
   "surface-sunken": "#F0F0F3",
@@ -62,6 +64,8 @@
  },
  "dark": {
   "desk": "#111113",
+  "desk-cool": "#1B2A40",
+  "desk-warm": "#3A2A1F",
   "sheet": "#1C1C1F",
   "surface": "#2A2A2E",
   "surface-sunken": "#222225",
@@ -123,6 +127,8 @@
  },
  "graphite": {
   "desk": "#1E2227",
+  "desk-cool": "#253449",
+  "desk-warm": "#42322A",
   "sheet": "#2A2F36",
   "surface": "#343A42",
   "surface-sunken": "#2F343B",
@@ -184,6 +190,8 @@
  },
  "contrast": {
   "desk": "#000000",
+  "desk-cool": "#000000",
+  "desk-warm": "#000000",
   "sheet": "#000000",
   "surface": "#0B0B0B",
   "surface-sunken": "#000000",

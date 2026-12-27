@@ -31,7 +31,7 @@ body:
     id: version
     attributes:
       label: Version
-      description: In the desktop app under ? > About, or in the phone app under Settings, Help & About.
+      description: In the desktop app under ? > About, or in the phone app under Settings, Help and About.
       placeholder: "0.9.0"
   - type: textarea
     id: details
@@ -39,7 +39,7 @@ body:
       label: Details
       description: |
         In the desktop app, open the server's Activity and select **Get help file**, then drag the saved zip in here. It has no password or key in it, but its logs can show your PC's name and addresses, so look through it first.
-        In the phone app, "Copy details for a problem report" (Settings, Help & About) copies what helps, with no password, address or sign-in code in it. Check what you paste anyway.
+        In the phone app, "Copy details for a problem report" (Settings, Help and About) copies what helps, with no password, address or sign-in code in it. Check what you paste anyway.
       render: text
   - type: checkboxes
     id: nothing-secret

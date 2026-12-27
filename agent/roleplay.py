@@ -275,6 +275,24 @@ class StarterSet:
     name: str
     sentence: str
     features: tuple[str, ...]
+    # A quest chain added with the set: each step is a new quest, "after"
+    # is the place in this list of the step it starts after.
+    chain: tuple[dict[str, Any], ...] = ()
+    # "Show names on boards" (agent/leaderboards.py): None leaves it as it is.
+    names: bool | None = None
+
+
+def _step(title: str, details: str, kind: str, count: int = 1, **chain: Any) -> dict[str, Any]:
+    """A starter chain step: kinds every server type can check, a small
+    Minecraft XP reward."""
+    return {
+        "title": title,
+        "details": details,
+        "kind": kind,
+        "count": count,
+        "rewards": [{"kind": "xp", "levels": 5}],
+        **chain,
+    }
 
 
 KIDS = ("money", "daily_rewards", "titles", "events", "land_claims")
@@ -288,24 +306,93 @@ STARTER_SETS: dict[str, StarterSet] = {
             "Safe features for a kids' server: coins, daily rewards, titles, events and land "
             "claims. No bounties and no PvP.",
             KIDS,
+            (
+                _step("Welcome tour: settle in", "Play on the server for 1 hour.", "playtime"),
+                _step(
+                    "Welcome tour: build a home",
+                    "Build a small home, then say it's done so a moderator can look.",
+                    "approval",
+                    after=0,
+                    story="Every explorer needs a safe place to sleep. Time to build a home!",
+                ),
+                _step(
+                    "Welcome tour: explorer path",
+                    "Play 3 more hours and explore the world.",
+                    "playtime",
+                    3,
+                    after=1,
+                    choice=True,
+                    story="Pick your path: explore the world, or build a farm.",
+                ),
+                _step(
+                    "Welcome tour: builder path",
+                    "Build a farm, then say it's done so a moderator can look.",
+                    "approval",
+                    after=1,
+                    choice=True,
+                    story="Pick your path: explore the world, or build a farm.",
+                ),
+            ),
+            names=False,
         ),
         StarterSet(
             "friends",
             "Friends",
             "The Kids set plus jobs and player shops, for playing with friends.",
             FRIENDS,
+            (
+                _step("Settling in: come back", "Join the server 3 times.", "joins", 3),
+                _step(
+                    "Settling in: a shared base",
+                    "Build a base with a friend, then say it's done.",
+                    "approval",
+                    after=0,
+                    story="You keep coming back! Now build a base with a friend.",
+                ),
+            ),
+            names=True,
         ),
         StarterSet(
             "community",
             "Community",
             "The Friends set plus bounties and towns, for a public community server.",
             (*FRIENDS, "bounties", "towns"),
+            (
+                _step("New in town: first hours", "Play on the server for 2 hours.", "playtime", 2),
+                _step(
+                    "New in town: lend a hand",
+                    "Help another player with their build, then say it's done.",
+                    "approval",
+                    after=0,
+                    story="You know your way around now. Go and help someone else.",
+                ),
+            ),
+            names=True,
         ),
         StarterSet(
             "fantasy",
             "Fantasy",
             "Skills, magic, races, NPCs and dungeons. It can go on top of any other set.",
             ("skills", "magic", "races", "npcs", "dungeons"),
+            (
+                _step("The call: answer it", "Play on the server for 1 hour.", "playtime"),
+                _step(
+                    "The call: path of the sword",
+                    "Show a moderator a full set of iron armour.",
+                    "approval",
+                    after=0,
+                    choice=True,
+                    story="Two paths lie ahead: the sword or magic. You can walk only one.",
+                ),
+                _step(
+                    "The call: path of magic",
+                    "Show a moderator an enchanting table you built.",
+                    "approval",
+                    after=0,
+                    choice=True,
+                    story="Two paths lie ahead: the sword or magic. You can walk only one.",
+                ),
+            ),
         ),
     )
 }

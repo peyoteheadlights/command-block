@@ -1,21 +1,37 @@
 package io.github.peyoteheadlights.mcsc.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.peyoteheadlights.mcsc.core.AgentClient
 import io.github.peyoteheadlights.mcsc.core.AgentException
 import io.github.peyoteheadlights.mcsc.core.Diagnose
+import io.github.peyoteheadlights.mcsc.core.DiagnoseLine
 import io.github.peyoteheadlights.mcsc.core.DiagnoseStarted
 import io.github.peyoteheadlights.mcsc.core.Diagnosis
 import kotlinx.coroutines.CoroutineScope
@@ -114,9 +130,10 @@ fun DiagnoseScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit) {
         }
     }
     val waiting = result?.let { Diagnose.waiting(it) }.orEmpty()
+    val compact = compactPhone()
     ServerFrame(
         vm, serverId,
-        title = t("action.diagnose"),
+        title = if (compact) "" else t("action.diagnose"),
         onBack = onBack,
         refreshing = false,
         onRefresh = page::load,
@@ -134,6 +151,7 @@ fun DiagnoseScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit) {
             }
         },
     ) {
+        if (compact) item { PageTitle(t("diagnose.title", "name" to serverName(vm, serverId))) }
         item {
             Card(Modifier.padding(top = 8.dp)) {
                 val status = when {
@@ -142,7 +160,16 @@ fun DiagnoseScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit) {
                     else -> Diagnose.statusKey(result)
                 }
                 Note(t(status))
-                if (!running && waiting.isEmpty()) {
+                if (!running && waiting.isEmpty() && compact) {
+                    CbButton(
+                        t(if (result == null) "action.diagnose" else "diagnose.again"),
+                        onClick = page::start,
+                        enabled = !page.busy,
+                        kind = if (result == null) ButtonKind.PRIMARY else ButtonKind.TONAL,
+                        icon = if (result == null) null else CbIcons.restart,
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    )
+                } else if (!running && waiting.isEmpty()) {
                     Button(
                         onClick = page::start,
                         enabled = !page.busy,
@@ -156,11 +183,17 @@ fun DiagnoseScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit) {
         if (result.signIn) item { Note(t("mobile.diagnose.sign_in")) }
         if (result.signInMods) item { Note(t("mobile.diagnose.sign_in_mods")) }
         for ((group, lines) in Diagnose.groups(result.lines)) {
-            item { SectionTitle(group) }
-            item {
-                Card { for (line in lines) Item("${Diagnose.mark(line.ok)}  ${line.what}", subtitle = line.detail) }
+            if (compact) {
+                item { SectionHeading(group) }
+                item { Card { Steps(lines, vm.technical) } }
+            } else {
+                item { SectionTitle(group) }
+                item {
+                    Card { for (line in lines) Item("${Diagnose.mark(line.ok)}  ${line.what}", subtitle = line.detail) }
+                }
             }
         }
+        if (compact && running) item { Testing() }
         if (result.known.isNotEmpty()) {
             item { SectionTitle(t("diagnose.known")) }
             item {
@@ -195,7 +228,10 @@ fun DiagnoseScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit) {
                     for (pick in Diagnose.PICKS) {
                         val enabled = !page.busy && (pick != "safe" || waiting.any { it.safe })
                         val label = t("diagnose.apply_$pick")
-                        if (pick == "all") {
+                        if (compact) {
+                            val kind = if (pick == "safe" && enabled) ButtonKind.PRIMARY else ButtonKind.TONAL
+                            CbButton(label, onClick = { page.pick(pick) }, enabled = enabled, kind = kind, modifier = Modifier.weight(1f))
+                        } else if (pick == "all") {
                             Button(onClick = { page.pick(pick) }, enabled = enabled, modifier = Modifier.weight(1f)) { Text(label) }
                         } else {
                             OutlinedButton(onClick = { page.pick(pick) }, enabled = enabled, modifier = Modifier.weight(1f)) { Text(label) }
@@ -204,5 +240,55 @@ fun DiagnoseScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** The desktop's step list (desktop/parts.py Steps): each test under the
+ * one before with its round mark (worked, failed, not tried) and a line
+ * between the marks. In Simple a test that worked keeps only its name. */
+@Composable
+internal fun Steps(lines: List<DiagnoseLine>, technical: Boolean) {
+    val colors = LocalColors.current
+    Column(Modifier.padding(16.dp)) {
+        for ((index, line) in lines.withIndex()) {
+            val (icon, tone) = when (line.ok) {
+                true -> CbIcons.ok to colors.success
+                false -> CbIcons.bad to colors.danger
+                null -> CbIcons.skip to colors.text3
+            }
+            val detail = line.detail.takeIf { technical || line.ok != true }.orEmpty()
+            // TalkBack reads the mark, the test and its line as one.
+            Row(Modifier.height(IntrinsicSize.Min).semantics(mergeDescendants = true) {}) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        Modifier.size(24.dp).border(2.dp, tone, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(icon, contentDescription = Diagnose.mark(line.ok), tint = tone, modifier = Modifier.size(16.dp)) }
+                    if (index < lines.lastIndex) {
+                        Box(Modifier.weight(1f).width(2.dp).background(colors.edgeStrong))
+                    }
+                }
+                Column(Modifier.padding(start = 12.dp, bottom = if (index < lines.lastIndex) 12.dp else 0.dp)) {
+                    Text(line.what, color = colors.text, fontWeight = FontWeight.Medium)
+                    if (detail.isNotBlank()) {
+                        Text(detail, style = LocalType.current.small, color = if (line.ok == false) colors.danger else colors.text2)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A turning wheel under the list while the test player is still going;
+ * it stands still when animations are off. Screen readers skip it, since
+ * the status above already says "Testing…". */
+@Composable
+private fun Testing() {
+    val colors = LocalColors.current
+    val look = Modifier.padding(horizontal = 20.dp).size(24.dp).clearAndSetSemantics {}
+    if (LocalReduceMotion.current) {
+        CircularProgressIndicator(progress = { 0.25f }, modifier = look, color = colors.accent, strokeWidth = 2.dp)
+    } else {
+        CircularProgressIndicator(modifier = look, color = colors.accent, strokeWidth = 2.dp)
     }
 }

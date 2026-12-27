@@ -102,6 +102,7 @@ class ActivityPage(Page):
     def __init__(self, window: MainWindow) -> None:
         super().__init__(window)
         self.crashes_only = False
+        self.opened: set[int] = set()  # crashes whose details show, kept when the list reloads
         top = QHBoxLayout()
         self.filters = Segmented(
             [("all", ""), ("crashes", "")], "all", lambda key: self.show_crashes(key == "crashes")
@@ -201,17 +202,22 @@ class ActivityPage(Page):
             button = push(fix["label"], "primary")
             button.clicked.connect(lambda: run_fix(self.window_, self.row["id"], fix, self.say))
             top.addWidget(button)
-        more = push(text("crashes.details"))
+        more = push("")
         top.addWidget(more)
         details = self.crash_details(crash, analysis, confidence)
-        details.hide()
+        column.addWidget(details)
+
+        def show() -> None:
+            is_open = crash["id"] in self.opened
+            details.setVisible(is_open)
+            more.setText(text("desktop.crash.hide" if is_open else "crashes.details"))
 
         def toggle() -> None:
-            details.setVisible(not details.isVisible())
-            more.setText(text("desktop.crash.hide" if details.isVisible() else "crashes.details"))
+            self.opened ^= {crash["id"]}
+            show()
 
         more.clicked.connect(toggle)
-        column.addWidget(details)
+        show()
         if confidence not in ("confirmed", "likely"):
             column.addWidget(label(text("desktop.crash.unclear"), "sub"))
         return frame

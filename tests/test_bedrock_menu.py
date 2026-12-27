@@ -44,7 +44,8 @@ def test_the_menu_lists_the_quests_with_claim_buttons(agent):  # noqa: F811
                 {
                     "text": f"{quest['id']}. Bring diamonds (not joined)",
                     "words": f"claim {quest['id']}",
-                }
+                },
+                {"text": "Leaderboards", "words": "top"},
             ],
         }
     ]
@@ -68,13 +69,14 @@ def test_no_quests_says_so_and_suggest_and_how_to_play_show_when_on(agent):  # n
     ctx = joined(agent, ("Alex", ALEX))
     ask(agent, ctx, "menu")
     assert menus(ctx)[-1]["text"] == "There are no quests on Test Server right now."
-    assert menus(ctx)[-1]["buttons"] == []
+    assert menus(ctx)[-1]["buttons"] == [{"text": "Leaderboards", "words": "top"}]
     ideas_on(agent, True)
     guide_on(agent, True)
     ask(agent, ctx, "menu")
     assert menus(ctx)[-1]["buttons"] == [
         {"text": "Suggest a quest", "words": "suggest", "ask": "Your quest idea"},
         {"text": "How to play", "words": "howtoplay"},
+        {"text": "Leaderboards", "words": "top"},
     ]
     ask(agent, ctx, "suggest Build a lighthouse")  # the button's words and what was typed
     assert told(ctx, "Alex")[-1] == (
@@ -135,7 +137,7 @@ def test_long_menus_are_cut_to_what_the_companion_mod_takes(agent):  # noqa: F81
         make(agent, title=f"Quest {n} " + "🐉" * 40)
     ask(agent, ctx, "menu")
     menu = menus(ctx)[-1]
-    assert len(menu["buttons"]) == quests.MAX_ACTIVE
+    assert len(menu["buttons"]) == quests.MAX_ACTIVE + 1  # and Leaderboards
     # Java counts a dragon as 2 characters: 80 in all
     assert all(len(b["text"].encode("utf-16-le")) // 2 <= 80 for b in menu["buttons"])
     big = "🐉" * 6000  # 24,000 bytes once written as UTF-8

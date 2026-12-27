@@ -363,12 +363,11 @@ class ContentPages(
         versions = null
     }
 
-    fun rollBack(version: ModVersion, strings: Strings) {
-        val ask = versions ?: return
+    fun rollBack(mod: Mod, version: ModVersion, strings: Strings) {
         if (!Content.canRollBack(version)) return
         versions = null
-        work("rollback:${ask.mod.filename}", strings, reload = ::loadMods) {
-            val done = it.rollBackMod(serverId, ask.mod.modId, version.archivePath)
+        work("rollback:${mod.filename}", strings, reload = ::loadMods) {
+            val done = it.rollBackMod(serverId, mod.modId, version.archivePath)
             Said(strings.t("mods.rolled_back", "version" to (done.restored?.version ?: version.version ?: strings.t("value.unknown"))), good = true)
         }
     }

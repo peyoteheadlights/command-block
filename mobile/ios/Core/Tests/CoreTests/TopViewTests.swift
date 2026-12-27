@@ -24,4 +24,14 @@ final class TopViewTests: XCTestCase {
         XCTAssertFalse(TopView.opens(wasOpen: true, pulled: -90, distance: 300))
         XCTAssertTrue(TopView.opens(wasOpen: true, pulled: 120, distance: 300))
     }
+
+    func testTabsTakeThreeEvenColumnsAndStayOnTheirSheet() {
+        let third = 358.0 / 3
+        XCTAssertEqual(TopView.tabLeft(depth: 0, width: 358, tab: third), 0)
+        XCTAssertEqual(TopView.tabLeft(depth: 1, width: 358, tab: third), third)
+        XCTAssertEqual(TopView.tabLeft(depth: 2, width: 358, tab: third), 358 - third, accuracy: 0.001)
+        XCTAssertEqual(TopView.tabLeft(depth: 3, width: 358, tab: third), 0)
+        // A wide tab in the right column ends at the sheet's edge.
+        XCTAssertEqual(TopView.tabLeft(depth: 2, width: 358, tab: 150), 208)
+    }
 }

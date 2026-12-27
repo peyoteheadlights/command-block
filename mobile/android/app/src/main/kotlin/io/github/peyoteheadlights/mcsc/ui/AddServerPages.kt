@@ -1,6 +1,7 @@
 package io.github.peyoteheadlights.mcsc.ui
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -73,6 +74,8 @@ class AddServerPages(
         private set
     var task: Job? by mutableStateOf(null)
         private set
+    /** The new server's set-up steps seen so far, in order; the last one is going on now. */
+    val stepsSeen = mutableStateListOf<String>()
     var busy: String? by mutableStateOf(null)
         private set
     var said: Said? by mutableStateOf(null)
@@ -124,6 +127,7 @@ class AddServerPages(
         backFound = null
         backTicked.clear()
         backVersions.clear()
+        stepsSeen.clear()
         said = null
         addedLines = emptyList()
         added = null
@@ -230,6 +234,7 @@ class AddServerPages(
         if (busy != null) return
         busy = "create"
         said = null
+        stepsSeen.clear()
         val request = NewServerRequest(
             name.trim(), folder, kind.id, chosen.minecraft, loader.takeIf { kind.picksLoader },
             memoryMb.takeIf { AddServer.memoryShown(kind) }, color, eulaAccepted = ruled,
@@ -397,6 +402,7 @@ class AddServerPages(
         if (busy != null) return
         busy = "create"
         said = null
+        stepsSeen.clear()
         scope.launch {
             try {
                 val made = c.modpackServer(read.token, name.trim(), folder, memoryMb, color, eulaAccepted = ruled, ownJars = read.pack.ownJars.isNotEmpty())
@@ -432,6 +438,7 @@ class AddServerPages(
         if (job.kind == "bring_in" && job.state == "succeeded") onListChanged()
         if (job.kind != "server_create") return
         task = job.takeIf { it.state == "running" }
+        job.step?.takeIf { busy == "create" && job.state == "running" && it != stepsSeen.lastOrNull() }?.let(stepsSeen::add)
         if (job.state == "succeeded") onListChanged()
     }
 

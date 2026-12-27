@@ -182,6 +182,27 @@ data class Quest(
     val members: List<QuestMember> = emptyList(),
     /** Why its reward is paused (a Mod used swap), or null. */
     val paused: String? = null,
+    /** The quest it starts after (a chain), or null. */
+    @SerialName("after_id") val afterId: Long? = null,
+    /** Told to a player when it opens for them. */
+    val story: String = "",
+    /** A player takes only one of the choices that start after the same quest. */
+    val choice: Boolean = false,
+    /** A server goal: everyone online adds to one total. */
+    val shared: Boolean = false,
+    /** A server goal's total this period, or null for a quest of its own. */
+    val total: Long? = null,
+    /** Players who added to it this period. */
+    val helpers: Int = 0,
+)
+
+/** One step of a quest chain; depth 0 is the first step. */
+@Serializable
+data class ChainStep(
+    val id: Long,
+    val title: String,
+    val depth: Int = 0,
+    val choice: Boolean = false,
 )
 
 @Serializable
@@ -369,6 +390,45 @@ data class Economy(
 )
 
 @Serializable
+data class BoardRow(val place: Int, val player: String, val value: Long = 0)
+
+/** One leaderboard; [reason] says why it is empty on this server. */
+@Serializable
+data class Board(
+    val key: String,
+    val name: String,
+    val title: String = "",
+    val reason: String? = null,
+    val top: List<BoardRow> = emptyList(),
+)
+
+@Serializable
+data class SeasonWinner(val board: String = "", val title: String = "", val player: String = "", val value: Long = 0)
+
+@Serializable
+data class PastSeason(
+    val number: Int,
+    @SerialName("started_at") val startedAt: Double = 0.0,
+    @SerialName("ended_at") val endedAt: Double? = null,
+    val winners: List<SeasonWinner> = emptyList(),
+)
+
+/** The leaderboards and the season they count. */
+@Serializable
+data class Boards(
+    val names: Boolean = true,
+    /** The board on the players' sidebar, "" for none. */
+    val sidebar: String = "",
+    /** "manual" or "monthly". */
+    val seasons: String = "manual",
+    val season: Int = 0,
+    @SerialName("started_at") val startedAt: Double = 0.0,
+    val boards: List<Board> = emptyList(),
+    @SerialName("sidebar_reason") val sidebarReason: String? = null,
+    val past: List<PastSeason> = emptyList(),
+)
+
+@Serializable
 data class CoinsMoved(
     val moved: Int = 0,
     val left: List<String> = emptyList(),
@@ -452,6 +512,8 @@ data class CharacterCard(
 @Serializable
 data class QuestsPage(
     val quests: List<Quest> = emptyList(),
+    /** The quests in a chain, in chain order. */
+    val chains: List<ChainStep> = emptyList(),
     val claims: List<QuestClaim> = emptyList(),
     val suggestions: List<QuestIdea> = emptyList(),
     /** The quest kinds this server can check. */
@@ -477,6 +539,8 @@ data class QuestsPage(
     /** After a Mod used swap. */
     val swapped: Swapped? = null,
     val titles: List<TitleHeld> = emptyList(),
+    /** Empty (season 0) from an agent without leaderboards. */
+    val boards: Boards = Boards(),
     val bosses: List<Boss> = emptyList(),
     @SerialName("entry_events") val entryEvents: List<EntryEvent> = emptyList(),
     val races: Races = Races(),
@@ -574,6 +638,12 @@ data class QuestForm(
     val lastDay: String = "",
     /** The /quest suggest idea it was made from, answered once made. */
     val suggestionId: Long? = null,
+    /** The quest it starts after (a chain); story and choice only go with one. */
+    val after: Long? = null,
+    val story: String = "",
+    val choice: Boolean = false,
+    /** A server goal; it can't start after another quest. */
+    val shared: Boolean = false,
     // Roleplay rewards: each is sent only while its feature is on.
     val money: Int = 0,
     val rewardTitle: String = "",
@@ -710,11 +780,41 @@ object Community {
     /** The quest's line under its title: what to do, how often, until when, its rewards. */
     fun questLine(strings: Strings, quest: Quest, roles: Map<String, String>, money: String = "Coins"): String {
         val parts = mutableListOf(taskWords(strings, quest))
+        if (quest.shared) parts.add(0, strings.t("quests.server_goal"))
         if (quest.repeat != "once") parts += strings.t("quests.repeat.${quest.repeat}")
         quest.endsAt?.let { parts += strings.t("quests.until", "time" to Display.dateTime(strings, it - 60)) }
+        quest.afterId?.let { parts += strings.t("quests.starts_after_n", "id" to it) }
+        if (quest.afterId != null && quest.choice) parts += strings.t("quests.one_path")
         val given = quest.rewards.map { rewardWords(strings, it, roles, money) }
         parts += strings.t("quests.rewards", "rewards" to (given.joinToString(", ").ifEmpty { strings.t("quests.no_reward") }))
         return parts.joinToString(" · ")
+    }
+
+    /** A server goal's shared total, or null for a quest of its own. */
+    fun goalLine(strings: Strings, quest: Quest): String? =
+        if (!quest.shared) null
+        else strings.t("quests.together", "total" to (quest.total ?: 0), "count" to quest.count, "n" to quest.helpers)
+
+    /** One leaderboard: its top places, why it is empty, or that nobody is on it yet. */
+    fun boardLine(strings: Strings, board: Board): String {
+        val top = board.top.joinToString(", ") {
+            strings.t("quests.boards.place", "place" to it.place, "player" to it.player, "value" to it.value)
+        }
+        return "${board.name}: ${board.reason ?: top.ifEmpty { strings.t("quests.boards.empty") }}"
+    }
+
+    /** An ended season and who got its titles. */
+    fun pastLine(strings: Strings, season: PastSeason): String = strings.t(
+        "quests.boards.past",
+        "number" to season.number,
+        "winners" to season.winners.joinToString(", ") { "${it.player} (${it.title})" }.ifEmpty { strings.t("quests.boards.no_winners") },
+    )
+
+    /** One step of a chain, set in by how deep it is. */
+    fun chainLine(strings: Strings, step: ChainStep): String {
+        var line = "    ".repeat(step.depth) + (if (step.depth > 0) "↳ " else "") + "${step.id}. ${step.title}"
+        if (step.choice) line += " · " + strings.t("quests.one_path")
+        return line
     }
 
     /** Who joined and who finished; Technical also says how far each is. */
@@ -811,6 +911,10 @@ object Community {
         put("ends", form.lastDay.trim().takeIf { it.isNotEmpty() }?.let(::JsonPrimitive) ?: JsonNull)
         put("rewards", JsonArray(rewards(form.roleId, form.item, form.itemCount, form.xpLevels, form.levelXp) + roleplayPicked(form, roleplayRewards(page), page.money.maxReward)))
         put("suggestion_id", form.suggestionId?.let(::JsonPrimitive) ?: JsonNull)
+        put("after", form.after?.let(::JsonPrimitive) ?: JsonNull)
+        put("story", if (form.after != null) form.story.trim() else "")
+        put("choice", form.after != null && form.choice)
+        put("shared", form.after == null && form.shared)
     }
 
     /** The download card's words: each mod with its facts, then what Install turns on. */

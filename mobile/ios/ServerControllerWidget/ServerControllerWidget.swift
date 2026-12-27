@@ -101,76 +101,127 @@ struct ServersWidgetView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        content
-            .containerBackground(.background, for: .widget)
+        _ = Bundled.fonts  // Archivo, for the names
+        return content
+            .containerBackground(palette.sheet, for: .widget)
             .widgetURL(DeepLink.home)
     }
 
+    private var theme: String { colorScheme == .dark ? "dark" : "light" }
+
+    private var palette: Palette { Palette.base(Bundled.themes, theme) }
+
     @ViewBuilder
     private var content: some View {
-        if !entry.paired {
-            VStack(alignment: .leading, spacing: 8) {
-                Image(systemName: "server.rack")
-                    .font(.title2)
-                    .accessibilityHidden(true)
+        let now = entry.date.timeIntervalSince1970
+        let servers = entry.snapshot?.shown(now).servers ?? []
+        VStack(alignment: .leading, spacing: 8) {
+            if !entry.paired {
+                title(WidgetWords.t("mobile.widget.name"), checked: nil)
                 Text(WidgetWords.t("mobile.widget.not_paired"))
                     .font(.footnote)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        } else {
-            let now = entry.date.timeIntervalSince1970
-            let shown = entry.snapshot?.shown(now)
-            let servers = Array((shown?.servers ?? []).prefix(family == .systemSmall ? 3 : 4))
-            VStack(alignment: .leading, spacing: 6) {
+                    .foregroundStyle(palette.textSecondary)
+            } else if let snapshot = entry.snapshot, !snapshot.reached {
+                title(WidgetWords.t("mobile.widget.name"), checked: nil)
+                Text(WidgetWords.t("mobile.widget.unreachable"))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(palette.danger)
+                checked(now)
+            } else if family == .systemSmall, let server = servers.first {
+                title(server.name, checked: nil)
+                small(server)
+                Spacer(minLength: 0)
+                checked(now)
+            } else {
+                title(WidgetWords.t("mobile.widget.name"), checked: now)
                 if servers.isEmpty {
                     Text(WidgetWords.t("value.unknown"))
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(palette.textSecondary)
                 }
-                ForEach(servers) { server in
+                ForEach(servers.prefix(family == .systemSmall ? 3 : 4)) { server in
                     row(server)
                 }
-                Spacer(minLength: 0)
-                if let snapshot = entry.snapshot, !snapshot.reached {
-                    Text(WidgetWords.t("mobile.widget.unreachable"))
-                        .font(.caption2)
-                        .foregroundStyle(palette.tone(.warning))
-                }
-                Text(WidgetWords.t("mobile.widget.checked", ["when": Display.ago(WidgetWords.strings, entry.snapshot?.checkedAt, now: now)]))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    /// The logo and a name, with when the PC was checked at the end.
+    private func title(_ text: String, checked now: Double?) -> some View {
+        HStack(spacing: 6) {
+            Image("Logo")
+                .resizable()
+                .frame(width: 20, height: 20)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(.custom("Archivo-Bold", size: 14, relativeTo: .subheadline))
+                .foregroundStyle(palette.textPrimary)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            if let now {
+                checked(now)
+            }
         }
     }
 
-    private var palette: Palette {
-        Palette.base(Bundled.themes, colorScheme == .dark ? "dark" : "light")
+    private func checked(_ now: Double) -> some View {
+        Text(WidgetWords.t("mobile.widget.checked", ["when": Display.ago(WidgetWords.strings, entry.snapshot?.checkedAt, now: now)]))
+            .font(.caption2.weight(.medium))
+            .foregroundStyle(palette.textSecondary)
+            .lineLimit(1)
     }
 
+    /// The small square: one server's state and how many are playing.
+    private func small(_ server: WidgetServer) -> some View {
+        let look = Palette.server(server.color, Bundled.themes, theme)
+        return VStack(alignment: .leading, spacing: 2) {
+            StatusMark(label: server.label, strings: WidgetWords.strings, palette: look)
+            if server.state == "ONLINE" {
+                Text(Display.players(WidgetWords.strings, server.playersOnline, server.maxPlayers))
+                    .font(.system(size: 26, weight: .bold).monospacedDigit())
+                    .foregroundStyle(palette.textPrimary)
+                    .minimumScaleFactor(0.6)
+                    .lineLimit(1)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// One server on its own tab colour, with its edge, name and state.
     @ViewBuilder
     private func row(_ server: WidgetServer) -> some View {
+        let look = Palette.server(server.color, Bundled.themes, theme)
         let words = Display.state(server.label)
-        let line = HStack(spacing: 6) {
-            ColorBadge(hex: server.color, size: 10)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(server.name)
-                    .font(.caption.weight(.semibold))
-                    .lineLimit(1)
-                HStack(spacing: 4) {
-                    Text(WidgetWords.t(words.key))
-                        .foregroundStyle(palette.tone(words.tone))
-                    if family != .systemSmall {
-                        Text(verbatim: "·")
-                            .foregroundStyle(.secondary)
-                        Text(Display.players(WidgetWords.strings, server.playersOnline, server.maxPlayers))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .font(.caption2)
+        let line = HStack(spacing: 8) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(look.accentEdge)
+                .frame(width: 4, height: 18)
+                .accessibilityHidden(true)
+            Text(server.name)
+                .font(.custom("Archivo-SemiBold", size: 13, relativeTo: .caption))
                 .lineLimit(1)
+            Spacer(minLength: 4)
+            Circle()
+                .fill(words.tone == .neutral ? look.neutral : look.tone(words.tone))
+                .frame(width: 7, height: 7)
+                .accessibilityHidden(true)
+            Group {
+                if server.state == "ONLINE", family != .systemSmall {
+                    Text(WidgetWords.t(words.key) + " · " + Display.players(WidgetWords.strings, server.playersOnline, server.maxPlayers))
+                } else {
+                    Text(WidgetWords.t(words.key))
+                }
             }
+            .font(.caption2.weight(.medium))
+            .lineLimit(1)
         }
+        .foregroundStyle(look.tabText)
+        .padding(.vertical, 5)
+        .padding(.leading, 6)
+        .padding(.trailing, 8)
+        .background(look.tabFill, in: RoundedRectangle(cornerRadius: 10))
         .accessibilityElement(children: .combine)
         if family == .systemSmall {
             line

@@ -24,9 +24,16 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Switch
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -109,6 +116,12 @@ private fun controlsFor(vm: AppViewModel, serverId: String, failed: Boolean): Co
     return Controls(row.label, row.can)
 }
 
+/** Whether mods can change now: ready, stop first, not allowed or unknown. */
+private fun changesFor(vm: AppViewModel, content: ContentPages): Changes {
+    val controls = controlsFor(vm, content.serverId, content.mods.problem != null)
+    return Content.changes(vm.canDo(Permissions.MODS_MANAGE), controls.label, controls.can)
+}
+
 /** How a change can go while the server runs: Reload live and/or Install and restart. Empty when stopped. */
 private fun waysFor(vm: AppViewModel, content: ContentPages, mod: Mod? = null): List<String> {
     val controls = controlsFor(vm, content.serverId, content.mods.problem != null)
@@ -126,11 +139,22 @@ private fun waysFor(vm: AppViewModel, content: ContentPages, mod: Mod? = null): 
  * offer Restart now.
  */
 @Composable
-fun ContentScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onChangeType: () -> Unit) {
+fun ContentScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onChangeType: () -> Unit, onModrinth: () -> Unit = {}) {
     val content = vm.pages(serverId).content
     val kind = Content.kind(vm.servers.list.firstOrNull { it.id == serverId })
     var asking by remember { mutableStateOf<ContentAsk?>(null) }
     val strings = vm.strings
+    // Mods and Plugins on a phone held upright: rows that open a sheet.
+    val compact = compactPhone() && (kind == ContentKind.MODS || kind == ContentKind.PLUGINS)
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
+    var find by rememberSaveable { mutableStateOf("") }
+    // Turned sideways: the mod's sheet closes rather than its versions opening as a dialog.
+    LaunchedEffect(compact) {
+        if (!compact && open != null) {
+            open = null
+            content.closeVersions()
+        }
+    }
 
     LaunchedEffect(serverId, kind) {
         content.clearSaid()
@@ -144,7 +168,7 @@ fun ContentScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onChan
 
     ServerFrame(
         vm, serverId,
-        title = t((kind ?: ContentKind.MODS).titleKey),
+        title = if (compact) "" else t((kind ?: ContentKind.MODS).titleKey),
         onBack = onBack,
         refreshing = false,
         onRefresh = {
@@ -158,13 +182,16 @@ fun ContentScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onChan
                     ask.run()
                 }, onDismiss = { asking = null })
             }
-            ContentDialogs(vm, content, onChangeType) { asking = it }
+            ContentDialogs(vm, content, onChangeType, sheet = compact) { asking = it }
+            val mod = content.mods.value?.mods?.firstOrNull { it.filename == open }
+            if (compact && mod != null) ModSheet(vm, content, mod, { asking = it }) { open = null }
         },
     ) {
-        when (kind) {
-            null -> item { Note(t("mobile.common.loading")) }
-            ContentKind.NONE -> vanillaList(vm, content, onChangeType)
-            ContentKind.PACKS -> packsList(vm, serverId, content) { asking = it }
+        when {
+            kind == null -> item { Note(t("mobile.common.loading")) }
+            kind == ContentKind.NONE -> vanillaList(vm, content, onChangeType)
+            kind == ContentKind.PACKS -> packsList(vm, serverId, content) { asking = it }
+            compact -> modsPage(vm, serverId, content, kind, find, { find = it }, onModrinth, { open = it.filename }) { asking = it }
             else -> modsList(vm, serverId, content, kind) { asking = it }
         }
     }
@@ -291,6 +318,11 @@ private fun LazyListScope.modsList(vm: AppViewModel, serverId: String, content: 
     jarScanList(vm, content, changes)
     deepScanList(vm, content, if (kind == ContentKind.PLUGINS) "plugins" else "mods")
 
+    historyList(vm, content)
+}
+
+/** The change history: what changed, when, who, and whether it worked. */
+private fun LazyListScope.historyList(vm: AppViewModel, content: ContentPages) {
     item { SectionTitle(t("mods.change_history")) }
     val rows = content.history.value?.history
     when {
@@ -312,6 +344,356 @@ private fun LazyListScope.modsList(vm: AppViewModel, serverId: String, content: 
                     t(if (row.result == "ok") "mobile.content.result_ok" else "mobile.content.result_failed") +
                         (row.detail?.takeIf { row.result != "ok" }?.let { ": $it" } ?: ""),
                     color = colors.tone(Content.historyTone(row)),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Mods or Plugins on a phone held upright: the title, a find box over the
+ * list, Add from Modrinth and Add a file, what's missing, then each mod as
+ * a row (Update at its end) that opens its sheet. The other cards follow
+ * without their lead lines.
+ */
+private fun LazyListScope.modsPage(
+    vm: AppViewModel,
+    serverId: String,
+    content: ContentPages,
+    kind: ContentKind,
+    find: String,
+    onFind: (String) -> Unit,
+    onModrinth: () -> Unit,
+    onOpen: (Mod) -> Unit,
+    ask: (ContentAsk) -> Unit,
+) {
+    val read = content.mods
+    val controls = controlsFor(vm, serverId, read.problem != null)
+    val changes = Content.changes(vm.canDo(Permissions.MODS_MANAGE), controls.label, controls.can)
+    val idle = content.busy == null
+    val ways = waysFor(vm, content)
+    val manage = vm.canDo(Permissions.MODS_MANAGE)
+
+    item { PageTitle(t(kind.titleKey)) }
+    item { ChangesCard(vm, serverId, changes, controls, ways, read.value?.liveReload, ask) }
+    item { TaskNote(content, serverId) }
+    item { SaidNote(content.said) }
+
+    val list = read.value
+    read.problem?.let { problem ->
+        item { Note(t("mobile.content.unknown"), color = LocalColors.current.text2) }
+        item { ProblemNote(problem, onRetry = content::loadMods) }
+    }
+    if (list == null) {
+        if (read.problem == null) item { Note(t("mobile.common.loading")) }
+        return
+    }
+    if (list.mods.isNotEmpty()) item { FindBox(find, onFind) }
+    if (changes == Changes.READY || ways.isNotEmpty()) {
+        item {
+            val pickJar = rememberJarPicker(vm, content, kind)
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                CbButton(t("mobile.content.search_title"), onModrinth, Modifier.fillMaxWidth(), icon = CbIcons.plus, big = true)
+                CbButton(t("mobile.content.add_file"), pickJar, Modifier.fillMaxWidth(), ButtonKind.TONAL, icon = CbIcons.upload, big = true, enabled = idle)
+            }
+        }
+    }
+
+    val missing = Content.missing(content.dependencies)
+    // Unread is said as such, never shown as "nothing missing".
+    if (content.dependencies == null) item { Note(t("mobile.content.missing_unknown"), color = LocalColors.current.text3) }
+    if (missing.isNotEmpty()) {
+        item {
+            MissingPanel(
+                missing.map { dep -> listOfNotNull(dep.name.ifBlank { dep.modId }, dep.reason ?: dep.rangeText).joinToString(": ") },
+                onInstall = content::planMissing.takeIf { changes == Changes.READY },
+                enabled = idle,
+            )
+        }
+    }
+    if (list.needsYou.isNotEmpty()) item { NeedsYouCard(vm, content, list.needsYou, idle) }
+
+    item {
+        SectionHeading(
+            if (kind == ContentKind.PLUGINS) t("page.plugins") + " · " + list.mods.size
+            else vm.strings.tn("mods.installed", list.mods.size),
+            t(if (UpdateAll.offered(list)) "mobile.content.update_all" else "mobile.content.check_updates")
+                .takeIf { changes == Changes.READY && idle && list.mods.isNotEmpty() },
+            content::openUpdateAll,
+        )
+    }
+    // Plugins only ever run on the server, so the filter is for mods.
+    if (kind == ContentKind.MODS && list.mods.isNotEmpty()) item { SidesFilter(content) }
+    val everywhere = content.everywhere.takeIf { kind == ContentKind.MODS }
+    when {
+        everywhere != null -> everywhereList(content, everywhere)
+        list.mods.isEmpty() -> item { ListGroup(rows = listOf { ListRow(t("mods.none")) }) }
+        else -> {
+            val shown = Sides.shown(list.mods, content.sideFilter).filter { mod ->
+                find.isBlank() || listOf(mod.name, mod.filename, mod.description.orEmpty()).any { it.contains(find.trim(), ignoreCase = true) }
+            }
+            if (shown.isEmpty()) item { Note(t("sides.none_filtered"), color = LocalColors.current.text3) }
+            else item { ListGroup(rows = shown.map { mod -> @Composable { ModRow(vm, content, mod, changes) { onOpen(mod) } } }) }
+        }
+    }
+    if (list.oddSetups.isNotEmpty()) {
+        item {
+            Card {
+                Note(t("sides.odd_title"), color = LocalColors.current.warning)
+                for (odd in list.oddSetups) Note("• ${odd.text}", color = LocalColors.current.warning)
+            }
+        }
+    }
+    playersOnly(vm, content, list.playerOnly, list.playerOnlyOptions, kind, changes, ask)
+
+    if (list.storedSeparately) item { Note(t("mods.stored_separately"), color = LocalColors.current.text2) }
+    list.modpack?.let { pack -> item { LinkedPackCard(vm, content, pack, changes == Changes.READY && idle) } }
+    if (changes == Changes.READY || ways.isNotEmpty()) item { AddFiles(vm, content, kind, compact = true) }
+    if (manage) item { MakeModpackCard(vm, content, idle) }
+    if (manage) item { DownloadLinkCard(vm, content, idle) }
+    if (manage) item { ModrinthCard(vm, content, idle) }
+    item { AntiCheatCard(vm, content, idle) }
+    item { FarViewCard(vm, content, idle) }
+    list.fit?.let { fit -> item { StillFitCard(vm, content, list, fit, kind, changes == Changes.READY && idle) } }
+    if (list.overlaps.isNotEmpty()) item { SameJobCard(vm, content, list, changes == Changes.READY && idle) }
+
+    jarScanList(vm, content, changes)
+    deepScanList(vm, content, if (kind == ContentKind.PLUGINS) "plugins" else "mods")
+    historyList(vm, content)
+}
+
+/** The box that narrows the list to the mods whose name has its words. */
+@Composable
+private fun FindBox(find: String, onFind: (String) -> Unit) {
+    OutlinedTextField(
+        value = find,
+        onValueChange = { onFind(it.take(100)) },
+        placeholder = { Text(t("mods.search")) },
+        leadingIcon = { Icon(CbIcons.search, contentDescription = null) },
+        singleLine = true,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+    )
+}
+
+/** Needed but missing, on the warning color, with Install the missing ones. */
+@Composable
+private fun MissingPanel(lines: List<String>, onInstall: (() -> Unit)?, enabled: Boolean) {
+    val colors = LocalColors.current
+    val type = LocalType.current
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+            .background(colors.soft(Tone.WARNING), RoundedCornerShape(14.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(CbIcons.warn, contentDescription = null, tint = colors.warning, modifier = Modifier.size(22.dp))
+            Column {
+                Text(t("mobile.content.missing_title"), style = type.body, fontWeight = FontWeight.SemiBold, color = colors.text)
+                for (line in lines) Text(line, style = type.small, color = colors.text2)
+            }
+        }
+        if (onInstall != null) {
+            CbButton(t("mobile.content.install_missing"), onInstall, Modifier.fillMaxWidth(), enabled = enabled)
+        }
+    }
+}
+
+/** One mod: its name, what it does (and its version in Technical), Update at its end. */
+@Composable
+private fun ModRow(vm: AppViewModel, content: ContentPages, mod: Mod, changes: Changes, onOpen: () -> Unit) {
+    val name = mod.name.ifBlank { mod.filename }
+    val status = Content.status(mod)
+    val ways = waysFor(vm, content, mod)
+    val ready = (changes == Changes.READY || ways.isNotEmpty()) && content.busy == null
+    val updateLabel = t("mods.update") + ", " + name
+    ListRow(
+        name,
+        listOfNotNull(
+            mod.description?.takeIf { it.isNotBlank() }?.take(100),
+            mod.version.takeIf { vm.technical && it.isNotBlank() },
+            t(status.key).takeIf { status.tone != Tone.SUCCESS && status.key != "value.unknown" },
+        ).joinToString(" · ").ifBlank { null },
+        onClick = onOpen,
+        leading = { ModIcon(vm.icons, null) },
+        trailing = if (mod.updateAvailable != null && changes != Changes.NOT_ALLOWED) {
+            {
+                CbButton(
+                    t("mods.update"), { content.askUpdate(mod) },
+                    Modifier.semantics { contentDescription = updateLabel },
+                    kind = ButtonKind.TONAL, enabled = ready,
+                )
+            }
+        } else null,
+    )
+}
+
+/** One mod's sheet: what it is, Update, Turn off, who needs it, Remove, and the versions kept to go back to. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ModSheet(vm: AppViewModel, content: ContentPages, mod: Mod, ask: (ContentAsk) -> Unit, onDismiss: () -> Unit) {
+    val strings = vm.strings
+    val colors = LocalColors.current
+    val type = LocalType.current
+    val name = mod.name.ifBlank { mod.filename }
+    val changes = changesFor(vm, content)
+    val idle = content.busy == null
+    val ways = waysFor(vm, content, mod)
+    val ready = (changes == Changes.READY || ways.isNotEmpty()) && idle
+    var choosing by remember { mutableStateOf(false) }
+    LaunchedEffect(mod.filename) { if (mod.modId.isNotBlank()) content.showVersions(mod) }
+    val close = {
+        content.closeVersions()
+        onDismiss()
+    }
+    CbBottomSheet(onDismiss = close) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 28.dp)) {
+            Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ModIcon(vm.icons, null)
+                    Column {
+                        Text(name, style = type.h1, color = colors.text, modifier = Modifier.semantics { heading() })
+                        Text(
+                            listOfNotNull(Sides.words(strings, mod), mod.version.ifBlank { t("value.unknown") }, t(Content.status(mod).key)).joinToString(" · "),
+                            style = type.small, color = colors.text2,
+                        )
+                    }
+                }
+                Column {
+                    for (problem in Content.problems(mod)) Text(problem, style = type.small, color = if (mod.status == "error") colors.danger else colors.warning)
+                    Content.newer(strings, mod)?.let { Text(it, style = type.small, color = colors.accentInk) }
+                    ModChecks.line(strings, mod)?.let { Text(it, style = type.small, color = colors.text3) }
+                    if (mod.addedByYou == true) Text(t("linked.added_by_you"), style = type.small, color = colors.text3)
+                    Content.held(strings, mod)?.let { Text(it, style = type.small, color = colors.text3) }
+                    if (vm.technical) Text(Content.technical(strings, mod), style = type.small, color = colors.text3)
+                }
+                if (changes != Changes.NOT_ALLOWED) {
+                    if (mod.updateAvailable != null) {
+                        CbButton(t("mods.update"), { close(); content.askUpdate(mod) }, Modifier.fillMaxWidth(), big = true, enabled = ready)
+                    }
+                    CbButton(
+                        t(if (mod.enabled) "mods.turn_off" else "mods.turn_on"),
+                        { close(); content.withWay(ways) { how -> content.setEnabled(mod, !mod.enabled, strings, how) } },
+                        Modifier.fillMaxWidth(), ButtonKind.TONAL, big = true, enabled = ready,
+                    )
+                    if (Sides.picks(mod).isNotEmpty()) {
+                        CbButton(t("sides.who"), { choosing = true }, Modifier.fillMaxWidth(), ButtonKind.TONAL, big = true, enabled = idle)
+                    }
+                    CbButton(t("mods.remove"), { close(); content.askRemove(mod, strings) }, Modifier.fillMaxWidth(), ButtonKind.DANGER, big = true, enabled = ready)
+                }
+            }
+            if (mod.modId.isNotBlank()) {
+                SectionHeading(strings.t("mods.versions_title", "name" to name))
+                val v = content.versions?.takeIf { it.mod.filename == mod.filename }?.versions
+                val problem = v?.problem
+                val list = v?.value?.versions
+                when {
+                    problem != null -> Note(problem.text(), color = colors.danger)
+                    list == null -> Note(t("mobile.common.loading"))
+                    list.isEmpty() -> ListGroup(rows = listOf { ListRow(t("mods.no_versions")) })
+                    else -> ListGroup(rows = list.map { version -> @Composable {
+                        val label = version.version ?: version.filename
+                        val useLabel = t("mods.rollback") + ", " + label
+                        ListRow(
+                            label,
+                            listOfNotNull(Display.dateTime(strings, version.createdAt), t("mods.file_missing").takeIf { !version.exists }).joinToString(" · "),
+                            trailing = when {
+                                version.isCurrent -> { { Tag(t("mods.current")) } }
+                                changes == Changes.READY && Content.canRollBack(version) -> { {
+                                    CbButton(t("mods.rollback"), {
+                                        close()
+                                        ask(ContentAsk(strings.t("mods.rollback_title", "version" to label), strings.t("mods.rollback_body"), strings.t("mods.rollback"), false) {
+                                            content.rollBack(mod, version, strings)
+                                        })
+                                    }, Modifier.semantics { contentDescription = useLabel }, ButtonKind.TONAL, enabled = idle)
+                                } }
+                                else -> null
+                            },
+                        )
+                    } })
+                }
+            }
+        }
+    }
+    if (choosing) WhoNeedsIt(vm, content, mod, changes == Changes.READY && idle) { choosing = false }
+}
+
+/**
+ * Add from Modrinth: a page of its own on a phone held upright. Type to
+ * search; each result has Install at its end and its row opens its page.
+ */
+@Composable
+fun ModrinthScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit) {
+    val content = vm.pages(serverId).content
+    var asking by remember { mutableStateOf<ContentAsk?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val context = LocalContext.current
+    ServerFrame(
+        vm, serverId, "", onBack,
+        refreshing = false,
+        onRefresh = { content.search(query) },
+        overlay = {
+            asking?.let { ask ->
+                Confirm(ask.title, ask.body, ask.confirm, danger = ask.danger, onConfirm = {
+                    asking = null
+                    ask.run()
+                }, onDismiss = { asking = null })
+            }
+            ContentDialogs(vm, content, onChangeType = {}, sheet = true) { asking = it }
+        },
+    ) {
+        item { PageTitle(t("mobile.content.search_title")) }
+        item {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it.take(100) },
+                placeholder = { Text(t("mods.search_placeholder")) },
+                leadingIcon = { Icon(CbIcons.search, contentDescription = null) },
+                trailingIcon = {
+                    IconButton(onClick = { content.search(query) }, enabled = query.isNotBlank()) {
+                        Icon(CbIcons.send, contentDescription = t("mods.search"))
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { content.search(query) }),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
+        item { TaskNote(content, serverId) }
+        item { SaidNote(content.said) }
+        val read = content.found ?: return@ServerFrame
+        read.problem?.let { problem -> item { ProblemNote(problem) } }
+        if (read.loading && read.value == null) item { Note(t("mods.searching")) }
+        val found = read.value ?: return@ServerFrame
+        if (found.hits.isEmpty()) item { Note(t("mods.nothing_found")) }
+        else item {
+            ListGroup(Modifier.padding(top = 8.dp), rows = found.hits.map { hit -> @Composable {
+                val title = hit.title.ifBlank { hit.slug }
+                val installLabel = t("mods.install") + ", " + title
+                val page = Install.page(hit.page)
+                ListRow(
+                    title,
+                    listOfNotNull(hit.description?.takeIf { it.isNotBlank() }?.take(100), Install.downloads(vm.strings, hit.downloads)).joinToString(" · "),
+                    onClick = page?.let { { openLink(context, it) } },
+                    leading = { ModIcon(vm.icons, hit.iconUrl) },
+                    trailing = {
+                        CbButton(
+                            t("mods.install"), { content.openProject(hit) },
+                            Modifier.semantics { contentDescription = installLabel },
+                            kind = ButtonKind.TONAL, enabled = content.busy == null,
+                        )
+                    },
+                )
+            } })
+        }
+        if (found.more) {
+            item {
+                CbButton(
+                    t("mobile.content.more"), content::searchMore,
+                    Modifier.fillMaxWidth().padding(16.dp), ButtonKind.PLAIN, big = true, enabled = !read.loading,
                 )
             }
         }
@@ -679,18 +1061,21 @@ private fun ModCard(vm: AppViewModel, content: ContentPages, mod: Mod, changes: 
             )
         }
     }
-    if (choosing) {
-        val ready = changes == Changes.READY && idle
-        Question(t("sides.who_title", "name" to mod.name.ifBlank { mod.filename }), confirm = null, onConfirm = {}, onDismiss = { choosing = false }) {
-            for (side in Sides.picks(mod)) {
-                // Players moves the jar out of the mods folder, so the server must be stopped.
-                val allowed = side != "players" || ready
-                Item(
-                    t("sides.mark_$side"),
-                    subtitle = t("mobile.content.stop_first").takeIf { !allowed },
-                    onClick = if (allowed) { { choosing = false; content.setSide(mod.filename, mod.name.ifBlank { mod.filename }, side, strings) } } else null,
-                )
-            }
+    if (choosing) WhoNeedsIt(vm, content, mod, changes == Changes.READY && idle) { choosing = false }
+}
+
+/** Server, Players or Both for one mod. */
+@Composable
+private fun WhoNeedsIt(vm: AppViewModel, content: ContentPages, mod: Mod, ready: Boolean, onDismiss: () -> Unit) {
+    Question(t("sides.who_title", "name" to mod.name.ifBlank { mod.filename }), confirm = null, onConfirm = {}, onDismiss = onDismiss) {
+        for (side in Sides.picks(mod)) {
+            // Players moves the jar out of the mods folder, so the server must be stopped.
+            val allowed = side != "players" || ready
+            Item(
+                t("sides.mark_$side"),
+                subtitle = t("mobile.content.stop_first").takeIf { !allowed },
+                onClick = if (allowed) { { onDismiss(); content.setSide(mod.filename, mod.name.ifBlank { mod.filename }, side, vm.strings) } } else null,
+            )
         }
     }
 }
@@ -811,7 +1196,7 @@ private fun LazyListScope.foundList(vm: AppViewModel, content: ContentPages) {
     if (found.more) item { Presses(listOf(Press(t("mobile.content.more"), content::searchMore, enabled = !read.loading))) }
 }
 
-/** A Modrinth icon from the phone's cache, or a plain square while there is none. */
+/** A Modrinth icon from the phone's cache, or a plain square with the mods picture while there is none. */
 @Composable
 private fun ModIcon(icons: IconCache, url: String?) {
     val image by produceState<ImageBitmap?>(null, url) {
@@ -825,15 +1210,17 @@ private fun ModIcon(icons: IconCache, url: String?) {
     if (loaded != null) {
         Image(loaded, contentDescription = null, modifier = Modifier.size(40.dp).clip(shape))
     } else {
-        Box(Modifier.size(40.dp).background(LocalColors.current.neutral, shape))
+        Box(Modifier.size(40.dp).background(LocalColors.current.neutral, shape), contentAlignment = Alignment.Center) {
+            Icon(CbIcons.mods, contentDescription = null, tint = LocalColors.current.text2, modifier = Modifier.size(22.dp))
+        }
     }
 }
 
-/** A .jar from the phone, or a Modrinth modpack imported into this server. */
+/** Opens the phone's file picker for a .jar and adds it. */
 @Composable
-private fun AddFiles(vm: AppViewModel, content: ContentPages, kind: ContentKind) {
+private fun rememberJarPicker(vm: AppViewModel, content: ContentPages, kind: ContentKind): () -> Unit {
     val strings = vm.strings
-    val pickJar = rememberFilePicker { file ->
+    return rememberFilePicker { file ->
         if (Content.accepts(kind, file.name)) {
             val ways = if (file.name.lowercase().endsWith(".jar")) waysFor(vm, content) else emptyList()
             content.withWay(ways) { how -> content.uploadMod(file, strings, how = how) }
@@ -841,19 +1228,27 @@ private fun AddFiles(vm: AppViewModel, content: ContentPages, kind: ContentKind)
             content.tell(Said(strings.t("mobile.content.wrong_file", "kind" to Content.JAR), good = false))
         }
     }
+}
+
+/** A .jar from the phone, or a Modrinth modpack imported into this server.
+ * [compact] leaves out the .jar button, which the phone page has at its top. */
+@Composable
+private fun AddFiles(vm: AppViewModel, content: ContentPages, kind: ContentKind, compact: Boolean = false) {
+    val strings = vm.strings
+    val pickJar = rememberJarPicker(vm, content, kind)
     val pickPack = rememberFilePicker { file ->
         if (Content.accepts(kind, file.name, modpack = true)) content.inspectModpack(file, strings)
         else content.tell(Said(strings.t("mobile.content.wrong_file", "kind" to Content.MODPACK), good = false))
     }
     val busy = content.busy
     Column {
-        SectionTitle(t("mobile.content.add_file"))
+        if (compact) SectionHeading(t("pack.name")) else SectionTitle(t("mobile.content.add_file"))
         Card {
-            Note(t("mobile.content.add_file_hint"), color = LocalColors.current.text, modifier = Modifier.padding(top = 10.dp))
+            if (!compact) Note(t("mobile.content.add_file_hint"), color = LocalColors.current.text, modifier = Modifier.padding(top = 10.dp))
             if (busy == "upload" || busy == "modpack") Note(t("mobile.content.reading"))
             Presses(
-                listOf(
-                    Press(t("mobile.content.add_file"), pickJar, enabled = busy == null),
+                listOfNotNull(
+                    Press(t("mobile.content.add_file"), pickJar, enabled = busy == null).takeIf { !compact },
                     Press(t("mobile.content.modpack_choose"), pickPack, enabled = busy == null),
                 ),
             )
@@ -986,7 +1381,7 @@ private fun AddPack(vm: AppViewModel, content: ContentPages) {
 
 /** Remove, Update, Versions, Update all, install, the missing ones, a modpack and a file no site lists: each asks first. */
 @Composable
-private fun ContentDialogs(vm: AppViewModel, content: ContentPages, onChangeType: () -> Unit, ask: (ContentAsk) -> Unit) {
+private fun ContentDialogs(vm: AppViewModel, content: ContentPages, onChangeType: () -> Unit, sheet: Boolean = false, ask: (ContentAsk) -> Unit) {
     val strings = vm.strings
     content.removing?.let { r ->
         val needed = r.impact.dependents.map { d -> strings.t("mods.needed_by", "name" to d.name, "requires" to (d.requires ?: strings.t("value.unknown"))) }
@@ -999,7 +1394,8 @@ private fun ContentDialogs(vm: AppViewModel, content: ContentPages, onChangeType
         Confirm(strings.t("mods.update_title", "name" to mod.name), body, strings.t("mods.update"), danger = false,
             onConfirm = { content.withWay(waysFor(vm, content, mod)) { how -> content.update(strings, how) } }, onDismiss = content::cancelUpdate)
     }
-    content.versions?.let { v -> VersionsDialog(vm, content, v, ask) }
+    // On a phone held upright the mod's sheet lists its versions.
+    if (!sheet) content.versions?.let { v -> VersionsDialog(vm, content, v, ask) }
     content.plan?.let { UpdateAllDialog(vm, content) }
     content.project?.let { InstallDialog(vm, content) }
     content.missingPlan?.let { MissingDialog(vm, content) }
@@ -1092,7 +1488,7 @@ private fun VersionsDialog(vm: AppViewModel, content: ContentPages, v: VersionsA
         for (version in list) VersionRow(vm, version, canChange) {
             val name = version.version ?: version.filename
             ask(ContentAsk(strings.t("mods.rollback_title", "version" to name), strings.t("mods.rollback_body"), strings.t("mods.rollback"), false) {
-                content.rollBack(version, strings)
+                content.rollBack(v.mod, version, strings)
             })
         }
     }

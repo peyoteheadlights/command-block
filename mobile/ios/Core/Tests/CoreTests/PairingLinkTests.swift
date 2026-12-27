@@ -62,6 +62,10 @@ final class PairingLinkTests: XCTestCase {
         XCTAssertEqual(DeepLink.serverId(from: url), "my world/x")
         XCTAssertNil(DeepLink.serverId(from: DeepLink.home))
         XCTAssertNil(DeepLink.serverId(from: try XCTUnwrap(URL(string: "https://server/x"))))
+        let crash = try XCTUnwrap(DeepLink.server("my world/x", page: "crashes"))
+        XCTAssertEqual(DeepLink.serverId(from: crash), "my world/x")
+        XCTAssertEqual(DeepLink.page(from: crash), "crashes")
+        XCTAssertNil(DeepLink.page(from: url))
     }
 
     func testANewCodeKeepsTheSignInOnlyForTheSameAddressAndPort() {

@@ -169,13 +169,18 @@ final class AccountPages {
 struct ModeratorsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
+    private var compact: Bool { CompactPhone(horizontal: horizontal, vertical: vertical).on }
     @State private var adding = false
 
     var body: some View {
         let pages = model.moderators
         List {
-            Section {
-                Text(model.t("mobile.mod.lead")).foregroundStyle(.secondary)
+            if !compact {
+                Section {
+                    Text(model.t("mobile.mod.lead")).foregroundStyle(.secondary)
+                }
             }
             if let problem = pages.list.problem {
                 Section { Text(problem.message(model.strings)).foregroundStyle(.red) }
@@ -503,6 +508,9 @@ struct ModeratorView: View {
 struct ModeratorServerView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
+    private var compact: Bool { CompactPhone(horizontal: horizontal, vertical: vertical).on }
     let name: String
     let serverId: String?
     @State private var perms: Set<String>? = nil
@@ -539,7 +547,7 @@ struct ModeratorServerView: View {
         let title = serverId.map { id in mod.access.first { $0.id == id }?.name ?? id } ?? model.t("mobile.mod.new_servers")
         let busy = pages.busy != nil
         return Form {
-            if serverId == nil {
+            if serverId == nil, !compact {
                 Section { Text(model.t("mobile.mod.new_servers_hint")).foregroundStyle(.secondary) }
             }
             LevelPicker(catalogue: catalogue, selected: level) { perms = Moderators.level($0, catalogue) }

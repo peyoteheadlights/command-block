@@ -192,13 +192,17 @@ final class RentedPages {
 
 /// "Rented servers" on All servers: each with its host and state, and Connect for the owner.
 struct RentedSection: View {
+    /// An upright phone: its own heading, and Connect sits with New server below.
+    var compact = false
+
     @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let rows = model.rented.list.value?.servers ?? []
         let owner = Rented.mayConnect(model.me)
-        if !rows.isEmpty || owner {
-            Section(model.t("desktop.rented.heading_list")) {
+        if !rows.isEmpty || (owner && !compact) {
+            Section {
                 ForEach(rows) { row in
                     NavigationLink(value: ServerRoute.rented(row.id)) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -209,8 +213,14 @@ struct RentedSection: View {
                         }
                     }
                 }
-                if owner {
+                if owner && !compact {
                     NavigationLink(model.t("desktop.rented.connect"), value: ServerRoute.connectRented)
+                }
+            } header: {
+                if compact {
+                    SectionHeading(text: model.t("mobile.servers.rented"), palette: model.basePalette(colorScheme))
+                } else {
+                    Text(model.t("desktop.rented.heading_list"))
                 }
             }
         }
@@ -224,6 +234,8 @@ struct RentedView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
     @State private var killing = false
     @State private var removing = false
     @State private var command = ""
@@ -234,7 +246,13 @@ struct RentedView: View {
         let me = model.me?.forServer(id)
         let may = { (p: String) in me?.can(p) == true }
         let busy = pages.busy != nil
+        let compact = CompactPhone(horizontal: horizontal, vertical: vertical).on
+        let title = pages.server(id)?.name ?? model.t("desktop.rented.heading_list")
         Form {
+            if compact {
+                Section { PageTitle(title: title, palette: palette) }
+                    .listRowBackground(Color.clear)
+            }
             if let problem = pages.list.problem {
                 Section {
                     Text(problem.message(model.strings)).foregroundStyle(.red)
@@ -242,27 +260,31 @@ struct RentedView: View {
                 }
             }
             if let row = pages.server(id) {
-                Section {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(hiding: model.t("desktop.rented.heading", ["name": row.name, "host": row.host]))
-                        Hint(text: Rented.stateLine(model.strings, row), palette: palette)
-                        Hint(text: Rented.usage(model.strings, row.resources), palette: palette)
-                    }
-                    if may(Permissions.SERVER_CONTROL) {
-                        HStack {
-                            ForEach(Rented.POWER, id: \.self) { action in
-                                Button(model.t("action.\(action)")) { Task { await pages.power(id, action) } }
-                                    .disabled(busy || !Rented.enabled(row.state, action))
-                            }
-                            Button(model.t("desktop.rented.kill"), role: .destructive) { killing = true }
-                                .disabled(busy || !Rented.enabled(row.state, "kill"))
+                if compact {
+                    rentedTop(row, control: may(Permissions.SERVER_CONTROL), palette: palette)
+                } else {
+                    Section {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(hiding: model.t("desktop.rented.heading", ["name": row.name, "host": row.host]))
+                            Hint(text: Rented.stateLine(model.strings, row), palette: palette)
+                            Hint(text: Rented.usage(model.strings, row.resources), palette: palette)
                         }
-                        .buttonStyle(.bordered)
+                        if may(Permissions.SERVER_CONTROL) {
+                            HStack {
+                                ForEach(Rented.POWER, id: \.self) { action in
+                                    Button(model.t("action.\(action)")) { Task { await pages.power(id, action) } }
+                                        .disabled(busy || !Rented.enabled(row.state, action))
+                                }
+                                Button(model.t("desktop.rented.kill"), role: .destructive) { killing = true }
+                                    .disabled(busy || !Rented.enabled(row.state, "kill"))
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                        SaidRow(said: pages.said, palette: palette)
                     }
-                    SaidRow(said: pages.said, palette: palette)
                 }
                 if may(Permissions.CONSOLE_READ) {
-                    Section(model.t("desktop.rented.console")) {
+                    Section {
                         if let problem = pages.consoleProblem {
                             Text(problem).foregroundStyle(palette.danger)
                         }
@@ -278,12 +300,21 @@ struct RentedView: View {
                                 .autocorrectionDisabled()
                                 .submitLabel(.send)
                                 .onSubmit(sendCommand)
-                            Button(model.t("desktop.rented.send"), action: sendCommand)
-                                .disabled(busy || command.trimmingCharacters(in: .whitespaces).isEmpty)
+                            let canSend = !busy && !command.trimmingCharacters(in: .whitespaces).isEmpty
+                            if compact {
+                                Button(action: sendCommand) { Label(model.t("desktop.rented.send"), systemImage: CbIcon.send) }
+                                    .buttonStyle(CbButtonStyle(kind: .primary, palette: palette))
+                                    .disabled(!canSend)
+                            } else {
+                                Button(model.t("desktop.rented.send"), action: sendCommand)
+                                    .disabled(!canSend)
+                            }
                         }
+                    } header: {
+                        heading("desktop.rented.console", compact, palette)
                     }
                 }
-                Section(model.t("desktop.rented.backups")) {
+                Section {
                     if let problem = pages.backups.problem {
                         Text(problem.message(model.strings)).foregroundStyle(palette.danger)
                     } else if let b = pages.backups.value {
@@ -295,16 +326,30 @@ struct RentedView: View {
                     } else {
                         ProgressView().frame(maxWidth: .infinity)
                     }
-                    if may(Permissions.BACKUPS_CREATE) {
+                    if may(Permissions.BACKUPS_CREATE) && !compact {
                         Button(model.t("desktop.rented.make_backup")) { Task { await pages.makeBackup(id) } }
                             .disabled(busy)
                     }
+                } header: {
+                    heading("desktop.rented.backups", compact, palette)
                 }
-                Section(model.t("desktop.rented.needs_pc")) {
-                    ForEach(Rented.NEEDS_THIS_PC, id: \.self) { key in
-                        Text(model.t(key)).foregroundStyle(.secondary)
+                if may(Permissions.BACKUPS_CREATE) && compact {
+                    Section {
+                        Button { Task { await pages.makeBackup(id) } } label: {
+                            Label(model.t("desktop.rented.make_backup"), systemImage: CbIcon.backup).frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(CbButtonStyle(kind: .tonal, palette: palette, big: true))
+                        .disabled(busy)
                     }
-                    Text(model.t("desktop.rented.later")).foregroundStyle(.secondary)
+                    .listRowBackground(Color.clear)
+                }
+                if !compact {
+                    Section(model.t("desktop.rented.needs_pc")) {
+                        ForEach(Rented.NEEDS_THIS_PC, id: \.self) { key in
+                            Text(model.t(key)).foregroundStyle(.secondary)
+                        }
+                        Text(model.t("desktop.rented.later")).foregroundStyle(.secondary)
+                    }
                 }
                 if Rented.mayConnect(model.me) {
                     Section {
@@ -317,6 +362,8 @@ struct RentedView: View {
                         .disabled(busy)
                         Button(model.t("desktop.rented.remove_key"), role: .destructive) { removing = true }
                             .disabled(busy)
+                    } header: {
+                        if compact { SectionHeading(text: model.t("desktop.rented.discord"), palette: palette) }
                     }
                 }
             } else if pages.list.loading {
@@ -325,7 +372,9 @@ struct RentedView: View {
                 Text(model.t("mobile.rented.gone")).foregroundStyle(.secondary)
             }
         }
-        .navigationTitle(pages.server(id)?.name ?? model.t("desktop.rented.heading_list"))
+        .scrollContentBackground(compact ? .hidden : .automatic)
+        .background(compact ? palette.sheet : Color.clear)
+        .navigationTitle(compact ? "" : title)
         .navigationBarTitleDisplayMode(.inline)
         .refreshable {
             await pages.refresh(id)
@@ -360,6 +409,51 @@ struct RentedView: View {
         }
     }
 
+    /// Upright phones: the status with the server's name on its host, then the power buttons that can be used now.
+    private func rentedTop(_ row: RentedServer, control: Bool, palette: Palette) -> some View {
+        let pages = model.rented
+        return Section {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    StatusMark(label: row.state, strings: model.strings, palette: palette)
+                    Text(hiding: model.t("desktop.rented.heading", ["name": row.name, "host": row.host]))
+                        .font(CbType.small)
+                        .foregroundStyle(palette.textSecondary)
+                }
+                if row.state == States.UNKNOWN {
+                    Text(hiding: Rented.stateLine(model.strings, row)).font(CbType.small).foregroundStyle(palette.textSecondary)
+                }
+                Text(hiding: Rented.usage(model.strings, row.resources)).font(CbType.small).foregroundStyle(palette.textSecondary)
+                if control {
+                    HStack(spacing: 8) {
+                        ForEach(Rented.POWER.filter { Rented.enabled(row.state, $0) }, id: \.self) { action in
+                            Button { Task { await pages.power(id, action) } } label: {
+                                if let icon = action == "start" ? CbIcon.play : action == "restart" ? CbIcon.restart : nil {
+                                    Label(model.t("action.\(action)"), systemImage: icon)
+                                } else {
+                                    Text(model.t("action.\(action)"))
+                                }
+                            }
+                            .buttonStyle(CbButtonStyle(kind: .tonal, palette: palette))
+                        }
+                        if Rented.enabled(row.state, "kill") {
+                            Button(model.t("desktop.rented.kill")) { killing = true }
+                                .buttonStyle(CbButtonStyle(kind: .danger, palette: palette))
+                        }
+                    }
+                    .disabled(pages.busy != nil)
+                }
+                SaidRow(said: pages.said, palette: palette)
+            }
+        }
+        .listRowBackground(Color.clear)
+    }
+
+    @ViewBuilder
+    private func heading(_ key: String, _ compact: Bool, _ palette: Palette) -> some View {
+        if compact { SectionHeading(text: model.t(key), palette: palette) } else { Text(model.t(key)) }
+    }
+
     private func sendCommand() {
         let typed = command
         guard !typed.trimmingCharacters(in: .whitespaces).isEmpty else { return }
@@ -373,6 +467,8 @@ struct ConnectPanelView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
     @State private var address = ""
     @State private var key = ""
     @State private var allow = false
@@ -382,22 +478,35 @@ struct ConnectPanelView: View {
         let pages = model.rented
         let palette = model.basePalette(colorScheme)
         let busy = pages.busy != nil
+        let compact = CompactPhone(horizontal: horizontal, vertical: vertical).on
+        let canLook = !busy && allow && !address.isEmpty && !key.isEmpty
         Form {
+            if compact {
+                Section { PageTitle(title: model.t("desktop.rented.connect"), palette: palette) }
+                    .listRowBackground(Color.clear)
+            }
             Section {
-                Text(model.t("desktop.rented.connect_intro"))
+                if !compact { Text(model.t("desktop.rented.connect_intro")) }
                 TextField(model.t("desktop.rented.address"), text: $address, prompt: Text("https://panel.example.com"))
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                 SecureField(model.t("desktop.rented.key"), text: $key)
-                Hint(text: model.t("desktop.rented.key_hint"), palette: palette)
+                if !compact { Hint(text: model.t("desktop.rented.key_hint"), palette: palette) }
                 Toggle(model.t("desktop.rented.allow"), isOn: $allow)
-                Button(model.t("desktop.rented.look")) {
-                    picked = []
-                    Task { await pages.check(address, key) }
+                if !compact {
+                    Button(model.t("desktop.rented.look"), action: look).disabled(!canLook)
+                    SaidRow(said: pages.said, palette: palette)
                 }
-                .disabled(busy || !allow || address.isEmpty || key.isEmpty)
-                SaidRow(said: pages.said, palette: palette)
+            }
+            if compact {
+                Section {
+                    Button(action: look) { Text(model.t("desktop.rented.look")).frame(maxWidth: .infinity) }
+                        .buttonStyle(CbButtonStyle(kind: .primary, palette: palette, big: true))
+                        .disabled(!canLook)
+                    SaidRow(said: pages.said, palette: palette)
+                }
+                .listRowBackground(Color.clear)
             }
             if let found = pages.found {
                 Section {
@@ -411,22 +520,51 @@ struct ConnectPanelView: View {
                             set: { on in if on { picked.insert(server.identifier) } else { picked.remove(server.identifier) } }
                         ))
                     }
-                    Button(model.t("desktop.rented.add")) {
-                        let ids = found.servers.map(\.identifier).filter { picked.contains($0) }
-                        Task { if await pages.connect(address, key, ids) { dismiss() } }
+                    if !compact {
+                        Button(model.t("desktop.rented.add")) { add(found) }
+                            .disabled(busy || picked.isEmpty)
                     }
-                    .disabled(busy || picked.isEmpty)
+                }
+                if compact {
+                    Section {
+                        Button { add(found) } label: { Text(model.t("desktop.rented.add")).frame(maxWidth: .infinity) }
+                            .buttonStyle(CbButtonStyle(kind: .primary, palette: palette, big: true))
+                            .disabled(busy || picked.isEmpty)
+                    }
+                    .listRowBackground(Color.clear)
                 }
             }
             Section {
-                Text(model.t("desktop.rented.aternos_note")).foregroundStyle(.secondary)
-                Button(model.t("desktop.rented.aternos")) {
-                    if let url = URL(string: Rented.ATERNOS) { openURL(url) }
+                if compact {
+                    Button(model.t("desktop.rented.aternos")) { openAternos() }
+                        .foregroundStyle(palette.accentText)
+                        .frame(maxWidth: .infinity)
+                } else {
+                    Text(model.t("desktop.rented.aternos_note")).foregroundStyle(.secondary)
+                    Button(model.t("desktop.rented.aternos")) { openAternos() }
                 }
             }
+            .listRowBackground(compact ? Color.clear : nil)
         }
-        .navigationTitle(model.t("desktop.rented.connect"))
+        .scrollContentBackground(compact ? .hidden : .automatic)
+        .background(compact ? palette.sheet : Color.clear)
+        .toolbar(compact ? .hidden : .automatic, for: .tabBar)
+        .navigationTitle(compact ? "" : model.t("desktop.rented.connect"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { pages.forget() }
+    }
+
+    private func look() {
+        picked = []
+        Task { await model.rented.check(address, key) }
+    }
+
+    private func add(_ found: PanelCheck) {
+        let ids = found.servers.map(\.identifier).filter { picked.contains($0) }
+        Task { if await model.rented.connect(address, key, ids) { dismiss() } }
+    }
+
+    private func openAternos() {
+        if let url = URL(string: Rented.ATERNOS) { openURL(url) }
     }
 }

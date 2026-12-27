@@ -7,7 +7,13 @@ import SwiftUI
 struct ServersListView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
     @State private var search = ""
+    @State private var stopOne: String? = nil
+    @State private var said: String? = nil
+    /// Servers with a Start or Stop on its way.
+    @State private var busy: [String: String] = [:]
     @State private var stopping: [String]? = nil
     @State private var grouping: ServerRow? = nil
     @State private var groupName = ""
@@ -18,6 +24,9 @@ struct ServersListView: View {
         let inMode = model.technical ? model.servers : model.servers.filter { !$0.test }
         let grouped = ServerListing.grouped(model.servers, search: inMode.count >= 2 ? search : "", technical: model.technical)
         let shownIds = grouped.flatMap { $0.rows.map(\.id) }
+        // An upright phone gets the paper look; iPads and phones on their side keep the old one.
+        let compact = CompactPhone(horizontal: horizontal, vertical: vertical).on
+        let palette = model.basePalette(colorScheme)
         NavigationStack(path: $model.serversPath) {
             List {
                 Section {
@@ -60,30 +69,69 @@ struct ServersListView: View {
                         }
                     }
                 }
-                if !model.elsewhere.others.isEmpty || (!(model.rented.list.value?.servers ?? []).isEmpty && !model.servers.isEmpty) {
+                if let said = said {
+                    Section { Text(said).font(.footnote).foregroundStyle(.secondary) }
+                }
+                if compact && !grouped.isEmpty {
+                    Section { } header: { SectionHeading(text: model.elsewhere.hereName(model.strings), palette: palette) }
+                } else if !model.elsewhere.others.isEmpty || (!(model.rented.list.value?.servers ?? []).isEmpty && !model.servers.isEmpty) {
                     Section(model.elsewhere.hereName(model.strings)) {}
                 }
                 ForEach(grouped.indices, id: \.self) { index in
                     let group = grouped[index]
                     Section {
                         ForEach(group.rows) { row in
-                            NavigationLink(value: ServerRoute.server(row.id)) {
-                                ServerRowView(row: row, fresh: model.serversFresh)
+                            if compact {
+                                ServerSheetRow(row: row, fresh: model.serversFresh, busy: busy[row.id], act: { action in
+                                    if action == "start" {
+                                        run("start", row.id)
+                                    } else {
+                                        stopOne = row.id
+                                    }
+                                })
+                                .listRowBackground(Color.clear)
+                                .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                                .contextMenu { arrangeMenu(row, shown: group.rows.map(\.id)) }
+                            } else {
+                                NavigationLink(value: ServerRoute.server(row.id)) {
+                                    ServerRowView(row: row, fresh: model.serversFresh)
+                                }
+                                .contextMenu { arrangeMenu(row, shown: group.rows.map(\.id)) }
                             }
-                            .contextMenu { arrangeMenu(row, shown: group.rows.map(\.id)) }
                         }
                     } header: {
                         if grouped.count > 1 || !group.name.isEmpty {
-                            Text(group.name.isEmpty ? model.t("servers.no_group") : group.name)
+                            let name = group.name.isEmpty ? model.t("servers.no_group") : group.name
+                            if compact { SectionHeading(text: name, palette: palette) } else { Text(name) }
                         }
                     } footer: {
-                        if index == grouped.count - 1 {
+                        if !compact && index == grouped.count - 1 {
                             Text(model.t("mobile.servers.more_on_pc"))
                         }
                     }
                 }
-                RentedSection()
+                RentedSection(compact: compact)
                 ElsewhereSection(search: search)
+                if compact && (AddServer.allowed(model.me) || Rented.mayConnect(model.me)) {
+                    Section {
+                        HStack(spacing: 12) {
+                            if AddServer.allowed(model.me) {
+                                NavigationLink(value: ServerRoute.add) {
+                                    Label(model.t("add.way_new"), systemImage: CbIcon.plus)
+                                }
+                                .buttonStyle(CbButtonStyle(kind: .plain, palette: palette, big: true))
+                            }
+                            if Rented.mayConnect(model.me) {
+                                NavigationLink(value: ServerRoute.connectRented) {
+                                    Label(model.t("mobile.servers.connect_rented"), systemImage: CbIcon.cloud)
+                                }
+                                .buttonStyle(CbButtonStyle(kind: .plain, palette: palette, big: true))
+                            }
+                        }
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets())
+                    }
+                }
             }
             .refreshable {
                 await model.refreshServers()
@@ -112,6 +160,20 @@ struct ServersListView: View {
                 Text(model.t("servers.stop_all_body"))
             }
             .alert(
+                model.t("confirm.stop_title"),
+                isPresented: Binding(get: { stopOne != nil }, set: { if !$0 { stopOne = nil } })
+            ) {
+                Button(model.t("action.stop"), role: .destructive) {
+                    if let id = stopOne {
+                        run("stop", id)
+                    }
+                    stopOne = nil
+                }
+                Button(model.t("mobile.common.cancel"), role: .cancel) { stopOne = nil }
+            } message: {
+                Text(model.t("confirm.stop_body"))
+            }
+            .alert(
                 model.t("servers.group_title"),
                 isPresented: Binding(get: { grouping != nil }, set: { if !$0 { grouping = nil } })
             ) {
@@ -128,7 +190,7 @@ struct ServersListView: View {
                 Text(model.t("servers.group_ask"))
             }
             .toolbar {
-                if AddServer.allowed(model.me) {
+                if !compact && AddServer.allowed(model.me) {
                     ToolbarItem(placement: .primaryAction) {
                         NavigationLink(value: ServerRoute.add) {
                             Image(systemName: "plus")
@@ -144,7 +206,7 @@ struct ServersListView: View {
                 case .page(let id, .console):
                     ConsoleView(serverId: id)
                 case .page(let id, .chat):
-                    ChatView(serverId: id)
+                    if compact { PlayersView(serverId: id) } else { ChatView(serverId: id) }
                 case .page(let id, .players):
                     PlayersView(serverId: id)
                 case .page(let id, .performance):
@@ -152,21 +214,21 @@ struct ServersListView: View {
                 case .page(let id, .backups):
                     BackupsView(serverId: id)
                 case .page(let id, .world):
-                    WorldRestoreView(serverId: id)
+                    if compact { BackupsView(serverId: id, toWorld: true) } else { WorldRestoreView(serverId: id) }
                 case .page(let id, .schedules):
                     SchedulesView(serverId: id)
                 case .page(let id, .events):
-                    EventsView(serverId: id)
+                    if compact { ActivityView(serverId: id, crashes: false) } else { EventsView(serverId: id) }
                 case .page(let id, .crashes):
-                    CrashesView(serverId: id)
+                    if compact { ActivityView(serverId: id, crashes: true) } else { CrashesView(serverId: id) }
                 case .crash(let id, let crashId):
                     CrashView(serverId: id, crashId: crashId)
                 case .content(let id):
                     ContentView(serverId: id)
                 case .game(let id):
-                    GameSettingsView(serverId: id)
+                    if compact { SettingsPageView(serverId: id, toGame: true) } else { GameSettingsView(serverId: id) }
                 case .settings(let id):
-                    ServerSettingsView(serverId: id)
+                    if compact { SettingsPageView(serverId: id, toGame: false) } else { ServerSettingsView(serverId: id) }
                 case .quests(let id):
                     QuestsView(serverId: id)
                 case .diagnose(let id):
@@ -179,6 +241,12 @@ struct ServersListView: View {
                     ConnectPanelView()
                 case .add:
                     AddServerView()
+                case .addPage(let page):
+                    AddServerView(page: page)
+                case .addSchedule(let id):
+                    AddScheduleView(serverId: id)
+                case .newQuest(let id, let which):
+                    NewQuestView(serverId: id, which: which)
                 }
             }
         }
@@ -254,6 +322,16 @@ struct ServersListView: View {
             }
         }
     }
+
+    /// One Start or Stop at a time per server; the PC's answer shows on top.
+    private func run(_ action: String, _ id: String) {
+        guard busy[id] == nil else { return }
+        busy[id] = action
+        Task {
+            said = await model.perform(action, serverId: id)
+            busy[id] = nil
+        }
+    }
 }
 
 /// One server in the list.
@@ -290,5 +368,75 @@ struct ServerRowView: View {
         }
         .frame(minHeight: 44)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// A server on an upright phone: its colour down the side, name, status,
+/// players, version (and in Technical its port and game speed), and Start
+/// or Stop.
+struct ServerSheetRow: View {
+    let row: ServerRow
+    /// The last read worked; otherwise state and players read Unknown.
+    let fresh: Bool
+    /// The action on its way, if any.
+    let busy: String?
+    let act: (String) -> Void
+
+    @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let palette = model.serverPalette(row.color, colorScheme)
+        let label = fresh ? row.label : "unknown"
+        let details = [
+            [row.test ? model.t("test.badge") : nil, row.typeName, row.minecraftVersion].compactMap { $0 }.joined(separator: " "),
+            model.technical ? row.gamePort?.port.map { model.t("mobile.servers.port", ["port": $0]) } : nil,
+            model.technical && fresh ? row.tps.map { model.t("mobile.servers.tps", ["tps": Display.fixed($0, 1)]) } : nil,
+        ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        let control = model.me?.forServer(row.id).can(Permissions.SERVER_CONTROL) == true
+        // The one button: Start when it can start, else Stop when it can stop.
+        let action = fresh ? Display.actions(row.can, canControl: control).map(\.action).first { $0 == "start" || $0 == "stop" } : nil
+        HStack(spacing: 0) {
+            Rectangle()
+                .fill(Color.fromHex(ServerColors.badge(row.color)?.fill) ?? palette.neutral)
+                .frame(width: 6)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 10) {
+                NavigationLink(value: ServerRoute.server(row.id)) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(row.name).font(CbType.h2).foregroundStyle(palette.textPrimary)
+                            HStack(spacing: 12) {
+                                StatusMark(label: label, strings: model.strings, palette: palette)
+                                if fresh && row.state == States.ONLINE {
+                                    Label(Display.players(model.strings, row.playersOnline, row.maxPlayers), systemImage: CbIcon.players)
+                                        .font(.subheadline)
+                                        .foregroundStyle(palette.textSecondary)
+                                }
+                            }
+                            if !details.isEmpty {
+                                Text(details).font(CbType.small).foregroundStyle(palette.textSecondary)
+                            }
+                        }
+                        Spacer()
+                        Image(systemName: CbIcon.chev)
+                            .foregroundStyle(palette.textTertiary)
+                            .accessibilityHidden(true)
+                    }
+                    .contentShape(Rectangle())
+                    .accessibilityElement(children: .combine)
+                }
+                .buttonStyle(.plain)
+                if let action = action {
+                    Button(model.t(busy == nil ? "action.\(action)" : busy == "start" ? "action.starting" : "action.stopping")) { act(action) }
+                        .buttonStyle(CbButtonStyle(kind: action == "start" ? .primary : .plain, palette: palette))
+                        .disabled(busy != nil)
+                }
+            }
+            .padding(16)
+        }
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 16))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(palette.edge, lineWidth: 1.5))
     }
 }

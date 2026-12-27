@@ -138,6 +138,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The account on the server whose screen is open: what it may do there. */
     val me: Me? get() = account?.forServer(watching)
+
+    /** Whether this account may read the console and Activity of [serverId]. */
+    fun readsConsole(serverId: String): Boolean = account?.forServer(serverId)?.readsConsole != false
     var servers: ServersUi by mutableStateOf(ServersUi())
         private set
     var server: Map<String, ServerUi> by mutableStateOf(emptyMap())
@@ -160,6 +163,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A server to open (from a shortcut, the widget or an alert). */
     var pendingServer: String? by mutableStateOf(null)
+
+    /** The page an alert names (ALERT_PAGES), opened after its server. */
+    var pendingPage: String? = null
 
     /** mcsc://modrinth?..., the browser coming back from Sign in with Modrinth. */
     var modrinthReturn: String? by mutableStateOf(null)
@@ -614,6 +620,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun pages(serverId: String): ServerPages = pagesBy.getOrPut(serverId) {
         ServerPages(serverId, viewModelScope, { client() }, { prefs.lastProblem = it.key }, ::refreshServers)
     }
+
+    /** A server's pages only if a screen has already made them, so a
+     * glance (the top view) reads what is there without fetching more. */
+    fun loadedPages(serverId: String): ServerPages? = pagesBy[serverId]
 
     fun canDo(permission: String): Boolean = me?.can(permission) == true
 

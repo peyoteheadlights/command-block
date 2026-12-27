@@ -79,7 +79,7 @@ fun ChatScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun ChatLine(message: ChatMessage) {
+internal fun ChatLine(message: ChatMessage) {
     val colors = LocalColors.current
     val who = when (message.kind) {
         "server" -> t("chat.server")

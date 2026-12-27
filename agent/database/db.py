@@ -1042,6 +1042,61 @@ MIGRATIONS: list[tuple[int, str]] = [
         );
         """,
     ),
+    (
+        37,
+        """
+        -- Quest chains: a quest opens for a player once they finished the
+        -- quest it starts after. story is told to them when it opens.
+        -- choice: one of a branch; a player takes only one of the quests
+        -- marked choice that start after the same quest.
+        ALTER TABLE quests ADD COLUMN after_id INTEGER;
+        ALTER TABLE quests ADD COLUMN story TEXT NOT NULL DEFAULT '';
+        ALTER TABLE quests ADD COLUMN choice INTEGER NOT NULL DEFAULT 0;
+        """,
+    ),
+    (
+        38,
+        """
+        -- Server goal: every player online counts toward one total, and
+        -- everyone who helped gets the rewards when the total is reached.
+        ALTER TABLE quests ADD COLUMN shared INTEGER NOT NULL DEFAULT 0;
+        """,
+    ),
+    (
+        39,
+        """
+        -- Leaderboards: the board settings of each server, and its seasons.
+        -- start: each board's numbers when the season started, as JSON
+        -- {board: {uuid: number}}; a board shows what was done since.
+        -- winners: the top players when the season ended, as JSON.
+        CREATE TABLE board_settings (
+            server_id TEXT PRIMARY KEY,
+            names INTEGER NOT NULL DEFAULT 1,
+            sidebar TEXT NOT NULL DEFAULT '',
+            seasons TEXT NOT NULL DEFAULT 'manual',
+            changed_at REAL,
+            changed_by TEXT
+        );
+        CREATE TABLE board_seasons (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            server_id TEXT NOT NULL,
+            number INTEGER NOT NULL,
+            started_at REAL NOT NULL,
+            ended_at REAL,
+            start TEXT NOT NULL DEFAULT '{}',
+            winners TEXT NOT NULL DEFAULT '[]'
+        );
+        CREATE INDEX board_seasons_server ON board_seasons (server_id, number);
+        """,
+    ),
+    (
+        40,
+        """
+        -- How serious each phone alert is (info, success, warn or error),
+        -- so the Notifications tab colours it like the desktop's feed.
+        ALTER TABLE app_alerts ADD COLUMN level TEXT NOT NULL DEFAULT 'info';
+        """,
+    ),
 ]
 
 

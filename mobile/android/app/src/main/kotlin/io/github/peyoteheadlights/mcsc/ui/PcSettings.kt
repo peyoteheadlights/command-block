@@ -12,7 +12,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -408,12 +407,15 @@ fun PcSettingsScreen(vm: AppViewModel, onBack: () -> Unit, onDevices: () -> Unit
         pages.load()
     }
     val view = pages.view.value
+    val compact = compactPhone()
 
-    Scaffold(containerColor = colors.sheet, topBar = { Bar(t("mobile.pc.title"), onBack) }) { padding ->
+    SettingsPage(t("page.app_settings"), onBack) { padding ->
         LazyColumn(contentPadding = ScreenPadding, modifier = Modifier.padding(padding).fillMaxSize()) {
+            if (compact) item { PageTitle(t("page.app_settings")) }
             pages.view.problem?.let { item { ProblemNote(it, onRetry = pages::load) } }
-            item { SaidNote(pages.said) }
-            pages.asks?.let { asks ->
+            item { if (compact) SavedPulse(pages.said) else SaidNote(pages.said) }
+            // On an upright phone the PC asks sit on the Your PCs page.
+            if (!compact) pages.asks?.let { asks ->
                 for (ask in asks.joins) {
                     item {
                         Card {
@@ -447,20 +449,24 @@ fun PcSettingsScreen(vm: AppViewModel, onBack: () -> Unit, onDevices: () -> Unit
                 }
             }
             item {
-                Card {
-                    Item(t("mobile.pc.devices"), info = t("mobile.pc.devices_hint"), onClick = onDevices)
-                    Item(t("appset.alerts"), onClick = onAlerts)
+                if (compact) {
+                    ListGroup(rows = listOf<@Composable () -> Unit>({ ListRow(t("mobile.pc.devices"), onClick = onDevices) }, { ListRow(t("appset.alerts"), onClick = onAlerts) }))
+                } else {
+                    Card {
+                        Item(t("mobile.pc.devices"), info = t("mobile.pc.devices_hint"), onClick = onDevices)
+                        Item(t("appset.alerts"), onClick = onAlerts)
+                    }
                 }
             }
 
             // The app update.
-            pages.update?.let { status -> item { UpdateCard(vm, status, onAsk = { pages.askToUpdate(strings) }, onPage = { openLink(context, it) }) } }
+            pages.update?.let { status -> item { UpdateCard(vm, status, compact, onAsk = { pages.askToUpdate(strings) }, onPage = { openLink(context, it) }) } }
             pages.oldCopy?.takeIf { it.offer }?.let { old ->
-                item { SectionTitle(t("oldcopy.title")) }
+                item { Heading(t("oldcopy.title")) }
                 item {
-                    Card {
+                    Panel(compact) {
                         Note(t("oldcopy.body", "path" to old.path))
-                        Note(t("oldcopy.keeps"), color = colors.text3)
+                        if (!compact) Note(t("oldcopy.keeps"), color = colors.text3)
                         if (old.problems.isNotEmpty()) {
                             Note(t("oldcopy.cant") + "\n" + old.problems.joinToString("\n"), color = colors.danger)
                         } else {
@@ -472,16 +478,17 @@ fun PcSettingsScreen(vm: AppViewModel, onBack: () -> Unit, onDevices: () -> Unit
                 }
             }
 
-            pages.reach?.let { reach ->
-                item { SectionTitle(t("reach.title")) }
-                item { ReachCard(vm, pages, reach) }
+            // On an upright phone only Technical shows how apps reach the PC.
+            pages.reach?.takeIf { !compact || vm.technical }?.let { reach ->
+                item { Heading(t("reach.title")) }
+                item { ReachCard(vm, pages, reach, compact) }
             }
 
             if (view != null) {
                 val awake = PcSettings.keepAwake(view)
-                item { SectionTitle(t("awake.title")) }
+                item { Heading(t("awake.title")) }
                 item {
-                    Card {
+                    Panel(compact) {
                         Item(
                             t("awake.label"),
                             subtitle = pages.power?.let { PcSettings.awake(strings, it) },
@@ -505,13 +512,13 @@ fun PcSettingsScreen(vm: AppViewModel, onBack: () -> Unit, onDevices: () -> Unit
                         }
                     }
                 }
-                PcSettings.modFiles(strings, view)?.let { words ->
-                    item { SectionTitle(t("modfiles.title")) }
-                    item { Card { Note(words, color = colors.text2) } }
+                PcSettings.modFiles(strings, view)?.takeIf { !compact || vm.technical }?.let { words ->
+                    item { Heading(t("modfiles.title")) }
+                    item { Panel(compact) { Note(words, color = colors.text2) } }
                 }
-                item { SectionTitle(t("appset.maintenance")) }
+                item { Heading(t("appset.maintenance")) }
                 item {
-                    Card {
+                    Panel(compact) {
                         Item(
                             t("appset.maintenance_label"),
                             trailing = {
@@ -526,21 +533,21 @@ fun PcSettingsScreen(vm: AppViewModel, onBack: () -> Unit, onDevices: () -> Unit
                 }
             }
 
-            item { SectionTitle(t("export.title")) }
-            item { ExportCard(vm, pages) }
+            item { Heading(t("export.title")) }
+            item { ExportCard(vm, pages, compact) }
 
-            item { SectionTitle(t("gethelp.title")) }
+            item { Heading(t("gethelp.title")) }
             item {
-                Card {
-                    Note(t("gethelp.lead"))
+                Panel(compact) {
+                    if (!compact) Note(t("gethelp.lead"))
                     TextButton(onClick = { pages.askForHelpFile(strings) }, enabled = pages.busy == null, modifier = Modifier.padding(start = 6.dp)) {
                         Text(t(if (pages.busy == "help") "gethelp.listing" else "mobile.pc.help_share"))
                     }
                 }
             }
 
-            item { SectionTitle(t("appset.startup")) }
-            item { StartupCard(vm, pages) }
+            item { Heading(t("appset.startup")) }
+            item { StartupCard(vm, pages, compact) }
         }
     }
 
@@ -600,13 +607,77 @@ fun PcSettingsScreen(vm: AppViewModel, onBack: () -> Unit, onDevices: () -> Unit
     }
 }
 
+/** Settings > Your PCs: the PCs this owner signed in to, and any PC
+ * asking to join or to reset the account. */
+@Composable
+fun YourPcsScreen(vm: AppViewModel, onBack: () -> Unit) {
+    val pages = vm.pcSettings
+    val strings = vm.strings
+    LaunchedEffect(Unit) {
+        pages.clearSaid()
+        pages.load()
+        vm.elsewhere.load(now = true)
+    }
+    SettingsPage(t("desktop.pcs.title"), onBack) { padding ->
+        val compact = compactPhone()
+        LazyColumn(contentPadding = ScreenPadding, verticalArrangement = Gap, modifier = Modifier.padding(padding).fillMaxSize()) {
+            if (compact) item { PageTitle(t("desktop.pcs.title")) }
+            item { SavedPulse(pages.said) }
+            val pcs = vm.elsewhere.pcs.pcs
+            if (pcs.isNotEmpty()) {
+                item { Heading(t("desktop.pcs.list")) }
+                item {
+                    ListGroup(
+                        rows = pcs.map { pc ->
+                            @Composable {
+                                ListRow(
+                                    pc.name.ifBlank { pc.address.orEmpty() },
+                                    subtitle = pc.address?.let { a -> pc.port?.let { "$a:$it" } ?: a },
+                                    trailing = if (pc.here) ({ Tag(t("desktop.pcs.this")) }) else null,
+                                )
+                            }
+                        },
+                    )
+                }
+            }
+            pages.asks?.let { asks ->
+                for (ask in asks.joins) {
+                    item {
+                        Panel(true) {
+                            Item(t("desktop.pcs.allow_title", "pc" to ask.name), subtitle = PcSettings.joinWords(strings, ask))
+                            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Gap) {
+                                CbButton(t("desktop.pcs.allow"), { pages.answerJoin(ask, true, strings) }, enabled = pages.busy == null)
+                                CbButton(t("desktop.pcs.refuse"), { pages.answerJoin(ask, false, strings) }, kind = ButtonKind.PLAIN, enabled = pages.busy == null)
+                            }
+                        }
+                    }
+                }
+                for (reset in asks.resets) {
+                    item {
+                        Panel(true) {
+                            Item(t("desktop.pcs.reset_title", "pc" to reset.name), subtitle = t("desktop.pcs.reset_words", "pc" to reset.name))
+                            CbButton(
+                                t("desktop.pcs.reset_confirm"),
+                                { pages.confirmReset(reset, strings) { vm.signedOutEverywhere(Message("desktop.pcs.reset_done")) } },
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                kind = ButtonKind.DANGER,
+                                enabled = pages.busy == null,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** Relay, and in Technical mode Tailscale. Turning Tailscale on happens on the PC. */
 @Composable
-private fun ReachCard(vm: AppViewModel, pages: PcPages, reach: AppsReach) {
+private fun ReachCard(vm: AppViewModel, pages: PcPages, reach: AppsReach, compact: Boolean) {
     val strings = vm.strings
     val colors = LocalColors.current
     val tailscale = reach.tailscale || reach.tailscaleMoving
-    Card {
+    Panel(compact) {
         Item(
             t("reach.relay"),
             trailing = { Switch(checked = reach.relay, enabled = pages.busy == null, onCheckedChange = { pages.relay(it, strings) }) },
@@ -630,14 +701,14 @@ private fun ReachCard(vm: AppViewModel, pages: PcPages, reach: AppsReach) {
 }
 
 @Composable
-private fun UpdateCard(vm: AppViewModel, status: UpdateStatus, onAsk: () -> Unit, onPage: (String) -> Unit) {
+private fun UpdateCard(vm: AppViewModel, status: UpdateStatus, compact: Boolean, onAsk: () -> Unit, onPage: (String) -> Unit) {
     val pages = vm.pcSettings
     val colors = LocalColors.current
     val strings = vm.strings
     val now = rememberNow()
     val shows = PcUpdate.shows(status, pages.updating)
-    SectionTitle(t("update.title"))
-    Card {
+    Heading(t("update.title"))
+    Panel(compact) {
         val lead = when (shows) {
             PcUpdate.Shows.READY, PcUpdate.Shows.CANT_INSTALL -> t("update.available", "version" to status.latest?.version.orEmpty())
             PcUpdate.Shows.UPDATING -> t("mobile.pc.updating")
@@ -671,7 +742,7 @@ private fun UpdateCard(vm: AppViewModel, status: UpdateStatus, onAsk: () -> Unit
 }
 
 @Composable
-private fun ExportCard(vm: AppViewModel, pages: PcPages) {
+private fun ExportCard(vm: AppViewModel, pages: PcPages, compact: Boolean) {
     val colors = LocalColors.current
     val strings = vm.strings
     var worlds by rememberSaveable { mutableStateOf(true) }
@@ -683,9 +754,9 @@ private fun ExportCard(vm: AppViewModel, pages: PcPages) {
     val totals = pages.sizes?.let { PcSettings.totals(it) }
     fun size(n: Long?) = if (totals == null) strings.t("value.unknown") else Display.bytes(strings, n)
 
-    Card {
-        Note(t("export.lead"))
-        Note(t("mobile.pc.export_hint"), color = colors.text3)
+    Panel(compact) {
+        if (!compact) Note(t("export.lead"))
+        if (!compact) Note(t("mobile.pc.export_hint"), color = colors.text3)
         Tick(t("export.always", "size" to size(totals?.files)), checked = true, enabled = false) {}
         Tick(t("export.worlds", "size" to size(totals?.worlds)), checked = worlds) { worlds = it }
         Tick(t("export.backups", "size" to size(totals?.backups)), checked = backups) { backups = it }
@@ -718,7 +789,7 @@ private fun ExportCard(vm: AppViewModel, pages: PcPages) {
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             ) { Text(t("export.button")) }
         }
-        Note(t("export.other_side"), color = colors.text3)
+        if (!compact) Note(t("export.other_side"), color = colors.text3)
     }
     if (picking) {
         FolderPickerDialog(
@@ -735,11 +806,11 @@ private fun ExportCard(vm: AppViewModel, pages: PcPages) {
 }
 
 @Composable
-private fun StartupCard(vm: AppViewModel, pages: PcPages) {
+private fun StartupCard(vm: AppViewModel, pages: PcPages, compact: Boolean) {
     val colors = LocalColors.current
     val read = pages.startup
-    Card {
-        Note(t("appset.startup_hint"))
+    Panel(compact) {
+        if (!compact) Note(t("appset.startup_hint"))
         read.problem?.let { Note(it.text(vm.strings), color = colors.danger) }
         read.value?.let { report ->
             val good = PcSettings.verdictGood(report)
@@ -769,17 +840,18 @@ fun DevicesScreen(vm: AppViewModel, onBack: () -> Unit) {
         pages.loadDevices()
     }
     val me = vm.me?.user ?: vm.user
-    Scaffold(containerColor = colors.sheet, topBar = { Bar(t("mobile.pc.devices"), onBack) }) { padding ->
+    val compact = compactPhone()
+    SettingsPage(t("mobile.pc.devices"), onBack) { padding ->
         LazyColumn(contentPadding = ScreenPadding, modifier = Modifier.padding(padding).fillMaxSize()) {
-            item { Note(t("mobile.pc.devices_hint")) }
-            item { SaidNote(pages.said) }
+            if (compact) item { PageTitle(t("mobile.pc.devices")) } else item { Note(t("mobile.pc.devices_hint")) }
+            item { if (compact) SavedPulse(pages.said) else SaidNote(pages.said) }
             pages.devices.problem?.let { item { ProblemNote(it, onRetry = pages::loadDevices) } }
             pages.devices.value?.let { devices ->
                 if (devices.isEmpty()) item { Note(t("security.no_sessions")) }
                 for ((user, list) in PcSettings.byAccount(devices, me)) {
-                    item { SectionTitle(if (user == me) t("mobile.pc.you", "name" to user) else user) }
+                    item { Heading(if (user == me) t("mobile.pc.you", "name" to user) else user) }
                     item {
-                        Card {
+                        Panel(compact) {
                             for (device in list) {
                                 Item(
                                     if (device.current) t("mobile.account.this_device") else device.label ?: t("security.device_unknown"),
@@ -829,14 +901,15 @@ fun AlertSettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
         if (pages.view.value == null) pages.load()
     }
     val view = pages.view.value
-    Scaffold(containerColor = colors.sheet, topBar = { Bar(t("appset.alerts"), onBack) }) { padding ->
+    SettingsPage(t("appset.alerts"), onBack) { padding ->
         if (view == null) {
             Column(Modifier.padding(padding)) {
+                if (compactPhone()) PageTitle(t("appset.alerts"))
                 pages.view.problem?.let { ProblemNote(it, onRetry = pages::load) } ?: Note(t("mobile.common.loading"))
             }
-            return@Scaffold
+        } else {
+            AlertForm(vm, view, Modifier.padding(padding))
         }
-        AlertForm(vm, view, Modifier.padding(padding))
     }
 }
 
@@ -855,11 +928,13 @@ private fun AlertForm(vm: AppViewModel, view: PcSettingsView, modifier: Modifier
         }
     }
     val wrong = typed.filterValues { PcSettings.number(it) == null }.keys
+    val compact = compactPhone()
 
     LazyColumn(contentPadding = ScreenPadding, modifier = modifier.fillMaxSize()) {
-        item { SaidNote(pages.said) }
+        if (compact) item { PageTitle(t("appset.alerts")) }
+        item { if (compact) SavedPulse(pages.said) else SaidNote(pages.said) }
         item {
-            Card {
+            Panel(compact) {
                 Channel(t("appset.discord"), edit.discord, if (view.secrets.discord) null else t("appset.discord_missing"), pages.busy == "test:discord",
                     onChange = { edit = edit.copy(discord = it) }, onTest = { pages.testAlert("discord", strings) }, enabled = pages.busy == null)
                 Channel(t("appset.email"), edit.email, if (view.secrets.email) null else t("appset.email_missing"), pages.busy == "test:email",
@@ -868,12 +943,12 @@ private fun AlertForm(vm: AppViewModel, view: PcSettingsView, modifier: Modifier
                     val to = PcSettings.emailTo(view)
                     if (to.isNotEmpty()) Note(t("mobile.pc.email_to", "addresses" to to.joinToString(", ")), color = colors.text3)
                 }
-                Note(t(if (vm.technical) "mobile.pc.secrets_technical" else "appset.secrets_note"), color = colors.text3)
+                if (!compact) Note(t(if (vm.technical) "mobile.pc.secrets_technical" else "appset.secrets_note"), color = colors.text3)
             }
         }
-        item { SectionTitle(t("appset.alert_details")) }
+        item { Heading(t("appset.alert_details")) }
         item {
-            Card {
+            Panel(compact) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Gap) {
                     for ((key, label) in PcSettings.THRESHOLDS) {
                         NumberField(t(label), typed[key].orEmpty(), wrong = key in wrong) { text ->
@@ -888,18 +963,29 @@ private fun AlertForm(vm: AppViewModel, view: PcSettingsView, modifier: Modifier
                 }
             }
         }
-        item { SectionTitle(t("appset.which_events")) }
+        item { Heading(t("appset.which_events")) }
         item {
-            Card {
-                for ((key, on) in edit.events) {
-                    // An event the phone has no words for shows the PC's own name for it.
-                    val name = if (strings.has("alert_event.$key")) t("alert_event.$key") else key
-                    Tick(name, checked = on) { edit = edit.copy(events = edit.events + (key to it)) }
+            // An event the phone has no words for shows the PC's own name for it.
+            fun name(key: String) = if (strings.has("alert_event.$key")) strings.t("alert_event.$key") else key
+            if (compact) {
+                ListGroup(
+                    rows = edit.events.map { (key, on) ->
+                        @Composable { SwitchRow(name(key), checked = on) { edit = edit.copy(events = edit.events + (key to it)) } }
+                    },
+                )
+            } else {
+                Card {
+                    for ((key, on) in edit.events) Tick(name(key), checked = on) { edit = edit.copy(events = edit.events + (key to it)) }
                 }
             }
         }
         item {
-            Button(
+            if (compact) CbButton(
+                t(if (pages.busy == "alerts") "action.saving" else "appset.save_alerts"),
+                { pages.saveAlerts(saved, edit, strings) },
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                enabled = pages.busy == null && wrong.isEmpty(),
+            ) else Button(
                 onClick = { pages.saveAlerts(saved, edit, strings) },
                 enabled = pages.busy == null && wrong.isEmpty(),
                 modifier = Modifier.fillMaxWidth().padding(16.dp),

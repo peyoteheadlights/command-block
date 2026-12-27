@@ -15,6 +15,7 @@ struct WorldImportCards: View {
     let stop: () -> Void
     let newSeason: () -> Void
     let now: Double
+    var leads = true
 
     @Environment(AppModel.self) private var model
 
@@ -25,8 +26,10 @@ struct WorldImportCards: View {
             let free = blocked == nil && world.busy == nil
             SectionTitle(text: model.t("import.title"), palette: palette)
             CardBox(palette: palette) {
-                Text(model.t(bedrock ? "import.lead_bedrock" : "import.lead"))
-                    .foregroundStyle(palette.textPrimary)
+                if leads {
+                    Text(model.t(bedrock ? "import.lead_bedrock" : "import.lead"))
+                        .foregroundStyle(palette.textPrimary)
+                }
                 if let why = blocked {
                     Label(why, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(palette.tone(.warning))
@@ -63,8 +66,10 @@ struct WorldImportCards: View {
             @Bindable var world = world
             SectionTitle(text: model.t("season.title"), palette: palette)
             CardBox(palette: palette) {
-                Text(model.t("season.lead"))
-                    .foregroundStyle(palette.textPrimary)
+                if leads {
+                    Text(model.t("season.lead"))
+                        .foregroundStyle(palette.textPrimary)
+                }
                 TextField(model.t("season.seed_hint"), text: Binding(get: { world.seasonSeed }, set: { world.seasonSeed = String($0.prefix(32)) }))
                     .accessibilityLabel(model.t("season.seed"))
                     .textFieldStyle(.roundedBorder)
@@ -77,8 +82,10 @@ struct WorldImportCards: View {
         if WorldImport.canDownload(model.me) {
             SectionTitle(text: model.t("download.title"), palette: palette)
             CardBox(palette: palette) {
-                Text(model.t(bedrock ? "download.lead_bedrock" : "download.lead"))
-                    .foregroundStyle(palette.textPrimary)
+                if leads {
+                    Text(model.t(bedrock ? "download.lead_bedrock" : "download.lead"))
+                        .foregroundStyle(palette.textPrimary)
+                }
                 if let progress = world.downloading {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)

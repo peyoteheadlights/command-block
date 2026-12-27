@@ -16,12 +16,235 @@ struct PairingFlowView: View {
 
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
     @State private var phase: Phase = .welcome
+    /// What the sheet shows; kept while it slides away so it doesn't change.
+    @State private var sheetPhase: Phase = .typing
+    /// True until the scanner has fully closed, so the sheet waits for it.
+    @State private var coverUp = false
     @State private var scanning = false
     @State private var address = ""
     @State private var addressProblem: String?
 
     var body: some View {
+        if CompactPhone(horizontal: horizontal, vertical: vertical).on {
+            phoneBody
+        } else {
+            wideBody
+        }
+    }
+
+    // MARK: - Upright phone
+
+    /// Welcome, with the short steps as sheets over it. Tailscale is left to
+    /// App settings here.
+    private var phoneBody: some View {
+        let palette = model.basePalette(colorScheme)
+        return Group {
+            if case .failed(let message, let detail, let retry) = phase {
+                cantReach(message, detail, retry, palette)
+            } else {
+                WelcomeHero(
+                    palette: palette,
+                    onScan: {
+                        coverUp = true
+                        scanning = true
+                    },
+                    onType: {
+                        addressProblem = nil
+                        phase = .typing
+                    },
+                    onPaste: pasteInvite
+                )
+            }
+        }
+        .sheet(isPresented: sheetShown) {
+            VStack(alignment: .leading, spacing: 14) {
+                phoneSheet(palette)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 28)
+            .padding(.bottom, 12)
+            .fitSheet(palette: palette)
+            .interactiveDismissDisabled(phase == .checking)
+        }
+        .onChange(of: phase) { _, now in
+            if inSheet { sheetPhase = now }
+        }
+        .fullScreenCover(isPresented: $scanning, onDismiss: { coverUp = false }) {
+            ScannerSheet(onPairing: { pairing in
+                scanning = false
+                check(pairing)
+            }, onType: {
+                scanning = false
+                addressProblem = nil
+                phase = .typing
+            })
+        }
+    }
+
+    private var inSheet: Bool {
+        switch phase {
+        case .typing, .checking, .confirm, .mismatch: return true
+        default: return false
+        }
+    }
+
+    /// Pulling the sheet down goes back to Welcome. The sheet steps aside
+    /// for the scanner, the lock and the app switcher.
+    private var sheetShown: Binding<Bool> {
+        let covered = coverUp || model.locked || scenePhase != .active
+        return Binding(get: { inSheet && !covered }, set: { if !$0 && inSheet && !covered { phase = .welcome } })
+    }
+
+    @ViewBuilder
+    private func phoneSheet(_ palette: Palette) -> some View {
+        switch sheetPhase {
+        case .typing:
+            PageTitle(title: model.t("mobile.type.title"), palette: palette)
+            TextField(model.t("mobile.type.label"), text: $address)
+                .font(.system(.body, design: .monospaced))
+                .textFieldStyle(.roundedBorder)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled(true)
+                .submitLabel(.go)
+                .onSubmit { submitAddress() }
+                .frame(minHeight: 44)
+            if let problem = addressProblem {
+                Text(problem)
+                    .font(.callout)
+                    .foregroundStyle(palette.danger)
+            }
+            Button {
+                submitAddress()
+            } label: {
+                Text(model.t("mobile.type.go"))
+            }
+            .buttonStyle(CbButtonStyle(kind: .primary, palette: palette, big: true))
+            .disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
+        case .confirm(let pairing, let fingerprint):
+            backButton(palette)
+            PageTitle(title: model.t("mobile.pair.confirm_title"), palette: palette)
+            HStack(spacing: 14) {
+                Image(systemName: "desktopcomputer")
+                    .font(.title2)
+                    .foregroundStyle(palette.textSecondary)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(pairing.host).font(CbType.h2).foregroundStyle(palette.textPrimary)
+                    Text(String(pairing.port)).font(CbType.small).foregroundStyle(palette.textSecondary)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(model.t("pair.fingerprint"))
+                    .font(CbType.small)
+                    .foregroundStyle(palette.textSecondary)
+                Text(formatFingerprint(fingerprint))
+                    .font(.system(.callout, design: .monospaced))
+                    .foregroundStyle(palette.textPrimary)
+                    .textSelection(.enabled)
+                    .multilineTextAlignment(.center)
+                    .padding(14)
+                    .frame(maxWidth: .infinity)
+                    .background(palette.sunken, in: RoundedRectangle(cornerRadius: 12))
+            }
+            .accessibilityElement(children: .combine)
+            Button {
+                confirmed(pairing, fingerprint)
+            } label: {
+                Label(model.t("mobile.pair.confirm_yes"), systemImage: "checkmark")
+            }
+            .buttonStyle(CbButtonStyle(kind: .primary, palette: palette, big: true))
+            Button {
+                phase = .mismatch
+            } label: {
+                Label(model.t("mobile.pair.confirm_no"), systemImage: "xmark")
+            }
+            .buttonStyle(CbButtonStyle(kind: .danger, palette: palette, big: true))
+        case .mismatch:
+            PageTitle(title: model.t("mobile.pair.confirm_title"), palette: palette)
+            Text(model.t("mobile.pair.confirm_no_body"))
+                .foregroundStyle(palette.danger)
+            Button {
+                phase = .welcome
+            } label: {
+                Text(model.t("mobile.pair.start_over"))
+            }
+            .buttonStyle(CbButtonStyle(kind: .plain, palette: palette, big: true))
+        case .checking:
+            HStack(spacing: 16) {
+                ProgressView()
+                    .controlSize(.large)
+                Text(model.t("mobile.pair.checking"))
+                    .foregroundStyle(palette.textSecondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 12)
+            .accessibilityElement(children: .combine)
+        case .welcome, .connect, .failed:
+            EmptyView()
+        }
+    }
+
+    private func backButton(_ palette: Palette) -> some View {
+        Button {
+            phase = .welcome
+        } label: {
+            Image(systemName: CbIcon.back)
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(palette.accentInk)
+                .frame(width: 44, height: 44, alignment: .leading)
+        }
+        .accessibilityLabel(model.t("mobile.common.close"))
+    }
+
+    private func cantReach(_ message: String, _ detail: String?, _ retry: Pairing?, _ palette: Palette) -> some View {
+        Hero(title: message, palette: palette) {
+            Image(systemName: "desktopcomputer")
+                .font(.system(size: 48))
+                .foregroundStyle(palette.danger)
+                .frame(width: 112, height: 112)
+                .background(palette.color("--danger-soft", palette.sunken), in: RoundedRectangle(cornerRadius: 32, style: .continuous))
+                .accessibilityHidden(true)
+        } under: {
+            if let retry = retry {
+                Text(retry.host)
+                    .font(CbType.small)
+                    .foregroundStyle(palette.textSecondary)
+            }
+            if let detail = detail {
+                Text(detail)
+                    .font(.system(.footnote, design: .monospaced))
+                    .foregroundStyle(palette.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .textSelection(.enabled)
+            }
+        } buttons: {
+            if let retry = retry {
+                Button {
+                    check(retry)
+                } label: {
+                    Label(model.t("mobile.pair.try_again"), systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(CbButtonStyle(kind: .primary, palette: palette, big: true))
+            }
+            Button {
+                phase = .welcome
+            } label: {
+                Text(model.t("mobile.pair.start_over"))
+            }
+            .buttonStyle(CbButtonStyle(kind: .plain, palette: palette, big: true))
+        }
+    }
+
+    // MARK: - Tablets and phones on their side
+
+    private var wideBody: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {

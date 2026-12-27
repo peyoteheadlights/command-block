@@ -169,7 +169,10 @@ def test_slash_quests_lists_and_claims_for_that_player(agent):  # noqa: F811
 def test_other_words_get_a_short_help(agent):  # noqa: F811
     ctx = joined(agent, ("Alex", ALEX))
     call(agent, core_of(agent).quests.asked, ctx, ALEX, "dance")
-    assert told(ctx, "Alex") == ["/quests lists the quests here. /quests claim 1 claims quest 1."]
+    assert told(ctx, "Alex") == [
+        "/quests lists the quests here. /quests claim 1 claims quest 1.",
+        "/quests top shows the leaderboards.",
+    ]
 
 
 def test_a_player_who_is_not_online_gets_nothing(agent):  # noqa: F811

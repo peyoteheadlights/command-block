@@ -5,18 +5,20 @@ import SwiftUI
 enum RoleplayAsk: Identifiable {
     case turnOff(key: String, name: String)
     case moveMoney(key: String, name: String)
+    case endSeason
 
     var id: String {
         switch self {
         case .turnOff(let key, _): return "off:\(key)"
         case .moveMoney(let key, _): return "move:\(key)"
+        case .endSeason: return "season"
         }
     }
 }
 
 /// The Roleplay features (mirrors Roleplay.kt): starter sets, each feature with
 /// Turn on or off and the mods it can use, then Money, Boss events, titles,
-/// Races and character cards for the features that are on.
+/// the leaderboards, Races and character cards for the features that are on.
 struct RoleplayPart: View {
     let quests: QuestPages
     let page: QuestsPage
@@ -24,17 +26,24 @@ struct RoleplayPart: View {
     let ask: (RoleplayAsk) -> Void
 
     @Environment(AppModel.self) private var model
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
 
     var body: some View {
         let busy = quests.busy != nil
         let on = page.on
+        let compact = CompactPhone(horizontal: horizontal, vertical: vertical).on
         let cards = page.cards.filter { !$0.name.isBlank || !$0.role.isBlank || !$0.story.isBlank }
-        SectionTitle(text: model.t("quests.part.roleplay"), palette: palette)
-        Hint(text: model.t("quests.features"), palette: palette)
+        QuestHeading(text: model.t("quests.part.roleplay"), palette: palette)
+        if !compact {
+            Hint(text: model.t("quests.features"), palette: palette)
+        }
         if !page.sets.isEmpty {
             let locked = page.features.contains { $0.locked != nil }
             CardBox(palette: palette) {
-                Hint(text: model.t("quests.sets.intro"), palette: palette)
+                if !compact {
+                    Hint(text: model.t("quests.sets.intro"), palette: palette)
+                }
                 ForEach(page.sets) { set in
                     Text(hiding: set.name).foregroundStyle(palette.textPrimary)
                     if !set.sentence.isBlank {
@@ -59,7 +68,7 @@ struct RoleplayPart: View {
             BossCard(quests: quests, page: page, palette: palette)
         }
         if !page.titles.isEmpty {
-            SectionTitle(text: model.t("quests.titles_held"), palette: palette)
+            QuestHeading(text: model.t("quests.titles_held"), palette: palette)
             CardBox(palette: palette) {
                 ForEach(Array(page.titles.enumerated()), id: \.offset) { _, held in
                     Text(hiding: model.t("quests.title_held", ["player": held.player, "title": held.title]))
@@ -67,11 +76,14 @@ struct RoleplayPart: View {
                 }
             }
         }
+        if page.boards.season > 0 {
+            BoardsCard(quests: quests, boards: page.boards, palette: palette, ask: ask)
+        }
         if on.contains("races") {
             RacesCard(quests: quests, races: page.races, palette: palette)
         }
         if on.contains("character_cards") && !cards.isEmpty {
-            SectionTitle(text: model.t("quests.cards.title"), palette: palette)
+            QuestHeading(text: model.t("quests.cards.title"), palette: palette)
             CardBox(palette: palette) {
                 ForEach(Array(cards.enumerated()), id: \.offset) { _, c in
                     Text(hiding: model.t("quests.cards.row", [
@@ -167,6 +179,64 @@ private struct FeatureCard: View {
     }
 }
 
+private struct BoardsCard: View {
+    let quests: QuestPages
+    let boards: Boards
+    let palette: Palette
+    let ask: (RoleplayAsk) -> Void
+
+    @Environment(AppModel.self) private var model
+    @State private var names = true
+    @State private var sidebar = ""
+    @State private var seasons = "manual"
+
+    var body: some View {
+        let strings = model.strings
+        let busy = quests.busy != nil
+        QuestHeading(text: model.t("quests.boards.title"), palette: palette)
+        CardBox(palette: palette) {
+            Text(hiding: model.t("quests.boards.season", ["number": boards.season, "since": Display.dateTime(strings, boards.startedAt)]))
+                .foregroundStyle(palette.textPrimary)
+            ForEach(boards.boards) { b in
+                if b.reason != nil {
+                    Hint(text: Community.boardLine(strings, b), palette: palette)
+                } else {
+                    Text(hiding: Community.boardLine(strings, b)).font(.footnote).foregroundStyle(palette.textPrimary)
+                }
+            }
+            Toggle(model.t("quests.boards.names"), isOn: $names)
+            if let why = boards.sidebarReason {
+                Hint(text: why, palette: palette)
+            } else {
+                Picker(model.t("quests.boards.sidebar"), selection: $sidebar) {
+                    Text(model.t("quests.boards.sidebar_off")).tag("")
+                    ForEach(boards.boards.filter { $0.reason == nil }) { Text(hiding: $0.name).tag($0.key) }
+                }
+            }
+            Picker(model.t("quests.boards.seasons"), selection: $seasons) {
+                Text(model.t("quests.boards.manual")).tag("manual")
+                Text(model.t("quests.boards.monthly")).tag("monthly")
+            }
+            ForEach(boards.past) { p in
+                Hint(text: Community.pastLine(strings, p), palette: palette)
+            }
+            Presses(presses: [
+                Press(title: model.t("quests.boards.save"), enabled: !busy) {
+                    let (names, sidebar, seasons) = (names, sidebar, seasons)
+                    let quests = self.quests
+                    Task { await quests.saveBoards(names: names, sidebar: sidebar, seasons: seasons, strings) }
+                },
+                Press(title: model.t("quests.boards.end"), danger: true, enabled: !busy) { ask(.endSeason) },
+            ], palette: palette)
+        }
+        .task(id: boards) {
+            names = boards.names
+            sidebar = boards.sidebar
+            seasons = boards.seasons
+        }
+    }
+}
+
 private struct MoneyCard: View {
     let quests: QuestPages
     let page: QuestsPage
@@ -185,7 +255,7 @@ private struct MoneyCard: View {
         let kept = economy.sources.first { $0.key == economy.source }
         let ready = economy.sources.filter { $0.reason == nil }
         let busy = quests.busy != nil
-        SectionTitle(text: model.t("quests.money.title"), palette: palette)
+        QuestHeading(text: model.t("quests.money.title"), palette: palette)
         CardBox(palette: palette) {
             if !economy.sources.isEmpty {
                 Text(hiding: kept.map { model.t("quests.money.kept_in", ["name": $0.name]) } ?? model.t("quests.money.kept_coins"))
@@ -269,7 +339,7 @@ private struct BossCard: View {
 
     var body: some View {
         let picked = page.bosses.first { $0.key == boss } ?? page.bosses[0]
-        SectionTitle(text: model.t("quests.boss.title"), palette: palette)
+        QuestHeading(text: model.t("quests.boss.title"), palette: palette)
         CardBox(palette: palette) {
             Picker(model.t("quests.boss.pick"), selection: Binding(get: { picked.key }, set: { boss = $0 })) {
                 ForEach(page.bosses) { Text(hiding: $0.name).tag($0.key) }
@@ -309,7 +379,7 @@ private struct RacesCard: View {
     var body: some View {
         let r = races
         let busy = quests.busy != nil
-        SectionTitle(text: model.t("quests.races.title"), palette: palette)
+        QuestHeading(text: model.t("quests.races.title"), palette: palette)
         CardBox(palette: palette) {
             if let note = r.note {
                 Hint(text: note, palette: palette)

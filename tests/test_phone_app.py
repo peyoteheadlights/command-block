@@ -58,6 +58,8 @@ def test_an_alert_is_kept_for_the_app(multi_client):
     [alert] = result["alerts"]
     assert alert["title"].endswith("Survival crashed")
     assert alert["server_id"] == "survival"
+    # It keeps how serious it is, so the app colours it like the desktop.
+    assert alert["level"] == "error"
     # Tapping it opens that server's crash page.
     assert alert["url"] == "/#survival/crashes"
     assert result["latest"] == alert["id"]
@@ -165,10 +167,12 @@ def test_signing_the_phone_out_on_the_pc_locks_the_app(multi_client, owner):
 
 def test_the_app_shows_unknown_players_until_measured(multi_client):
     """The widget shows what /api/servers says: a player count is either
-    measured or null (Unknown), never a guess."""
+    measured or null (Unknown), never a guess. Game speed is the same."""
     rows = multi_client.get("/api/servers").json()["servers"]
     assert rows
     for row in rows:
+        if row["state"] != "ONLINE":
+            assert row["tps"] is None
         if row["state"] == "UNKNOWN":
             assert row["players_online"] is None
         if row["players_online"] is not None and row["state"] != "OFFLINE":

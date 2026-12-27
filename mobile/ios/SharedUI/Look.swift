@@ -73,6 +73,9 @@ struct Palette {
     var danger: Color { color("--danger", .red) }
     var success: Color { color("--success", .green) }
     var desk: Color { color("--desk", Color(uiColor: .systemGroupedBackground)) }
+    /// The desk's blue and copper ends, for the top view's gradient.
+    var deskCool: Color { color("--desk-cool", desk) }
+    var deskWarm: Color { color("--desk-warm", desk) }
     var neutral: Color { color("--neutral", .gray) }
     /// The line around a box: the server's color, half see-through.
     var edge: Color { color("--accent-ring", .gray).opacity(0.5) }
@@ -82,6 +85,23 @@ struct Palette {
     /// A divider's tab in the top view, and its words.
     var tabFill: Color { color("--tab-fill", sunken) }
     var tabText: Color { color("--tab-text", textPrimary) }
+    var textTertiary: Color { color("--text-tertiary", .secondary) }
+    var accentSoft: Color { color("--accent-soft", sunken) }
+    var warning: Color { color("--warning", .orange) }
+    var consoleBg: Color { color("--console-bg", .black) }
+    /// A card's edge in dark themes, and the paper sheet's edge.
+    var border: Color { color("--border", .gray) }
+    var borderStrong: Color { color("--border-strong", .gray) }
+
+    /// A tone's pale fill, behind a tag or a note.
+    func soft(_ tone: Tone) -> Color {
+        switch tone {
+        case .success: return color("--success-soft", sunken)
+        case .warning: return color("--warning-soft", sunken)
+        case .danger: return color("--danger-soft", sunken)
+        case .neutral: return sunken
+        }
+    }
 
     func tone(_ tone: Tone) -> Color {
         switch tone {
@@ -147,6 +167,244 @@ extension Font {
             break
         }
         return .custom(name, size: size, relativeTo: style)
+    }
+}
+
+/// The type table of the phone look: Archivo headings, the system font for
+/// the rest, all growing with Dynamic Type.
+enum CbType {
+    /// Archivo has no 800 weight in the app's files, so the page title is Bold.
+    static let h1 = Font.custom("Archivo-Bold", size: 32, relativeTo: .largeTitle)
+    static let h2 = Font.custom("Archivo-Bold", size: 17, relativeTo: .headline)
+    static let section = Font.custom("Archivo-Bold", size: 18, relativeTo: .title3)
+    static let button = Font.custom("Archivo-SemiBold", size: 16, relativeTo: .body)
+    static let tab = Font.custom("Archivo-Medium", size: 11, relativeTo: .caption2)
+    static let small = Font.footnote
+}
+
+/// One picture idea per thing, the same as on Android and the desktop app.
+enum CbIcon {
+    static let back = "chevron.left"
+    static let chev = "chevron.right"
+    static let more = "ellipsis.circle"
+    static let diag = "waveform.path.ecg"
+    static let servers = "server.rack"
+    static let bell = "bell"
+    static let gear = "gearshape"
+    static let players = "person.2"
+    static let console = "terminal"
+    static let backup = "externaldrive"
+    static let mods = "cube"
+    static let clock = "clock"
+    static let quest = "flag"
+    static let perf = "chart.bar"
+    static let store = "bag"
+    static let settingsPage = "slider.horizontal.3"
+    static let copy = "doc.on.doc"
+    static let folder = "folder"
+    static let file = "doc"
+    static let up = "arrow.up"
+    static let restart = "arrow.clockwise"
+    static let plus = "plus"
+    static let play = "play.fill"
+    static let cloud = "cloud"
+    static let shield = "shield"
+    static let bulb = "lightbulb"
+    static let search = "magnifyingglass"
+    static let fire = "flame"
+    static let ok = "checkmark"
+    static let bad = "xmark"
+    static let skip = "minus"
+    static let send = "paperplane.fill"
+    static let upload = "square.and.arrow.up"
+    static let link = "link"
+    static let warn = "exclamationmark.triangle"
+}
+
+/// An upright phone: these get the paper look; iPads and phones on their
+/// side keep the old one.
+struct CompactPhone {
+    let horizontal: UserInterfaceSizeClass?
+    let vertical: UserInterfaceSizeClass?
+    var on: Bool { horizontal == .compact && vertical == .regular }
+}
+
+/// The page's own big title, read by VoiceOver as a heading.
+struct PageTitle: View {
+    let title: String
+    var sub: String? = nil
+    let palette: Palette
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(CbType.h1)
+                .foregroundStyle(palette.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            if let sub = sub {
+                Text(sub).font(CbType.small).foregroundStyle(palette.textSecondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A heading over a group of rows or cards.
+struct SectionHeading: View {
+    let text: String
+    let palette: Palette
+
+    var body: some View {
+        Text(text)
+            .font(CbType.section)
+            .foregroundStyle(palette.textPrimary)
+            .accessibilityAddTraits(.isHeader)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+enum CbButtonKind { case primary, tonal, plain, danger }
+
+/// The desktop's buttons: 44 high with radius 12, or 52 and full width
+/// when big.
+struct CbButtonStyle: ButtonStyle {
+    let kind: CbButtonKind
+    let palette: Palette
+    var big = false
+
+    @Environment(\.isEnabled) private var enabled
+
+    private var colors: (Color, Color) {
+        switch kind {
+        case .primary: return (palette.accent, palette.accentText)
+        case .tonal: return (palette.accentSoft, palette.accentInk)
+        case .plain: return (palette.surface, palette.accentInk)
+        case .danger: return (palette.danger, palette.color("--on-danger", .white))
+        }
+    }
+
+    func makeBody(configuration: Configuration) -> some View {
+        let radius: CGFloat = big ? 14 : 12
+        let (fill, ink) = colors
+        configuration.label
+            .font(CbType.button)
+            .foregroundStyle(ink)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: big ? .infinity : nil, minHeight: big ? 52 : 44)
+            .background(fill, in: RoundedRectangle(cornerRadius: radius))
+            .overlay {
+                if kind == .plain {
+                    RoundedRectangle(cornerRadius: radius).strokeBorder(palette.borderStrong, lineWidth: 1)
+                }
+            }
+            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
+            .contentShape(RoundedRectangle(cornerRadius: radius))
+    }
+}
+
+/// The desktop's status mark: a dot in the state's colour, then its word.
+/// The dot fades to a new colour, unless Reduce Motion is on.
+struct StatusMark: View {
+    let label: String?
+    let strings: Strings
+    let palette: Palette
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let words = Display.state(label)
+        let tone = palette.tone(words.tone)
+        HStack(spacing: 6) {
+            Circle()
+                .fill(words.tone == .neutral ? palette.neutral : tone)
+                .frame(width: 9, height: 9)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: label)
+                .accessibilityHidden(true)
+            Text(strings.t(words.key))
+                .font(.subheadline)
+                .foregroundStyle(words.tone == .neutral ? palette.textSecondary : tone)
+        }
+    }
+}
+
+/// A small word in a pale pill.
+struct Tag: View {
+    let text: String
+    var tone: Tone = .neutral
+    let palette: Palette
+
+    var body: some View {
+        Text(text)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(tone == .neutral ? palette.textSecondary : palette.tone(tone))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2)
+            .background(palette.soft(tone), in: Capsule())
+    }
+}
+
+/// A slider that only stops at the given marks, tinted in the page's colour.
+struct SnapSlider: View {
+    let value: Int
+    let marks: [Int]
+    let label: String
+    let say: (Int) -> String
+    let palette: Palette
+    let change: (Int) -> Void
+
+    var body: some View {
+        if marks.count >= 2 {
+            let at = marks.indices.min(by: { abs(marks[$0] - value) < abs(marks[$1] - value) }) ?? 0
+            Slider(
+                value: Binding(
+                    get: { Double(at) },
+                    set: { index in
+                        let mark = marks[min(marks.count - 1, max(0, Int(index.rounded())))]
+                        if mark != value { change(mark) }
+                    }
+                ),
+                in: 0...Double(marks.count - 1),
+                step: 1
+            )
+            .tint(palette.accent)
+            .accessibilityLabel(label)
+            .accessibilityValue(say(value))
+        }
+    }
+}
+
+extension View {
+    /// A sheet from the bottom, sized to what it holds, on the page's paper.
+    func cbBottomSheet<Sheet: View>(
+        isPresented: Binding<Bool>, palette: Palette, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Sheet
+    ) -> some View {
+        sheet(isPresented: isPresented, onDismiss: onDismiss) {
+            content()
+                .presentationDetents([.medium, .large])
+                .presentationCornerRadius(26)
+                .presentationBackground(palette.sheet)
+        }
+    }
+
+    /// Inside a sheet: makes the sheet exactly as tall as this view.
+    func fitSheet(palette: Palette) -> some View {
+        modifier(FitSheet(palette: palette))
+    }
+}
+
+private struct FitSheet: ViewModifier {
+    let palette: Palette
+    @State private var height: CGFloat = 320
+
+    func body(content: Self.Content) -> some View {
+        content
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .presentationDetents([.height(height)])
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(26)
+            .presentationBackground(palette.sheet)
     }
 }
 

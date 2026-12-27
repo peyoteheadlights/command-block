@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The Command Block logo on its orange. -->
+<!-- The Command Block logo on its orange. The themed (monochrome) icon keeps the drawn outline. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@color/icon_background" />
-    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+    <foreground android:drawable="@drawable/ic_launcher_logo" />
     <monochrome android:drawable="@drawable/ic_launcher_foreground" />
 </adaptive-icon>

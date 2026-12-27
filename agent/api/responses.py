@@ -67,6 +67,8 @@ class ServerRow(Open):
     capabilities: dict[str, bool] | None = Field(
         None, description="What this server's type can do; false means not applicable"
     )
+    game_port: GamePort | None = None
+    tps: float | None = Field(None, description="null until it has been measured")
 
 
 class AllServersResult(Open):
@@ -974,6 +976,7 @@ class AppAlert(Open):
     ts: float
     server_id: str | None = None
     event: str
+    level: str = Field("info", description="info, success, warn or error")
     title: str
     body: str
     page: str = Field(description="The page in the apps the alert opens")
@@ -3450,7 +3453,14 @@ class QuestsPage(Open):
         "paused (why nothing is counted now, or null), rewards, period, joined (players), "
         "saved_at (null unless from the stats files) and "
         "members (uuid, discord_id of the member who joined for them, name, progress, "
-        "finished_at)"
+        "finished_at), after_id (the quest it starts after, or null), story (told to a player "
+        "when it opens), choice (one path of a branch), shared (a server goal: everyone "
+        "online adds to one total) and total (a server goal's total this period, else null)"
+    )
+    chains: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description="The quests in a chain, in chain order: id, title, depth (0 for the "
+        "first step) and choice",
     )
     claims: list[dict[str, Any]] = Field(
         description="/quest done and !claim claims waiting: id, quest_id, title, discord_name, note, "
@@ -3507,6 +3517,14 @@ class QuestsPage(Open):
         "shop_items (item, count, price), max_reward (the most coins one reward pays), "
         "max_cap (the highest daily_cap allowed), rename_locked (why the name can't change, "
         "or null) and shop_reason (why there's no coin shop on this server, or null)"
+    )
+    boards: dict[str, Any] = Field(
+        description="Leaderboards and seasons: names (Show names on boards), sidebar (the "
+        "board on the in-game sidebar, or empty), seasons (monthly or manual), season (its "
+        "number), started_at, boards (key, name, title the top players get, reason it's "
+        "empty here or null, top: place, player, value), sidebar_reason (why the sidebar "
+        "can't be used here, or null) and past (number, started_at, ended_at, winners: "
+        "board, title, player, value)"
     )
     economy: dict[str, Any] = Field(
         description="Where the money is kept: source (coins, or the economy plugin's key), "

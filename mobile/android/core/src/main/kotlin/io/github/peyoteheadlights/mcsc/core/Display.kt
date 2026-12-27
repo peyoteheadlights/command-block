@@ -108,6 +108,42 @@ object Display {
      * such; an unknown state reads Unknown, never "Done". */
     fun actionState(state: String?): StateWords = ACTION_STATES[state] ?: StateWords("value.unknown", Tone.NEUTRAL)
 
+    /** An alert in the desktop's words for that kind of event (shared/feed.json).
+     * A sentence that needs a player's name or a time keeps the PC's own words,
+     * since an alert doesn't carry those details. */
+    fun alertSentence(strings: Strings, feed: Map<String, String>, alert: AppAlert): String {
+        val words = feed[alert.event]?.let { strings.t(it) }?.takeUnless { '{' in it }
+        return words ?: alert.body.ifBlank { alert.title }
+    }
+
+    /** The name an alert goes under: its server's, or the PC's for one about
+     * the whole PC. A server this phone hasn't seen keeps the PC's title. */
+    fun alertTitle(strings: Strings, alert: AppAlert, serverName: String?): String = when {
+        alert.serverId == null -> strings.t("mobile.alerts.pc")
+        else -> serverName ?: alert.title
+    }
+
+    /** The picture an alert row shows for its kind of event. */
+    enum class AlertKind { CRASH, PLAYERS, BACKUP, MODS, LOCK, WARN, NEWS }
+
+    private val CRASHES = setOf("server_crashed", "crash_loop", "start_failed", "server_not_answering")
+    private val PLAYER_ASKS = setOf("start_request", "quest_claim", "event_attendance", "whitelist_form")
+    private val LOCKS = setOf(
+        "auth_failure", "certificate_expiring", "certificate_problem", "ops_changed",
+        "owner_password_changed", "owner_password_reset", "records_tampered", "database_shared",
+        "join_protection_off",
+    )
+
+    fun alertKind(event: String, level: String?): AlertKind = when {
+        event in CRASHES -> AlertKind.CRASH
+        event.startsWith("player_") || event in PLAYER_ASKS -> AlertKind.PLAYERS
+        "backup" in event -> AlertKind.BACKUP
+        event.startsWith("mod_") || event.startsWith("modpack") || event.startsWith("jar_") -> AlertKind.MODS
+        event in LOCKS -> AlertKind.LOCK
+        level == "error" || level == "warn" -> AlertKind.WARN
+        else -> AlertKind.NEWS
+    }
+
     fun eventTone(level: String?): Tone = when (level) {
         "error" -> Tone.DANGER
         "warn" -> Tone.WARNING
@@ -175,6 +211,26 @@ object Display {
     fun clock(ts: Double, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String =
         java.time.Instant.ofEpochMilli((ts * 1000).toLong()).atZone(zone).toLocalTime()
             .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"))
+
+    /** The heading a day's events sit under (desktop/activity.py
+     * day_label): Today, Yesterday, the weekday within a week, else the date. */
+    fun day(
+        strings: Strings,
+        ts: Double,
+        now: Double,
+        zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+        locale: java.util.Locale = java.util.Locale.getDefault(),
+    ): String {
+        fun date(t: Double) = java.time.Instant.ofEpochMilli((t * 1000).toLong()).atZone(zone).toLocalDate()
+        val day = date(ts)
+        val days = java.time.temporal.ChronoUnit.DAYS.between(day, date(now))
+        val pattern = if (days < 7) "EEEE" else "dd MMM yyyy"
+        return when {
+            days <= 0 -> strings.t("feed.today")
+            days == 1L -> strings.t("feed.yesterday")
+            else -> day.format(java.time.format.DateTimeFormatter.ofPattern(pattern, locale))
+        }
+    }
 
     private val ACTIONS = listOf(
         QuickAction("restart", "action.restart", confirm = true),

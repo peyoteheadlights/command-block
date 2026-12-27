@@ -5,6 +5,8 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -15,8 +17,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -64,20 +70,24 @@ fun PerformanceScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit) {
     val speed = vm.servers.list.firstOrNull { it.id == serverId }?.capabilities?.speed
     val context = LocalContext.current
     val shareTitle = t("perf.save_csv")
+    val compact = compactPhone()
+    val saveCsv = { world.shareCsv(sharedFolder(context, "csv")) { shareFile(context, it, shareTitle, "text/csv") } }
 
     ServerFrame(
         vm, serverId,
-        title = t("page.performance"),
+        title = if (compact) "" else t("page.performance"),
         onBack = onBack,
         refreshing = false,
         onRefresh = world::loadPerformance,
     ) {
-        item { RangePicker(world.range, world::showRange) }
-        item {
-            TextButton(
-                onClick = { world.shareCsv(sharedFolder(context, "csv")) { shareFile(context, it, shareTitle, "text/csv") } },
-                modifier = Modifier.padding(horizontal = 8.dp),
-            ) { Text(t("perf.save_csv")) }
+        if (compact) {
+            item { PageTitle(t("page.performance")) }
+            item { RangeSegments(world.range, world::showRange) }
+        } else {
+            item { RangePicker(world.range, world::showRange) }
+            item {
+                TextButton(onClick = saveCsv, modifier = Modifier.padding(horizontal = 8.dp)) { Text(t("perf.save_csv")) }
+            }
         }
         world.csvProblem?.let { problem -> item { ProblemNote(problem) } }
         val read = world.performance
@@ -87,16 +97,55 @@ fun PerformanceScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit) {
             problem != null -> item { ProblemNote(problem, world::loadPerformance) }
             data == null -> item { Note(t("mobile.common.loading")) }
             else -> {
-                nowCard(vm, data)
-                item { SectionTitle(t("mobile.perf.graphs")) }
+                nowCard(vm, data, compact)
+                item { Heading(t("mobile.perf.graphs"), compact) }
                 val charts = Charts.performance(vm.strings, data, world.readAt, speed)
-                items(charts, key = { it.title }) { chart -> LineChart(chart) }
-                item { Note(t("mobile.perf.touch"), color = LocalColors.current.text3) }
-                storageCard(vm, data)
+                items(charts, key = { it.title }) { chart -> LineChart(chart, compact) }
+                if (!compact) item { Note(t("mobile.perf.touch"), color = LocalColors.current.text3) }
+                storageCard(vm, data, compact)
             }
         }
-        healthCard(vm, world.health.value, world.health.problem?.let { { ProblemNote(it, world::loadPerformance) } })
+        healthCard(vm, world.health.value, world.health.problem?.let { { ProblemNote(it, world::loadPerformance) } }, compact)
+        if (compact) {
+            item {
+                CbButton(
+                    t("perf.save_csv"),
+                    onClick = saveCsv,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
+                    icon = CbIcons.download,
+                    big = true,
+                )
+            }
+        }
     }
+}
+
+/** The time range as one segmented row, on upright phones. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RangeSegments(range: Int, onPick: (Int) -> Unit) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Charts.RANGES.forEachIndexed { index, hours ->
+            SegmentedButton(
+                selected = range == hours,
+                onClick = { onPick(hours) },
+                shape = SegmentedButtonDefaults.itemShape(index, Charts.RANGES.size),
+                icon = {},
+            ) { Text(t(Charts.rangeKey(hours)), maxLines = 1) }
+        }
+    }
+}
+
+/** A heading in the phone look, or the older section title. */
+@Composable
+private fun Heading(text: String, compact: Boolean) {
+    if (compact) SectionHeading(text) else SectionTitle(text)
+}
+
+/** Rows in a list group on upright phones, or in a card. */
+@Composable
+private fun Group(compact: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    if (compact) ListGroup(rows = listOf { Column(content = content) }) else Card(content = content)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -112,29 +161,31 @@ private fun RangePicker(range: Int, onPick: (Int) -> Unit) {
     }
 }
 
-private fun LazyListScope.nowCard(vm: AppViewModel, data: Performance) {
-    item { SectionTitle(t("mobile.perf.now")) }
+private fun LazyListScope.nowCard(vm: AppViewModel, data: Performance, compact: Boolean) {
+    item { Heading(t("mobile.perf.now"), compact) }
     item {
         val strings = vm.strings
         val c = data.current
         val limit = data.memoryLimitMb
         val serverMemory = Display.memory(c.procRamMb)
-        Card {
-            Item(t("perf.pc_cpu"), subtitle = t("perf.pc_cpu_note"), trailing = { Value(Display.pct(strings, c.cpuPercent)) })
-            Item(t("perf.server_cpu"), subtitle = t("perf.server_cpu_note"), trailing = { Value(Display.pct(strings, c.processCpuPercent)) })
+        // The notes under a value say what it counts; upright phones leave them out.
+        val note: @Composable (String) -> String? = { key -> if (compact) null else t(key) }
+        Group(compact) {
+            Item(t("perf.pc_cpu"), subtitle = note("perf.pc_cpu_note"), trailing = { Value(Display.pct(strings, c.cpuPercent)) })
+            Item(t("perf.server_cpu"), subtitle = note("perf.server_cpu_note"), trailing = { Value(Display.pct(strings, c.processCpuPercent)) })
             Item(
                 t("perf.server_memory"),
                 subtitle = when {
-                    serverMemory == null -> t("perf.not_running_note")
+                    serverMemory == null -> note("perf.not_running_note")
                     limit != null -> t("perf.of_limit", "limit" to Display.memory(limit))
                     else -> null
                 },
                 trailing = { Value(serverMemory ?: t("value.unknown")) },
             )
-            Item(t("perf.pc_memory"), subtitle = t("perf.pc_memory_note"), trailing = { Value(Display.pct(strings, c.ramPercent)) })
+            Item(t("perf.pc_memory"), subtitle = note("perf.pc_memory_note"), trailing = { Value(Display.pct(strings, c.ramPercent)) })
             Item(
                 t("perf.disk_free"),
-                subtitle = if (c.diskFreeGb != null || c.diskUnknownReason == null) t("perf.on_server_drive") else c.diskUnknownReason,
+                subtitle = if (c.diskFreeGb != null || c.diskUnknownReason == null) note("perf.on_server_drive") else c.diskUnknownReason,
                 trailing = { Value(Display.gb(strings, c.diskFreeGb)) },
             )
         }
@@ -146,12 +197,12 @@ private fun Value(text: String) {
     Text(text, color = LocalColors.current.text, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyLarge)
 }
 
-private fun LazyListScope.storageCard(vm: AppViewModel, data: Performance) {
+private fun LazyListScope.storageCard(vm: AppViewModel, data: Performance, compact: Boolean) {
     val strings = vm.strings
     data.storage?.let { s ->
-        item { SectionTitle(t("perf.storage")) }
+        item { Heading(t("perf.storage"), compact) }
         item {
-            Card {
+            Group(compact) {
                 Item(t("perf.storage_worlds"), trailing = { Value(Display.gb(strings, s.worldsGb)) })
                 Item(t("perf.storage_backups"), trailing = { Value(Display.gb(strings, s.backupsGb)) })
                 Item(t("perf.storage_mods"), trailing = { Value(Display.gb(strings, s.modsGb)) })
@@ -168,9 +219,9 @@ private fun LazyListScope.storageCard(vm: AppViewModel, data: Performance) {
     }
     if (vm.technical) {
         val c = data.current
-        item { SectionTitle(t("perf.network")) }
+        item { Heading(t("perf.network"), compact) }
         item {
-            Card {
+            Group(compact) {
                 Item(t("perf.net_in"), trailing = { Value(c.netRecvMbS?.let { "${Display.fixed(it, 2)} MB/s" } ?: t("value.unknown")) })
                 Item(t("perf.net_out"), trailing = { Value(c.netSentMbS?.let { "${Display.fixed(it, 2)} MB/s" } ?: t("value.unknown")) })
             }
@@ -178,8 +229,8 @@ private fun LazyListScope.storageCard(vm: AppViewModel, data: Performance) {
     }
 }
 
-private fun LazyListScope.healthCard(vm: AppViewModel, health: ServerHealth?, problem: (@Composable () -> Unit)?) {
-    item { SectionTitle(t("perf.health")) }
+private fun LazyListScope.healthCard(vm: AppViewModel, health: ServerHealth?, problem: (@Composable () -> Unit)?, compact: Boolean) {
+    item { Heading(t("perf.health"), compact) }
     if (problem != null) {
         item { problem() }
         return
@@ -191,7 +242,7 @@ private fun LazyListScope.healthCard(vm: AppViewModel, health: ServerHealth?, pr
     item {
         val colors = LocalColors.current
         val overall = HealthChecks.overall(health.overall)
-        Card {
+        Group(compact) {
             Item(
                 overall?.let { t(it.key) } ?: health.overall,
                 subtitle = health.note?.takeIf { it.isNotBlank() },
@@ -220,13 +271,13 @@ private fun Dot(color: androidx.compose.ui.graphics.Color) {
  * wherever there was no sample. Touch or drag along it to read a point.
  */
 @Composable
-fun LineChart(chart: Chart) {
+fun LineChart(chart: Chart, compact: Boolean = false) {
     val colors = LocalColors.current
     val strings = LocalStrings.current
     val measurer = rememberTextMeasurer()
     var cursor by remember(chart) { mutableStateOf<ChartPoint?>(null) }
     val points = remember(chart) { chart.points }
-    Card {
+    Group(compact) {
         Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
             Text(chart.title, color = colors.text, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
             Text(chart.unit, color = colors.text3, style = MaterialTheme.typography.bodySmall)
@@ -234,7 +285,7 @@ fun LineChart(chart: Chart) {
         val empty = chart.empty
         if (empty != null) {
             Note(empty, modifier = Modifier.padding(bottom = 12.dp))
-            return@Card
+            return@Group
         }
         val reading = cursor?.let {
             strings.t("mobile.perf.point", "value" to chart.format(it.value, false), "time" to Charts.pointLabel(it.ts, chart.to - chart.from))

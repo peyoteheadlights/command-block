@@ -8,6 +8,8 @@ struct Said: Equatable {
     let text: String
     let good: Bool
     var undo = false
+    /// New for every message, so the same words said twice still count as new.
+    let stamp = UUID()
 }
 
 /// A restore waiting for "yes": the backup and what the agent says will happen.
@@ -596,6 +598,11 @@ final class WorldPages {
         await loadSeries(storage: true, kept: nil)
         // Last: it can take a few seconds while the PC asks Tailscale.
         await read(\.health) { client, id in try await client.serverHealth(serverId: id) }
+    }
+
+    /// The numbers and graphs alone, without the slow disk and health checks.
+    func loadNumbers() async {
+        await loadSeries(storage: false, kept: performance.value?.storage)
     }
 
     /// Only the graphs change with the range: the disk use and the health

@@ -37,7 +37,8 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         // No screenshots, and a blank card in the app switcher.
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
-        open(intent)
+        // After a rotation the link was already followed.
+        if (savedInstanceState == null) open(intent)
         setContent {
             val shared = vm.shared
             val technical = vm.technical
@@ -80,7 +81,10 @@ class MainActivity : FragmentActivity() {
     /** A shortcut, the widget or an alert can name a server to open, and
      * Modrinth's sign-in comes back as mcsc://modrinth. */
     private fun open(intent: Intent?) {
-        intent?.getStringExtra(EXTRA_SERVER)?.let { vm.pendingServer = it }
+        intent?.getStringExtra(EXTRA_SERVER)?.let {
+            vm.pendingPage = intent.getStringExtra(EXTRA_PAGE)
+            vm.pendingServer = it
+        }
         // Sign in with Modrinth: the Mods screen hands the code to the PC.
         intent?.data?.takeIf { it.scheme == "mcsc" && it.host == "modrinth" }?.let { vm.modrinthReturn = it.toString() }
     }
@@ -110,5 +114,6 @@ class MainActivity : FragmentActivity() {
 
     companion object {
         const val EXTRA_SERVER = "server"
+        const val EXTRA_PAGE = "page"
     }
 }

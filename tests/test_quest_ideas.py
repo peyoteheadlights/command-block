@@ -91,6 +91,7 @@ def test_suggest_with_no_idea_says_how(agent):  # noqa: F811
         "Say /quests suggest and your quest idea, like /quests suggest Build a lighthouse.",
         "/quests lists the quests here. /quests claim 1 claims quest 1.",
         "/quests suggest and your idea sends a quest idea.",
+        "/quests top shows the leaderboards.",
     ]
     assert ideas(agent) == []
 

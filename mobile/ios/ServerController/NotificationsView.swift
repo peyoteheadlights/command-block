@@ -6,19 +6,34 @@ import SwiftUI
 struct NotificationsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
+    private var compact: Bool { CompactPhone(horizontal: horizontal, vertical: vertical).on }
 
     var body: some View {
+        let palette = model.basePalette(colorScheme)
         NavigationStack {
             List {
+                if compact {
+                    Section {
+                        PageTitle(title: model.t("mobile.tab.notifications"), palette: palette)
+                        if model.alertState.unread > 0 {
+                            Button(model.t("mobile.alerts.mark_read")) {
+                                model.markAllRead()
+                            }
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(palette.accentInk)
+                            .buttonStyle(.plain)
+                            .frame(minHeight: 44)
+                        }
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                }
                 if model.alertState.alerts.isEmpty {
                     Section {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(model.t("mobile.alerts.empty"))
-                            Text(model.t("mobile.alerts.empty_hint"))
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.vertical, 8)
+                        Text(model.t("mobile.notifications.empty"))
+                            .padding(.vertical, 8)
                     }
                 } else {
                     TimelineView(.periodic(from: .now, by: 60)) { context in
@@ -26,10 +41,14 @@ struct NotificationsView: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 Button {
                                     if let id = alert.serverId {
-                                        model.openServer(id)
+                                        model.openServer(id, page: alert.page)
                                     }
                                 } label: {
-                                    AlertRowView(alert: alert, unread: alert.id > model.alertState.readUpTo)
+                                    if compact {
+                                        PhoneAlertRow(alert: alert, unread: alert.id > model.alertState.readUpTo, palette: palette)
+                                    } else {
+                                        AlertRowView(alert: alert, unread: alert.id > model.alertState.readUpTo)
+                                    }
                                 }
                                 .buttonStyle(.plain)
                                 StartRequestButtons(alert: alert, now: context.date.timeIntervalSince1970)
@@ -38,21 +57,83 @@ struct NotificationsView: View {
                     }
                 }
             }
+            .scrollContentBackground(compact ? .hidden : .automatic)
+            .background(compact ? palette.sheet : .clear)
             .refreshable {
                 await model.syncAlerts()
             }
-            .navigationTitle(model.t("mobile.alerts.title"))
+            .navigationTitle(model.t("mobile.tab.notifications"))
+            .navigationBarTitleDisplayMode(compact ? .inline : .automatic)
             .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button(model.t("mobile.alerts.mark_read")) {
-                        model.markAllRead()
+                if compact {
+                    // The big page title says it.
+                    ToolbarItem(placement: .principal) { Color.clear }
+                } else {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button(model.t("mobile.alerts.mark_read")) {
+                            model.markAllRead()
+                        }
+                        .disabled(model.alertState.unread == 0)
                     }
-                    .disabled(model.alertState.unread == 0)
                 }
             }
             .task {
                 await model.syncAlerts()
             }
+        }
+    }
+}
+
+/// An alert on an upright phone: a picture for its kind in its colour, the
+/// desktop's sentence for it (bold while new), and which server and when.
+private struct PhoneAlertRow: View {
+    let alert: AppAlert
+    let unread: Bool
+    let palette: Palette
+
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: picture.icon)
+                .foregroundStyle(picture.color)
+                .frame(width: 24)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Display.alertSentence(model.strings, feed: Bundled.feed, alert))
+                    .fontWeight(unread ? .semibold : .regular)
+                    .foregroundStyle(palette.textPrimary)
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    Text((alert.serverId == nil ? model.t("mobile.alerts.pc") : model.serverName(alert.serverId))
+                        + " · " + Display.ago(model.strings, alert.ts, now: context.date.timeIntervalSince1970))
+                }
+                .font(.footnote)
+                .foregroundStyle(palette.textSecondary)
+            }
+            Spacer(minLength: 0)
+            if unread {
+                Circle()
+                    .fill(palette.accent)
+                    .frame(width: 8, height: 8)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(unread ? model.t("mobile.alerts.new") : "")
+    }
+
+    private var picture: (icon: String, color: Color) {
+        let tone = palette.tone(Display.eventTone(alert.level))
+        switch Display.alertKind(alert.event, level: alert.level) {
+        case .crash: return (CbIcon.fire, palette.danger)
+        case .players: return (CbIcon.players, palette.accentInk)
+        case .backup: return (CbIcon.backup, tone)
+        case .mods: return (CbIcon.mods, tone)
+        case .lock: return (CbIcon.shield, palette.danger)
+        case .warn: return (CbIcon.warn, tone)
+        case .news: return (CbIcon.bell, palette.accentInk)
         }
     }
 }

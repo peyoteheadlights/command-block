@@ -1954,6 +1954,8 @@ public struct GameSetting: Decodable, Equatable, Identifiable, Sendable {
     public var raw: String?
     public var minecraftDefault: String
     public var choices: [String]
+    public var min: Int?
+    public var max: Int?
     public var maxLength: Int?
     /// How many lines the value can have (the MOTD has 2).
     public var lines: Int
@@ -1963,7 +1965,7 @@ public struct GameSetting: Decodable, Equatable, Identifiable, Sendable {
     public var id: String { key }
 
     enum CodingKeys: String, CodingKey {
-        case key, kind, value, set, problem, raw, choices, lines
+        case key, kind, value, set, problem, raw, choices, lines, min, max
         case minecraftDefault = "minecraft_default"
         case maxLength = "max_length"
         case readOnly = "read_only"
@@ -1971,7 +1973,7 @@ public struct GameSetting: Decodable, Equatable, Identifiable, Sendable {
 
     public init(
         key: String, kind: String = "text", value: JSONValue? = nil, set: Bool = false, problem: String? = nil,
-        raw: String? = nil, minecraftDefault: String = "", choices: [String] = [], maxLength: Int? = nil,
+        raw: String? = nil, minecraftDefault: String = "", choices: [String] = [], min: Int? = nil, max: Int? = nil, maxLength: Int? = nil,
         lines: Int = 1, readOnly: String? = nil
     ) {
         self.key = key
@@ -1982,6 +1984,8 @@ public struct GameSetting: Decodable, Equatable, Identifiable, Sendable {
         self.raw = raw
         self.minecraftDefault = minecraftDefault
         self.choices = choices
+        self.min = min
+        self.max = max
         self.maxLength = maxLength
         self.lines = lines
         self.readOnly = readOnly
@@ -1997,6 +2001,8 @@ public struct GameSetting: Decodable, Equatable, Identifiable, Sendable {
         raw = c.maybe(.raw)
         minecraftDefault = c.value(.minecraftDefault, "")
         choices = c.value(.choices, [])
+        min = c.maybe(.min)
+        max = c.maybe(.max)
         maxLength = c.maybe(.maxLength)
         lines = c.value(.lines, 1)
         readOnly = c.maybe(.readOnly)

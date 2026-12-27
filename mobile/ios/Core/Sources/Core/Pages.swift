@@ -123,15 +123,20 @@ public struct ChatLog: Decodable, Equatable, Sendable {
 /// Someone the agent has seen join (the players table).
 public struct KnownPlayer: Decodable, Equatable, Sendable {
     public var username: String
+    public var firstSeen: Double?
     public var lastSeen: Double?
+    public var sessions: Int?
     public var edition: String?
+    public var totalSecondsLive: Double?
     /// From the Companion's last check; empty: none. nil: never checked.
     public var modpackVersion: String?
     public var modpackOk: Int?
 
     enum CodingKeys: String, CodingKey {
-        case username, edition
+        case username, edition, sessions
+        case firstSeen = "first_seen"
         case lastSeen = "last_seen"
+        case totalSecondsLive = "total_seconds_live"
         case modpackVersion = "modpack_version"
         case modpackOk = "modpack_ok"
     }

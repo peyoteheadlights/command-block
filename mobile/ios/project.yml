@@ -101,6 +101,7 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: ServerControllerWidget
+      - path: ServerController/Assets.xcassets  # the logo
       - path: SharedUI
       - path: ../../shared
         type: folder
@@ -139,6 +140,10 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: ServerControllerAlerts
+      - path: ../../shared/strings.json
+        buildPhase: resources
+      - path: ../../shared/feed.json
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.peyoteheadlights.commandblock.alerts

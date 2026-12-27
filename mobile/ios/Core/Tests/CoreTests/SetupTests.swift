@@ -188,6 +188,11 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(Memory.snap(memory, 100), 1024)
         XCTAssertEqual(Memory.snap(memory, 99999), 16384)
         XCTAssertEqual(Memory.snap(memory, 2700), 2560)
+        XCTAssertEqual(Memory.marks(memory), (1...16).map { $0 * 1024 })
+        var odd = memory
+        odd.minMb = 1536
+        odd.totalMb = 3000
+        XCTAssertEqual(Memory.marks(odd), [1536, 2048, 3000])
         XCTAssertEqual(Memory.gb(6144), "6 GB")
         XCTAssertEqual(Memory.gb(1536), "1.5 GB")
         XCTAssertEqual(Memory.nowLine(s, memory), "Now: up to 6 GB. Changes apply on the next start.")

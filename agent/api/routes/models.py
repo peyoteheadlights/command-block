@@ -867,6 +867,12 @@ class NewQuest(BaseModel):
     repeat: Literal["once", "daily", "weekly", "monthly", "yearly"] = "once"
     ends: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     rewards: list[QuestReward] = Field(default_factory=list, max_length=5)
+    # A chain: opens for a player once they finished this quest.
+    after: int | None = Field(None, ge=1)
+    story: str = Field("", max_length=600)
+    choice: bool = False
+    # A server goal: everyone online adds to one total.
+    shared: bool = False
     # Made from a member's /quest suggest: that idea is answered and removed.
     suggestion_id: int | None = None
 
@@ -916,6 +922,18 @@ class MoneySettings(BaseModel):
     name: str | None = Field(None, max_length=40)
     daily_cap: int | None = None
     shop: bool | None = None
+
+
+class BoardSettings(BaseModel):
+    # Left out: stays as it is. agent/leaderboards.py checks each value.
+    names: bool | None = None
+    sidebar: str | None = Field(None, max_length=20)
+    seasons: str | None = Field(None, max_length=20)
+
+
+class SeasonEnd(BaseModel):
+    # The apps ask first in every mode; without confirm nothing ends.
+    confirm: bool = False
 
 
 class MoneySource(BaseModel):

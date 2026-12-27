@@ -19,18 +19,22 @@ struct QuestsView: View {
     let serverId: String
 
     @Environment(AppModel.self) private var model
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
     @State private var ending: Ending?
     @State private var asking: RoleplayAsk?
-    // The idea "Make it" copies into the form.
-    @State private var form = QuestForm()
 
     private var quests: QuestPages { model.pages(serverId).quests }
+    private var compact: Bool { CompactPhone(horizontal: horizontal, vertical: vertical).on }
 
     var body: some View {
         let quests = self.quests
-        ServerFrame(serverId: serverId, title: model.t("page.quests")) { palette in
+        ServerFrame(serverId: serverId, title: compact ? "" : model.t("page.quests")) { palette in
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    if compact {
+                        PageTitle(title: model.t("page.quests"), palette: palette)
+                    }
                     if let problem = quests.problem {
                         ProblemRow(text: problem, palette: palette)
                     }
@@ -40,28 +44,47 @@ struct QuestsView: View {
                     if let problem = quests.page.problem {
                         ProblemCard(problem: problem, palette: palette) { await quests.load() }
                     } else if let page = quests.page.value {
-                        GuideBox(page: page, palette: palette)
-                        SectionTitle(text: model.t("quests.part.quests"), palette: palette)
-                        questsPart(quests, page, palette)
-                        NewQuestCard(quests: quests, page: page, form: $form, palette: palette)
-                        if model.technical && !page.rewards.isEmpty {
-                            SectionTitle(text: model.t("quests.rewards_waiting"), palette: palette)
-                            CardBox(palette: palette) {
-                                ForEach(page.rewards) { reward in
-                                    Hint(text: Community.waitingLine(model.strings, reward, roles: page.roleNames, money: page.money.name), palette: palette)
-                                }
-                            }
+                        if compact {
+                            // The board's order: what waits for the owner first.
+                            claimsPart(quests, page, palette)
+                            questListPart(quests, page, palette)
+                            newLink("quests.new", "quest", palette)
+                            ideasPart(quests, page, palette)
+                        } else {
+                            GuideBox(page: page, palette: palette)
+                            QuestHeading(text: model.t("quests.part.quests"), palette: palette)
+                            questListPart(quests, page, palette)
+                            claimsPart(quests, page, palette)
+                            ideasPart(quests, page, palette)
+                            playerGuide(quests, page.playerGuide, palette)
+                            NewQuestCard(quests: quests, page: page, form: formBinding(quests), palette: palette)
+                            waitingRewards(page, palette)
                         }
                     } else {
                         ProgressView().frame(maxWidth: .infinity)
                     }
-                    SectionTitle(text: model.t("quests.part.events"), palette: palette)
+                    if !compact {
+                        QuestHeading(text: model.t("quests.part.events"), palette: palette)
+                    }
                     if let problem = quests.events.problem {
                         ProblemCard(problem: problem, palette: palette) { await quests.load() }
                     } else if let events = quests.events.value {
                         eventsPart(quests, events, roles: quests.page.value?.roleNames ?? [:], palette)
+                        if compact {
+                            newLink("game_events.new", "event", palette)
+                            pollsPart(quests, events, palette)
+                            newLink("game_events.new_poll", "poll", palette)
+                        } else {
+                            pollsPart(quests, events, palette)
+                            NewEventCard(quests: quests, events: events, page: quests.page.value, palette: palette)
+                            NewPollCard(quests: quests, palette: palette)
+                        }
                     }
                     if let page = quests.page.value {
+                        if compact {
+                            waitingRewards(page, palette)
+                            playerGuide(quests, page.playerGuide, palette)
+                        }
                         RoleplayPart(quests: quests, page: page, palette: palette) { asking = $0 }
                     }
                 }
@@ -94,6 +117,7 @@ struct QuestsView: View {
                         switch ask {
                         case .turnOff(let key, _): run { await $0.turnFeature(key, on: false, $1) }
                         case .moveMoney(let key, let name): run { await $0.moveMoney(key, name: name, $1) }
+                        case .endSeason: run { await $0.endSeason($1) }
                         }
                     }
                     Button(model.t("mobile.common.cancel"), role: .cancel) {}
@@ -102,6 +126,7 @@ struct QuestsView: View {
                     switch ask {
                     case .turnOff: Text(model.t("quests.feature.off_body"))
                     case .moveMoney(_, let name): Text(model.t("quests.money.move_body", ["name": name]))
+                    case .endSeason: Text(model.t("quests.boards.end_body"))
                     }
                 }
             )
@@ -121,6 +146,7 @@ struct QuestsView: View {
         switch ask {
         case .turnOff(_, let name): return model.t("quests.feature.off_title", ["name": name])
         case .moveMoney(_, let name): return model.t("quests.money.move_title", ["name": name])
+        case .endSeason: return model.t("quests.boards.end_title")
         case nil: return ""
         }
     }
@@ -129,19 +155,47 @@ struct QuestsView: View {
         switch ask {
         case .turnOff: return "quests.feature.turn_off"
         case .moveMoney: return "quests.money.move"
+        case .endSeason: return "quests.boards.end"
         }
     }
 
     // MARK: - Quests
 
+    /// A big "New ..." button that opens its form as its own page.
+    private func newLink(_ key: String, _ which: String, _ palette: Palette) -> some View {
+        NavigationLink(value: ServerRoute.newQuest(serverId, which)) {
+            Label(model.t(key), systemImage: CbIcon.plus)
+        }
+        .buttonStyle(CbButtonStyle(kind: .primary, palette: palette, big: true))
+    }
+
+    /// Copies an idea into the new quest; on upright phones its page opens too.
+    private func fill(_ quests: QuestPages, _ change: (inout QuestForm) -> Void) {
+        change(&quests.form)
+        if compact { model.serversPath.append(.newQuest(serverId, "quest")) }
+    }
+
     @ViewBuilder
-    private func questsPart(_ quests: QuestPages, _ page: QuestsPage, _ palette: Palette) -> some View {
+    private func waitingRewards(_ page: QuestsPage, _ palette: Palette) -> some View {
+        if model.technical && !page.rewards.isEmpty {
+            QuestHeading(text: model.t("quests.rewards_waiting"), palette: palette)
+            CardBox(palette: palette) {
+                ForEach(page.rewards) { reward in
+                    Hint(text: Community.waitingLine(model.strings, reward, roles: page.roleNames, money: page.money.name), palette: palette)
+                }
+            }
+        }
+    }
+
+    /// The quests going on, then the chains they make.
+    @ViewBuilder
+    private func questListPart(_ quests: QuestPages, _ page: QuestsPage, _ palette: Palette) -> some View {
         let roles = page.roleNames
         let busy = quests.busy != nil
         if !page.bot {
             Hint(text: model.t("quests.no_bot"), palette: palette)
         }
-        SectionTitle(text: model.t("quests.list"), palette: palette)
+        QuestHeading(text: model.t("quests.list"), palette: palette)
         if page.quests.isEmpty {
             EmptyCard(title: model.t("quests.none"), palette: palette)
         }
@@ -154,6 +208,13 @@ struct QuestsView: View {
                 if !quest.details.trimmingCharacters(in: .whitespaces).isEmpty {
                     Hint(text: quest.details, palette: palette)
                 }
+                if !quest.story.isEmpty {
+                    Hint(text: model.t("quests.story_told", ["story": quest.story]), palette: palette)
+                }
+                if let goal = Community.goalLine(model.strings, quest) {
+                    ProgressView(value: Double(min(quest.total ?? 0, quest.count)), total: Double(max(quest.count, 1)))
+                    Hint(text: goal, palette: palette)
+                }
                 Hint(text: Community.membersLine(model.strings, quest), palette: palette)
                 if let paused = quest.paused {
                     Text(hiding: paused).font(.footnote).foregroundStyle(palette.tone(.warning))
@@ -165,8 +226,20 @@ struct QuestsView: View {
                 ], palette: palette)
             }
         }
+        if !page.chains.isEmpty {
+            QuestHeading(text: model.t("quests.chains"), palette: palette)
+            CardBox(palette: palette) {
+                ForEach(page.chains) { step in
+                    Text(hiding: Community.chainLine(model.strings, step)).foregroundStyle(palette.textPrimary)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func claimsPart(_ quests: QuestPages, _ page: QuestsPage, _ palette: Palette) -> some View {
         if !page.claims.isEmpty {
-            SectionTitle(text: model.t("quests.claims"), palette: palette)
+            QuestHeading(text: model.t("quests.claims"), palette: palette)
         }
         ForEach(page.claims) { claim in
             CardBox(palette: palette) {
@@ -181,6 +254,12 @@ struct QuestsView: View {
                 Presses(presses: claimPresses(quests, claim), palette: palette)
             }
         }
+    }
+
+    /// Ideas from players and suggested quests; Make it and Add copy one into the new quest.
+    @ViewBuilder
+    private func ideasPart(_ quests: QuestPages, _ page: QuestsPage, _ palette: Palette) -> some View {
+        let busy = quests.busy != nil
         CardBox(palette: palette) {
             Toggle(model.t("quests.player_ideas"), isOn: Binding(
                 get: { page.playerIdeas },
@@ -189,7 +268,7 @@ struct QuestsView: View {
             .disabled(quests.busy != nil)
         }
         if !page.suggestions.isEmpty {
-            SectionTitle(text: model.t("quests.ideas"), palette: palette)
+            QuestHeading(text: model.t("quests.ideas"), palette: palette)
         }
         ForEach(page.suggestions) { idea in
             CardBox(palette: palette) {
@@ -197,17 +276,21 @@ struct QuestsView: View {
                 Hint(text: model.t("quests.idea_from", ["name": idea.discordName, "details": idea.details]), palette: palette)
                 Presses(presses: [
                     Press(title: model.t("quests.make_it"), enabled: !busy) {
-                        form.title = idea.title
-                        form.details = idea.details
-                        form.suggestionId = idea.id
+                        fill(quests) { form in
+                            form.title = idea.title
+                            form.details = idea.details
+                            form.suggestionId = idea.id
+                        }
                     },
                     Press(title: model.t("quests.turn_down"), enabled: !busy) { run { await $0.turnDown(idea.id, $1) } },
                 ], palette: palette)
             }
         }
         if !page.suggested.isEmpty {
-            SectionTitle(text: model.t("quests.suggested"), palette: palette)
-            Hint(text: model.t("quests.suggested_intro"), palette: palette)
+            QuestHeading(text: model.t("quests.suggested"), palette: palette)
+            if !compact {
+                Hint(text: model.t("quests.suggested_intro"), palette: palette)
+            }
         }
         ForEach(page.suggested) { s in
             CardBox(palette: palette) {
@@ -215,26 +298,29 @@ struct QuestsView: View {
                 Hint(text: model.t("quests.suggested_from", ["name": s.from, "details": s.details]), palette: palette)
                 Presses(presses: [
                     Press(title: model.t("quests.add"), enabled: !busy) {
-                        form.title = s.title
-                        form.details = s.details
-                        form.kind = s.kind
-                        form.goal = s.goal
-                        form.count = s.count
-                        form.repeatEvery = s.repeatEvery
-                        form.suggestionId = nil
+                        fill(quests) { form in
+                            form.title = s.title
+                            form.details = s.details
+                            form.kind = s.kind
+                            form.goal = s.goal
+                            form.count = s.count
+                            form.repeatEvery = s.repeatEvery
+                            form.suggestionId = nil
+                        }
                     },
                     Press(title: model.t("quests.dismiss"), enabled: !busy) { run { await $0.dismissSuggested(s.key, $1) } },
                 ], palette: palette)
             }
         }
-        playerGuide(quests, page.playerGuide, palette)
     }
 
     @ViewBuilder
     private func playerGuide(_ quests: QuestPages, _ guide: PlayerGuide, _ palette: Palette) -> some View {
-        SectionTitle(text: model.t("quests.book.title"), palette: palette)
+        QuestHeading(text: model.t("quests.book.title"), palette: palette)
         CardBox(palette: palette) {
-            Hint(text: model.t("quests.book.intro"), palette: palette)
+            if !compact {
+                Hint(text: model.t("quests.book.intro"), palette: palette)
+            }
             Toggle(model.t("quests.book.on"), isOn: Binding(
                 get: { guide.on },
                 set: { on in Task { await quests.giveGuide(on, model.strings) } }
@@ -270,7 +356,7 @@ struct QuestsView: View {
     @ViewBuilder
     private func eventsPart(_ quests: QuestPages, _ events: EventsPage, roles: [String: String], _ palette: Palette) -> some View {
         let busy = quests.busy != nil
-        SectionTitle(text: model.t("game_events.list"), palette: palette)
+        QuestHeading(text: model.t("game_events.list"), palette: palette)
         if events.events.isEmpty {
             EmptyCard(title: model.t("game_events.none"), palette: palette)
         }
@@ -296,7 +382,12 @@ struct QuestsView: View {
                 }
             }
         }
-        SectionTitle(text: model.t("game_events.polls"), palette: palette)
+    }
+
+    @ViewBuilder
+    private func pollsPart(_ quests: QuestPages, _ events: EventsPage, _ palette: Palette) -> some View {
+        let busy = quests.busy != nil
+        QuestHeading(text: model.t("game_events.polls"), palette: palette)
         if events.polls.isEmpty {
             EmptyCard(title: model.t("game_events.no_polls"), palette: palette)
         }
@@ -312,15 +403,17 @@ struct QuestsView: View {
                 }
             }
         }
-        NewEventCard(quests: quests, events: events, page: quests.page.value, palette: palette)
-        NewPollCard(quests: quests, palette: palette)
     }
 
     /// Who came: ticks, changeable for 7 days after the end; Approve for a list to OK.
     @ViewBuilder
     private func whoCame(_ quests: QuestPages, _ event: GameEvent, _ palette: Palette) -> some View {
         let hint = event.state == "approving" ? "game_events.approve_hint" : "game_events.fix_hint"
-        Hint(text: model.t(event.attendance.isEmpty ? "game_events.nobody" : hint), palette: palette)
+        if event.attendance.isEmpty {
+            Hint(text: model.t("game_events.nobody"), palette: palette)
+        } else if !compact {
+            Hint(text: model.t(hint), palette: palette)
+        }
         ForEach(event.attendance) { person in
             Toggle(Community.personLine(model.strings, person), isOn: Binding(
                 get: { person.attended },
@@ -333,6 +426,10 @@ struct QuestsView: View {
                 Press(title: model.t("game_events.approve"), enabled: quests.busy == nil) { run { await $0.approve(event.id, $1) } },
             ], palette: palette)
         }
+    }
+
+    private func formBinding(_ quests: QuestPages) -> Binding<QuestForm> {
+        Binding(get: { quests.form }, set: { quests.form = $0 })
     }
 
     private func run(_ call: @escaping (QuestPages, Strings) async -> Void) {
@@ -446,6 +543,8 @@ private struct NewQuestCard: View {
     let page: QuestsPage
     @Binding var form: QuestForm
     let palette: Palette
+    var compact = false
+    var onMade: () -> Void = {}
 
     @Environment(AppModel.self) private var model
 
@@ -454,7 +553,9 @@ private struct NewQuestCard: View {
         let kind = kinds.contains(form.kind) ? form.kind : kinds[0]
         let roles = page.roleNames.sorted { $0.value.lowercased() < $1.value.lowercased() }
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(text: model.t("quests.new"), palette: palette)
+            if !compact {
+                QuestHeading(text: model.t("quests.new"), palette: palette)
+            }
             CardBox(palette: palette) {
                 field("quests.title", $form.title, 80)
                 field("quests.details", $form.details, 300)
@@ -462,7 +563,11 @@ private struct NewQuestCard: View {
                     ForEach(kinds, id: \.self) { Text(model.t("quests.kind.\($0)")).tag($0) }
                 }
                 let names = kind == "job" ? page.jobs : kind == "skill" ? page.skills : []
-                Hint(text: Community.goalHint(model.strings, kind: kind, kinds: page.kinds, names: names), palette: palette)
+                if !compact {
+                    Hint(text: Community.goalHint(model.strings, kind: kind, kinds: page.kinds, names: names), palette: palette)
+                } else if !names.isEmpty {
+                    Hint(text: model.t("quests.goal_hint.\(kind)_names", ["names": names.joined(separator: ", ")]), palette: palette)
+                }
                 if Community.needsGoal(kind) {
                     field("quests.goal", $form.goal, 100)
                 }
@@ -472,8 +577,23 @@ private struct NewQuestCard: View {
                 Picker(model.t("quests.repeat"), selection: $form.repeatEvery) {
                     ForEach(Community.REPEATS, id: \.self) { Text(model.t("quests.repeat_pick.\($0)")).tag($0) }
                 }
+                if !form.shared {
+                    Picker(model.t("quests.starts_after"), selection: $form.after) {
+                        Text(model.t("quests.starts_after_none")).tag(Int64?.none)
+                        ForEach(page.quests) { quest in Text(hiding: "\(quest.id). \(quest.title)").tag(Optional(quest.id)) }
+                    }
+                }
+                if form.after != nil {
+                    field("quests.story", $form.story, 300)
+                    Toggle(model.t("quests.choice"), isOn: $form.choice)
+                }
+                if !compact { Hint(text: model.t("quests.chain_hint"), palette: palette) }
+                if form.after == nil {
+                    Toggle(model.t("quests.shared"), isOn: $form.shared)
+                    if !compact { Hint(text: model.t("quests.shared_hint"), palette: palette) }
+                }
                 Text(model.t("quests.rewards_title")).foregroundStyle(palette.textPrimary)
-                Hint(text: model.t("quests.rewards_hint"), palette: palette)
+                if !compact { Hint(text: model.t("quests.rewards_hint"), palette: palette) }
                 if page.bot && !roles.isEmpty {
                     Picker(model.t("quests.reward_role"), selection: $form.roleId) {
                         Text(model.t("quests.reward_none")).tag(String?.none)
@@ -488,9 +608,11 @@ private struct NewQuestCard: View {
                 count("quests.reward_level_xp", $form.levelXp, 0...500)
                 RoleplayRewardFields(page: page, form: $form, palette: palette)
                 field("quests.last_day", $form.lastDay, 10)
-                Text(model.t("mobile.quests.last_day_hint"))
-                    .font(.footnote)
-                    .foregroundStyle(Community.lastDayOk(form.lastDay) ? palette.textSecondary : palette.danger)
+                if !compact || !Community.lastDayOk(form.lastDay) {
+                    Text(model.t("mobile.quests.last_day_hint"))
+                        .font(.footnote)
+                        .foregroundStyle(Community.lastDayOk(form.lastDay) ? palette.textSecondary : palette.danger)
+                }
                 if let problem = quests.formProblem {
                     Text(problem).foregroundStyle(palette.danger)
                 }
@@ -506,11 +628,10 @@ private struct NewQuestCard: View {
                     sent.spell = form.spell.flatMap { page.spells.contains($0) ? $0 : nil }
                     let strings = model.strings
                     Task {
-                        if await quests.make(sent, strings) { form = QuestForm() }
+                        if await quests.make(sent, strings) { form = QuestForm(); onMade() }
                     }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(palette.accentInk)
+                .makeButton(compact, palette)
                 .disabled(quests.busy != nil || form.title.trimmingCharacters(in: .whitespaces).isEmpty || !Community.lastDayOk(form.lastDay))
             }
         }
@@ -529,6 +650,8 @@ private struct NewEventCard: View {
     let events: EventsPage
     let page: QuestsPage?
     let palette: Palette
+    var compact = false
+    var onMade: () -> Void = {}
 
     @Environment(AppModel.self) private var model
     @State private var form = Community.eventForm(now: Date().timeIntervalSince1970)
@@ -537,23 +660,25 @@ private struct NewEventCard: View {
         let kinds = Community.EVENT_KINDS.filter { (events.kinds.isEmpty ? Community.EVENT_KINDS : events.kinds).contains($0) }
         let roles = (page?.roleNames ?? [:]).sorted { $0.value.lowercased() < $1.value.lowercased() }
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(text: model.t("game_events.new"), palette: palette)
+            if !compact {
+                QuestHeading(text: model.t("game_events.new"), palette: palette)
+            }
             CardBox(palette: palette) {
                 field("quests.title", $form.title, 80)
                 field("quests.details", $form.details, 300)
                 Picker(model.t("game_events.kind"), selection: $form.kind) {
                     ForEach(kinds, id: \.self) { Text(model.t("game_events.kind.\($0)")).tag($0) }
                 }
-                Hint(text: Community.eventGoalHint(model.strings, kind: form.kind, kinds: events.kinds), palette: palette)
+                if !compact { Hint(text: Community.eventGoalHint(model.strings, kind: form.kind, kinds: events.kinds), palette: palette) }
                 if form.kind == "advancement" {
                     field("game_events.goal", $form.goal, 100)
                 }
                 field("game_events.starts", $form.starts, 16)
                 field("game_events.ends", $form.ends, 16)
-                Hint(text: model.t("mobile.quests.when_hint"), palette: palette)
+                if !compact { Hint(text: model.t("mobile.quests.when_hint"), palette: palette) }
                 Toggle(model.t("game_events.start_server"), isOn: $form.startServer)
                 Text(model.t("quests.rewards_title")).foregroundStyle(palette.textPrimary)
-                Hint(text: model.t("game_events.rewards_hint"), palette: palette)
+                if !compact { Hint(text: model.t("game_events.rewards_hint"), palette: palette) }
                 if page?.bot == true && !roles.isEmpty {
                     Picker(model.t("quests.reward_role"), selection: $form.roleId) {
                         Text(model.t("quests.reward_none")).tag(String?.none)
@@ -573,11 +698,10 @@ private struct NewEventCard: View {
                     let sent = form
                     let strings = model.strings
                     Task {
-                        if await quests.makeEvent(sent, strings) { form = Community.eventForm(now: Date().timeIntervalSince1970) }
+                        if await quests.makeEvent(sent, strings) { form = Community.eventForm(now: Date().timeIntervalSince1970); onMade() }
                     }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(palette.accentInk)
+                .makeButton(compact, palette)
                 .disabled(quests.busy != nil || form.title.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
@@ -594,21 +718,25 @@ private struct NewEventCard: View {
 private struct NewPollCard: View {
     let quests: QuestPages
     let palette: Palette
+    var compact = false
+    var onMade: () -> Void = {}
 
     @Environment(AppModel.self) private var model
     @State private var form = Community.pollForm(now: Date().timeIntervalSince1970)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(text: model.t("game_events.new_poll"), palette: palette)
+            if !compact {
+                QuestHeading(text: model.t("game_events.new_poll"), palette: palette)
+            }
             CardBox(palette: palette) {
                 FormField(label: model.t("game_events.question"), text: $form.question, max: 150)
                 ForEach(form.answers.indices, id: \.self) { i in
                     FormField(label: model.t("game_events.answer", ["n": i + 1]), text: $form.answers[i], max: 55)
                 }
-                Hint(text: model.t("game_events.answers_hint"), palette: palette)
+                if !compact { Hint(text: model.t("game_events.answers_hint"), palette: palette) }
                 FormField(label: model.t("game_events.closes"), text: $form.closes, max: 16)
-                Hint(text: model.t("mobile.quests.when_hint"), palette: palette)
+                if !compact { Hint(text: model.t("mobile.quests.when_hint"), palette: palette) }
                 if let problem = quests.eventProblem, problem.which == "poll" {
                     Text(problem.text).foregroundStyle(palette.danger)
                 }
@@ -616,14 +744,98 @@ private struct NewPollCard: View {
                     let sent = form
                     let strings = model.strings
                     Task {
-                        if await quests.makePoll(sent, strings) { form = Community.pollForm(now: Date().timeIntervalSince1970) }
+                        if await quests.makePoll(sent, strings) { form = Community.pollForm(now: Date().timeIntervalSince1970); onMade() }
                     }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(palette.accentInk)
+                .makeButton(compact, palette)
                 .disabled(quests.busy != nil || form.question.trimmingCharacters(in: .whitespaces).isEmpty
                     || form.answers.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count < 2)
             }
+        }
+    }
+}
+
+/// New quest, New Community event or New poll (`which` is quest, event or
+/// poll) on its own page, opened from Roleplay and Quests on upright
+/// phones. It goes back once the agent made it.
+struct NewQuestView: View {
+    let serverId: String
+    let which: String
+
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    private var quests: QuestPages { model.pages(serverId).quests }
+
+    var body: some View {
+        let quests = self.quests
+        let title = which == "event" ? "game_events.new" : which == "poll" ? "game_events.new_poll" : "quests.new"
+        ServerFrame(serverId: serverId, title: "") { palette in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    PageTitle(title: model.t(title), palette: palette)
+                    if let problem = quests.problem {
+                        ProblemRow(text: problem, palette: palette)
+                    }
+                    if which == "quest" {
+                        if let problem = quests.page.problem {
+                            ProblemCard(problem: problem, palette: palette) { await quests.load() }
+                        } else if let page = quests.page.value {
+                            NewQuestCard(
+                                quests: quests, page: page,
+                                form: Binding(get: { quests.form }, set: { quests.form = $0 }),
+                                palette: palette, compact: true
+                            ) { dismiss() }
+                        } else {
+                            ProgressView().frame(maxWidth: .infinity)
+                        }
+                    } else if let problem = quests.events.problem {
+                        ProblemCard(problem: problem, palette: palette) { await quests.load() }
+                    } else if let events = quests.events.value {
+                        if which == "event" {
+                            NewEventCard(quests: quests, events: events, page: quests.page.value, palette: palette, compact: true) { dismiss() }
+                        } else {
+                            NewPollCard(quests: quests, palette: palette, compact: true) { dismiss() }
+                        }
+                    } else {
+                        ProgressView().frame(maxWidth: .infinity)
+                    }
+                }
+                .padding(16)
+            }
+        }
+        .toolbar(.hidden, for: .tabBar)
+        .task(id: serverId) {
+            if quests.page.value == nil || quests.events.value == nil { await quests.load() }
+        }
+    }
+}
+
+/// A heading: the paper look's on upright phones, the older one elsewhere.
+struct QuestHeading: View {
+    let text: String
+    let palette: Palette
+
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
+
+    var body: some View {
+        if CompactPhone(horizontal: horizontal, vertical: vertical).on {
+            SectionHeading(text: text, palette: palette)
+        } else {
+            SectionTitle(text: text, palette: palette)
+        }
+    }
+}
+
+private extension View {
+    /// The big paper button on upright phones, the older filled one elsewhere.
+    @ViewBuilder
+    func makeButton(_ compact: Bool, _ palette: Palette) -> some View {
+        if compact {
+            buttonStyle(CbButtonStyle(kind: .primary, palette: palette, big: true))
+        } else {
+            buttonStyle(.borderedProminent).tint(palette.accentInk)
         }
     }
 }

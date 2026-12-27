@@ -18,6 +18,8 @@ struct ServerFrame<Content: View>: View {
         content(palette)
             .scrollContentBackground(.hidden)
             .background(palette.sheet.ignoresSafeArea())
+            // Switches, sliders and pickers in the server's colour.
+            .tint(palette.accentInk)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .binder(current: serverId)
@@ -44,6 +46,30 @@ struct CardBox<Content: View>: View {
                 .strokeBorder(palette.edge, lineWidth: 1.5)
         )
         .shadow(color: .black.opacity(0.08), radius: 3, y: 2)
+    }
+}
+
+/// A card that opens another of the server's pages.
+struct PageLinkCard: View {
+    let title: String
+    let route: ServerRoute
+    let palette: Palette
+
+    var body: some View {
+        NavigationLink(value: route) {
+            CardBox(palette: palette) {
+                HStack {
+                    Text(title)
+                        .foregroundStyle(palette.textPrimary)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(palette.textSecondary)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+        .buttonStyle(.plain)
     }
 }
 

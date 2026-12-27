@@ -548,3 +548,73 @@ def test_mod_used_shows_the_preview_then_moves_after_move_is_pressed(
     assert kwargs["body"] == {"mod": "origins", "card": "c1", "confirm": True}
     swapped({"swapped": {"to": "Origins", "moved": 1, "again": 0, "left": []}})
     assert said == ["Now uses Origins. Data moved for 1 players, 0 players pick again."]
+
+
+def test_a_quest_starts_after_another_and_the_chain_is_shown(qapp, quests_page):
+    window, page, core = quests_page
+    title = named(page, QtWidgets.QLineEdit, "Title")
+    kind = named(page, QtWidgets.QComboBox, "What players do")
+    story = named(page, QtWidgets.QLineEdit, "Story told when it opens (optional)")
+    assert not story.isEnabled()  # only for a quest that starts after another
+    title.setText("Settle in")
+    kind.setCurrentIndex(kind.findData("joins"))
+    button(page, "Make quest").click()
+    wait_for_window(qapp, lambda: "1. Settle in" in shown_text(page))
+    after = named(page, QtWidgets.QComboBox, "Starts after")
+    after.setCurrentIndex(after.findData(1))
+    assert story.isEnabled()
+    title.setText("Build a home")
+    kind.setCurrentIndex(kind.findData("approval"))
+    story.setText("Now make it yours.")
+    button(page, "Make quest").click()
+    wait_for_window(qapp, lambda: "2. Build a home" in shown_text(page))
+    text = shown_text(page)
+    assert "Quest chains" in text and "opens after quest 1" in text
+    assert "Told when it opens: Now make it yours." in text
+    assert story.text() == ""  # the form is empty again
+
+
+def test_a_server_goal_is_made_and_shows_its_shared_bar(qapp, quests_page):
+    window, page, core = quests_page
+    title = named(page, QtWidgets.QLineEdit, "Title")
+    kind = named(page, QtWidgets.QComboBox, "What players do")
+    shared = named(page, QtWidgets.QCheckBox, "Server goal: everyone online works on it together")
+    after = named(page, QtWidgets.QComboBox, "Starts after")
+    title.setText("Mine iron together")
+    kind.setCurrentIndex(kind.findData("joins"))
+    shared.setChecked(True)
+    assert not after.isEnabled()  # a server goal can't wait for another quest
+    button(page, "Make quest").click()
+    wait_for_window(qapp, lambda: "1. Mine iron together" in shown_text(page))
+    assert "server goal" in shown_text(page)
+    bar = next(
+        b
+        for b in page.findChildren(QtWidgets.QProgressBar)
+        if b.accessibleName().startswith("Together")
+    )
+    assert bar.value() == 0 and bar.text() == "Together: 0 of 1 (0 helping)"
+    assert not shared.isChecked() and after.isEnabled()  # the form is empty again
+
+
+def test_leaderboards_are_saved_and_a_season_ended_after_a_yes(qapp, quests_page):
+    window, page, core = quests_page
+    wait_for_window(qapp, lambda: "Season 1, started" in shown_text(page))
+    assert "Quests done: Nobody yet this season." in shown_text(page)
+    assert "Turn on Money in Roleplay features" in shown_text(page)  # Coins earned
+    names = page.boards_names
+    seasons = named(page, QtWidgets.QComboBox, "When a season ends")
+    names.setChecked(False)
+    seasons.setCurrentIndex(seasons.findData("monthly"))
+    button(page, "Save leaderboard settings").click()
+    wait_for_window(qapp, lambda: core.db.query_one("SELECT * FROM board_settings"))
+    saved = core.db.query_one("SELECT names, seasons FROM board_settings")
+    assert dict(saved) == {"names": 0, "seasons": "monthly"}
+    asked = []
+    window.confirm = lambda title, body, yes: asked.append(title) and False
+    button(page, "End season").click()
+    assert asked == ["End this season now?"]
+    assert "Season 1, started" in shown_text(page)  # no yes, nothing ended
+    window.confirm = lambda title, body, yes: True
+    button(page, "End season").click()
+    wait_for_window(qapp, lambda: "Season 2, started" in shown_text(page))
+    assert "Season 1: no winners" in shown_text(page)
