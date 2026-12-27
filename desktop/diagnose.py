@@ -138,7 +138,7 @@ class DiagnoseWindow(QDialog):
         self.status.setText(str(exc))
         self.again.show()
 
-    def show_result(self, result: dict | None) -> None:
+    def show_result(self, result: dict | None) -> None:  # noqa: C901
         if not result:
             return
         if result.get("mods") and not self.headlessmc.account.isVisible():

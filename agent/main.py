@@ -505,7 +505,7 @@ def main(argv: list[str] | None = None) -> int:
     return code
 
 
-def _main(argv: list[str] | None = None) -> int:
+def _main(argv: list[str] | None = None) -> int:  # noqa: C901
     args = build_parser().parse_args(argv)
     try:
         config = Config.load(args.config, args.env)

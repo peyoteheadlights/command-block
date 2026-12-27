@@ -479,7 +479,7 @@ def file_path(ctx: ServerContext, token: str) -> Path:
     return _file(ctx, token)
 
 
-async def make(
+async def make(  # noqa: C901
     ctx: ServerContext,
     name: str,
     version: str,

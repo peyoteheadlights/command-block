@@ -553,7 +553,7 @@ class Listener:
         self.server, self._others = None, []
 
     # -- one connection ------------------------------------------------------
-    async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:  # noqa: C901
         peer = writer.get_extra_info("peername") or ("0.0.0.0", 0)
         src: tuple[str, int] = (plain(peer[0]), int(peer[1]))
         key, counted = "", ""

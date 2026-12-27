@@ -21,7 +21,7 @@ OUT = ROOT / "ui-shots" / "desktop"
 PASSWORD = "pictures only, not a real password"
 
 
-def main() -> int:
+def main() -> int:  # noqa: C901
     if sys.platform not in ("win32", "darwin") and not os.environ.get("DISPLAY"):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from fastapi.testclient import TestClient

@@ -207,7 +207,7 @@ def _count(names: set[str], found: dict[str, Any]) -> tuple[str | None, int, int
         and n.count("/") == 1
         and n.lower().endswith(".jar")
     )
-    root = "worlds/" if type_id == "bedrock" else ""
+    root = f"{server_type.world_root}/" if server_type and server_type.world_root else ""
     depth = root.count("/") + 1
     worlds = {
         n.rsplit("/", 1)[0]
@@ -244,7 +244,7 @@ def _found(source: str, path: Path, names: set[str], read, size: int) -> Found:
         )
     elif (
         not result.needs_install
-        and type_id not in ("forge", "neoforge", "bedrock")
+        and (not type_id or servertypes.get(type_id).launch == "jar")
         and not (result.jars or result.jar)
     ):
         result.problem = "There's no server jar in it, so this isn't a server folder."
@@ -405,7 +405,7 @@ def _fix_port(
     return free, f"It didn't set a port, so it uses port {free}."
 
 
-async def bring_in(
+async def bring_in(  # noqa: C901
     core: AgentCore,
     *,
     path: str,
@@ -616,7 +616,7 @@ async def bring_back(
     version = (minecraft or row.get("minecraft") or "").strip()
     if not version:
         raise BringInError("Pick the Minecraft version it ran: its copies don't say.")
-    if row["type"] == "bedrock":
+    if servertypes.get(row["type"]).edition == "bedrock":
         from .servertypes import bedrock
 
         bedrock.accept_terms(core.db, user)

@@ -56,7 +56,7 @@ async def _send(ws: WebSocket, payload: dict) -> None:
 
 
 @ws_router.websocket("/ws")
-async def websocket_endpoint(ws: WebSocket) -> None:
+async def websocket_endpoint(ws: WebSocket) -> None:  # noqa: C901
     core = getattr(ws.app.state, "core", None)
     if core is None:  # pragma: no cover
         await ws.close(code=1013)

@@ -162,7 +162,7 @@ async def refresh(ctx: ServerContext, about: str, mod_ids: set[str] | None) -> N
 
 
 # ---------------------------------------------------------------- check
-async def check_fit(
+async def check_fit(  # noqa: C901
     ctx: ServerContext, about: str, mod_ids: set[str] | None = None
 ) -> dict[str, Any]:
     """``mod_ids`` None: everything (after a version change); otherwise the

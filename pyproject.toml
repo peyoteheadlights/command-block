@@ -71,6 +71,8 @@ select = [
     "B",       # bugbear
     "UP",      # pyupgrade
     "ASYNC",   # blocking calls in async code
+    "RUF006",  # a background task nobody keeps can vanish halfway
+    "C901",    # functions with too many branches, see mccabe below
     "RUF100",  # unused noqa
     "TID251",  # banned calls, see banned-api below
 ]
@@ -80,6 +82,12 @@ ignore = [
     "ASYNC240", # quick pathlib checks; real disk work already runs in threads
     "UP042",    # StrEnum changes str() of the server states
 ]
+
+# Functions over this limit from before the rule carry "noqa: C901". Split them
+# when their code is next changed. RUF100 then asks for the noqa to go. Never
+# add one.
+[tool.ruff.lint.mccabe]
+max-complexity = 20
 
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = [
@@ -95,15 +103,15 @@ extend-immutable-calls = [
 # Only the actions listed in per-file-ignores below may, and each one starts
 # from something the user clicked (or is the server itself).
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
-"subprocess".msg = "Starts a program on the user's PC. House rule: only clicked actions (and the server itself) may, and they live only in the files listed under per-file-ignores in pyproject.toml. Fix the root cause: call one of those files. Don't add a noqa or a new entry there without asking Mark."
-"asyncio.create_subprocess_exec".msg = "Starts a program on the user's PC. House rule: only clicked actions (and the server itself) may, and they live only in the files listed under per-file-ignores in pyproject.toml. Fix the root cause: call one of those files. Don't add a noqa or a new entry there without asking Mark."
+"subprocess".msg = "Starts a program on the user's PC. House rule: only clicked actions (and the server itself) may, and they live only in the files listed under per-file-ignores in pyproject.toml. Fix the root cause: call one of those files. Don't add a noqa or a new entry there."
+"asyncio.create_subprocess_exec".msg = "Starts a program on the user's PC. House rule: only clicked actions (and the server itself) may, and they live only in the files listed under per-file-ignores in pyproject.toml. Fix the root cause: call one of those files. Don't add a noqa or a new entry there."
 "asyncio.create_subprocess_shell".msg = "Never run a shell (house rule). Fix the root cause: pass an argument list to one of the files listed under per-file-ignores in pyproject.toml. Don't add a noqa."
 "os.system".msg = "Never run a shell (house rule). Fix the root cause: pass an argument list to one of the files listed under per-file-ignores in pyproject.toml. Don't add a noqa."
 "os.popen".msg = "Never run a shell (house rule). Fix the root cause: pass an argument list to one of the files listed under per-file-ignores in pyproject.toml. Don't add a noqa."
 "os.startfile".msg = "Opens a program on the user's PC (house rule: only clicked actions may). Fix the root cause: in the desktop app use QDesktopServices.openUrl from a button. Don't add a noqa."
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["B011", "TID251"]  # tests start fake servers; tests/ruff.toml has their own bans
+"tests/**" = ["B011", "C901", "TID251"]  # tests start fake servers; tests/ruff.toml has their own bans
 "scripts/**" = ["TID251"]  # build and CI scripts, never shipped to the user's PC
 # The only shipped files allowed to start programs (TID251): the server
 # itself, checks the agent needs, and actions the user clicks.
@@ -177,4 +185,16 @@ ignore_imports = [
     "desktop.self_update -> agent.signing",
     "desktop.self_update -> agent.updates",
     "desktop.wake -> agent.wake",
+]
+
+[[tool.importlinter.contracts]]
+name = "Only agent/main.py loads the API: calls go from the API to the server logic, never back up. Fix the root cause: move the shared code below agent/api/."
+type = "protected"
+protected_modules = ["agent.api"]
+allowed_importers = ["agent.main"]
+ignore_imports = [
+    # Known exception from before this rule: require() needs the sign-in check.
+    # Move it to agent/api/deps.py when the routes' signatures are next
+    # changed, then delete the line. Never add one.
+    "agent.security.permissions -> agent.api.deps",
 ]

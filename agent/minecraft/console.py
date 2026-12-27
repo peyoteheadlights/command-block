@@ -358,7 +358,7 @@ def bedrock_signals(line: ConsoleLine) -> ParsedSignals:
     return sig
 
 
-def extract_signals(line: ConsoleLine, dialect: str = "java") -> ParsedSignals:
+def extract_signals(line: ConsoleLine, dialect: str = "java") -> ParsedSignals:  # noqa: C901
     if dialect == "bedrock":
         return bedrock_signals(line)
     sig = ParsedSignals()

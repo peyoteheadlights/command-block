@@ -248,7 +248,7 @@ async def _take_off(core, server_id: str, folder: Path, existed: bool, user: str
         shutil.rmtree(folder, ignore_errors=True)
 
 
-async def create_server(
+async def create_server(  # noqa: C901
     core: AgentCore,
     *,
     name: str,

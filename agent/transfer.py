@@ -488,7 +488,7 @@ def _insert(db, table: str, row: dict[str, Any], drop: tuple[str, ...] = ("id",)
     db.execute(f"INSERT OR IGNORE INTO {table} ({names}) VALUES ({marks})", tuple(keep.values()))
 
 
-def import_all(
+def import_all(  # noqa: C901
     path: Path,
     servers_root: Path,
     config_path: Path,
