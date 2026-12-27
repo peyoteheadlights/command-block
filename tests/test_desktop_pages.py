@@ -629,6 +629,20 @@ def test_the_crashes_filter_shows_what_the_analyzer_found(qapp, agent_http):
     wait_for(qapp, lambda: "java.lang.OutOfMemoryError" in shown_text(page))
 
 
+def test_open_crash_details_stay_open_when_the_list_loads_again(qapp, agent_http):
+    add_crash(agent_http, "likely", "WorldChunkError")
+    window = signed_in_on(qapp, agent_http)
+    window.open_activity(crashes=True)
+    page = window.server_screen.page
+    wait_for(qapp, lambda: buttons_named(page, "Details"))
+    before = button(page, "Details")
+    before.click()
+    page.changed()  # what the window does when something happens on the server
+    wait_for(qapp, lambda: before not in page.findChildren(type(before)))
+    wait_for(qapp, lambda: "line one from the log" in shown_text(page))
+    assert buttons_named(page, "Hide details")
+
+
 def test_an_unclear_crash_says_what_was_found_and_offers_help(qapp, agent_http):
     add_crash(agent_http, "possible", "WorldChunkError")
     window = signed_in_on(qapp, agent_http)
