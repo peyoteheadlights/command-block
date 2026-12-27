@@ -54,7 +54,7 @@ a = Analysis(  # noqa: F821
     pathex=[str(ROOT)],
     datas=datas,
     hiddenimports=hidden,
-    excludes=["tkinter", "pytest", "mypy", "ruff", "PySide6.QtNetwork", "PySide6.QtQml",
+    excludes=["tests", "scripts", "tkinter", "pytest", "mypy", "ruff", "PySide6.QtNetwork", "PySide6.QtQml",
               "PySide6.QtQuick", "PySide6.QtOpenGL", "PySide6.QtPdf"],
     noarchive=False,
 )

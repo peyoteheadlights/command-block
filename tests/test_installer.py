@@ -1046,6 +1046,14 @@ def test_the_setup_file_checks_every_file_it_unpacks(tmp_path):
         bootstrap.unpack(archive, listed, tmp_path / "again")
 
 
+def test_the_setup_file_carries_no_tests_or_build_scripts(tmp_path):
+    from scripts.build_installer import make_payload
+
+    (tmp_path / "CommandBlock" / "_internal" / "tests").mkdir(parents=True)
+    with pytest.raises(SystemExit, match="must not ship: _internal/tests"):
+        make_payload(tmp_path / "CommandBlock", tmp_path / "payload")
+
+
 def test_the_setup_file_refuses_paths_outside_its_folder(tmp_path):
     import zipfile
 
