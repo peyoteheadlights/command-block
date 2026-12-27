@@ -160,7 +160,7 @@ fun QuestsScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onNew: 
             if (vm.technical && page.rewards.isNotEmpty()) item { WaitingRewards(vm, page) }
             playerGuide(quests, page.playerGuide)
         }
-        if (page != null) roleplayPart(vm, quests, page, onAsk = { asking = it })
+        if (page != null) roleplayPart(vm, quests, page, compact, onAsk = { asking = it })
     }
 }
 

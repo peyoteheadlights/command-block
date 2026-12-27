@@ -202,7 +202,7 @@ fun PageTitle(title: String, sub: String? = null) {
                 heading()
                 // For TalkBack, which can't pull the band: the top view as an action.
                 if (binder != null) {
-                    customActions = listOf(CustomAccessibilityAction(servers) { binder.show(true) })
+                    customActions = listOf(CustomAccessibilityAction(servers) { binder.show(true); true })
                 }
             },
         )

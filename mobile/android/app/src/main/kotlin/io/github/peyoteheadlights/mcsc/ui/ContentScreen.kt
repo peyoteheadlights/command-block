@@ -24,6 +24,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Switch
 import androidx.compose.material3.OutlinedTextField
@@ -529,6 +530,7 @@ private fun ModRow(vm: AppViewModel, content: ContentPages, mod: Mod, changes: C
 }
 
 /** One mod's sheet: what it is, Update, Turn off, who needs it, Remove, and the versions kept to go back to. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ModSheet(vm: AppViewModel, content: ContentPages, mod: Mod, ask: (ContentAsk) -> Unit, onDismiss: () -> Unit) {
     val strings = vm.strings

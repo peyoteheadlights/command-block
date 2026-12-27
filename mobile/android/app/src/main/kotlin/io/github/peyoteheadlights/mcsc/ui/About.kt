@@ -42,9 +42,10 @@ fun AboutScreen(vm: AppViewModel, onBack: () -> Unit, onHelp: () -> Unit) {
     if (showing == "licenses") return LicensesScreen(onBack = { showing = null })
 
     SettingsPage(t("mobile.about.title"), onBack) { padding ->
+        val compact = compactPhone()
         LazyColumn(contentPadding = ScreenPadding, modifier = Modifier.padding(padding).fillMaxSize()) {
-            if (compactPhone()) item { PageTitle(t("mobile.about.title")) }
-            if (compactPhone()) item {
+            if (compact) item { PageTitle(t("mobile.about.title")) }
+            if (compact) item {
                 Image(
                     painterResource(R.drawable.ic_launcher_logo),
                     contentDescription = null,
@@ -60,7 +61,7 @@ fun AboutScreen(vm: AppViewModel, onBack: () -> Unit, onHelp: () -> Unit) {
                 )
             }
             item { Note(t("mobile.about.version", "version" to vm.shared.appVersion)) }
-            if (!compactPhone()) item { Note(t("mobile.about.free")) }
+            if (!compact) item { Note(t("mobile.about.free")) }
             item { Heading(t("mobile.about.help")) }
             item {
                 Panel(compactPhone()) {
@@ -139,8 +140,9 @@ private val HELP = listOf("pairing", "unreachable", "certificate", "alerts", "si
 fun HelpScreen(onBack: () -> Unit) {
     val colors = LocalColors.current
     SettingsPage(t("mobile.about.help"), onBack) { padding ->
+        val compact = compactPhone()
         LazyColumn(contentPadding = ScreenPadding, modifier = Modifier.padding(padding).fillMaxSize()) {
-            if (compactPhone()) item { PageTitle(t("mobile.about.help")) }
+            if (compact) item { PageTitle(t("mobile.about.help")) }
             items(HELP) { topic ->
                 Heading(t("mobile.help.${topic}_title"))
                 Panel(compactPhone()) { Text(t("mobile.help.${topic}_body"), color = colors.text, modifier = Modifier.padding(16.dp)) }
@@ -154,8 +156,9 @@ private fun PrivacyScreen(onBack: () -> Unit) {
     val colors = LocalColors.current
     val context = LocalContext.current
     SettingsPage(t("mobile.about.privacy"), onBack) { padding ->
+        val compact = compactPhone()
         LazyColumn(contentPadding = ScreenPadding, modifier = Modifier.padding(padding).fillMaxSize()) {
-            if (compactPhone()) item { PageTitle(t("mobile.about.privacy")) }
+            if (compact) item { PageTitle(t("mobile.about.privacy")) }
             item { Card(Modifier.padding(top = 8.dp)) { Text(t("mobile.privacy.body"), color = colors.text, modifier = Modifier.padding(16.dp)) } }
             item { Card(Modifier.padding(top = 8.dp)) { Item(t("mobile.privacy.full"), onClick = { openLink(context, Links.PRIVACY) }, external = true) } }
         }
@@ -176,9 +179,10 @@ private fun LicensesScreen(onBack: () -> Unit) {
         AgentJson.decodeFromString(ListSerializer(License.serializer()), text)
     }
     SettingsPage(t("mobile.about.licenses"), onBack) { padding ->
+        val compact = compactPhone()
         LazyColumn(contentPadding = ScreenPadding, modifier = Modifier.padding(padding).fillMaxSize()) {
-            if (compactPhone()) item { PageTitle(t("mobile.about.licenses")) }
-            if (!compactPhone()) item { Note(t("mobile.about.licenses_lead")) }
+            if (compact) item { PageTitle(t("mobile.about.licenses")) }
+            if (!compact) item { Note(t("mobile.about.licenses_lead")) }
             item {
                 Panel(compactPhone()) {
                     for (entry in licenses) {

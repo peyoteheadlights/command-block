@@ -619,8 +619,9 @@ fun YourPcsScreen(vm: AppViewModel, onBack: () -> Unit) {
         vm.elsewhere.load(now = true)
     }
     SettingsPage(t("desktop.pcs.title"), onBack) { padding ->
+        val compact = compactPhone()
         LazyColumn(contentPadding = ScreenPadding, verticalArrangement = Gap, modifier = Modifier.padding(padding).fillMaxSize()) {
-            if (compactPhone()) item { PageTitle(t("desktop.pcs.title")) }
+            if (compact) item { PageTitle(t("desktop.pcs.title")) }
             item { SavedPulse(pages.said) }
             val pcs = vm.elsewhere.pcs.pcs
             if (pcs.isNotEmpty()) {

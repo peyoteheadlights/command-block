@@ -159,8 +159,9 @@ fun DiscordScreen(vm: AppViewModel, onBack: () -> Unit) {
         )
     }
     SettingsPage(t("discord.title"), onBack) { padding ->
+        val compact = compactPhone()
         LazyColumn(contentPadding = ScreenPadding, modifier = Modifier.padding(padding).fillMaxSize()) {
-            if (compactPhone()) item { PageTitle(t("discord.title")) }
+            if (compact) item { PageTitle(t("discord.title")) }
             pages.status.problem?.let { item { ProblemNote(it, onRetry = pages::load) } }
             item { if (compactPhone()) SavedPulse(pages.said) else SaidNote(pages.said) }
             if (status == null) {

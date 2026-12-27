@@ -152,7 +152,7 @@ fun ServersScreen(
                     }
                     for ((group, rows) in grouped) {
                         if (grouped.size > 1 || group.isNotEmpty()) {
-                            val name = group.ifEmpty { t("servers.no_group") }
+                            val name = group.ifEmpty { vm.strings.t("servers.no_group") }
                             item(key = "group:$group") { if (compact) SectionHeading(name) else SectionTitle(name) }
                         }
                         val ids = rows.map { it.id }

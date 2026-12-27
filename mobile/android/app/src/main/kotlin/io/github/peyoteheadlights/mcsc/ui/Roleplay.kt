@@ -32,14 +32,14 @@ internal sealed interface RoleplayAsk {
  * the mods it can use, then Money, Boss events, titles, the leaderboards,
  * Races and character cards for the features that are on.
  */
-internal fun LazyListScope.roleplayPart(vm: AppViewModel, quests: QuestPages, page: QuestsPage, onAsk: (RoleplayAsk) -> Unit) {
+internal fun LazyListScope.roleplayPart(vm: AppViewModel, quests: QuestPages, page: QuestsPage, compact: Boolean, onAsk: (RoleplayAsk) -> Unit) {
     val busy = quests.busy != null
     item { Heading(t("quests.part.roleplay")) }
-    if (!compactPhone()) item { Note(t("quests.features"), color = LocalColors.current.text3) }
+    if (!compact) item { Note(t("quests.features"), color = LocalColors.current.text3) }
     if (page.sets.isNotEmpty()) {
         item {
             Card {
-                if (!compactPhone()) Note(t("quests.sets.intro"), color = LocalColors.current.text3)
+                if (!compact) Note(t("quests.sets.intro"), color = LocalColors.current.text3)
                 val locked = page.features.any { it.locked != null }
                 for (set in page.sets) {
                     Item(set.name, subtitle = set.sentence.ifBlank { null })

@@ -169,7 +169,7 @@ private fun LazyListScope.nowCard(vm: AppViewModel, data: Performance, compact: 
         val limit = data.memoryLimitMb
         val serverMemory = Display.memory(c.procRamMb)
         // The notes under a value say what it counts; upright phones leave them out.
-        val note = { key: String -> if (compact) null else t(key) }
+        val note: @Composable (String) -> String? = { key -> if (compact) null else t(key) }
         Group(compact) {
             Item(t("perf.pc_cpu"), subtitle = note("perf.pc_cpu_note"), trailing = { Value(Display.pct(strings, c.cpuPercent)) })
             Item(t("perf.server_cpu"), subtitle = note("perf.server_cpu_note"), trailing = { Value(Display.pct(strings, c.processCpuPercent)) })

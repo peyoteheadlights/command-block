@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -227,6 +228,7 @@ private fun DownloadingNote(vm: AppViewModel, name: String, done: Long, size: Lo
  * every point the world can go back to, the second copy and the worlds.
  * On phones the world route opens this page scrolled to Restore world.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BackupsPage(
     vm: AppViewModel,
@@ -411,6 +413,7 @@ private fun BackupRow(vm: AppViewModel, backup: Backup, busy: String?, canRestor
 }
 
 /** One backup's other buttons, under its date: Check, Download, a second copy, Keep, Open as a server, Delete. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BackupSheet(vm: AppViewModel, backup: Backup, offsite: Offsite?, busy: String?, onDismiss: () -> Unit, press: (String) -> Unit) {
     val strings = vm.strings
@@ -456,6 +459,7 @@ private fun BackupSheet(vm: AppViewModel, backup: Backup, offsite: Offsite?, bus
 }
 
 /** Restore backup? as a sheet: when and how big, what the agent will do, "start the server after", then yes or no. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RestoreSheet(vm: AppViewModel, backup: Backup, willHappen: List<String>, onRestore: (Boolean) -> Unit, onDismiss: () -> Unit) {
     val strings = vm.strings

@@ -548,7 +548,7 @@ fun PlayersAndChatScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit)
                     )
                 }
             }
-            ListGroup(rows = rows.ifEmpty { listOf { ListRow(t("players.none")) } })
+            ListGroup(rows = rows.ifEmpty { listOf(@Composable { ListRow(t("players.none")) }) })
         }
         pages.hours?.let { hours -> item { HoursCard(vm, hours) } }
     }
@@ -596,7 +596,7 @@ private fun LazyListScope.onlineGroup(vm: AppViewModel, pages: ServerPages, page
 }
 
 /** One player: who they are, what is known about them, and their buttons. Ban asks first. */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun PlayerSheet(
     vm: AppViewModel,

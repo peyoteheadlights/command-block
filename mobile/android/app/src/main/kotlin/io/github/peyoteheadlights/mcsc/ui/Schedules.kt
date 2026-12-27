@@ -54,12 +54,13 @@ fun SchedulesScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onAd
     val world = vm.pages(serverId).world
     val strings = vm.strings
     val canManage = vm.canDo(Permissions.SCHEDULES_MANAGE)
+    val compact = compactPhone()
     var deleting by remember { mutableStateOf<Schedule?>(null) }
     LaunchedEffect(serverId) { world.loadSchedules() }
 
     ServerFrame(
         vm, serverId,
-        title = if (compactPhone()) "" else t("page.schedules"),
+        title = if (compact) "" else t("page.schedules"),
         onBack = onBack,
         refreshing = false,
         onRefresh = world::loadSchedules,
@@ -92,7 +93,7 @@ fun SchedulesScreen(vm: AppViewModel, serverId: String, onBack: () -> Unit, onAd
         val read = world.schedules
         val tasks = read.value?.tasks.orEmpty()
         val busy = world.busy
-        if (compactPhone()) {
+        if (compact) {
             item { PageTitle(t("page.schedules")) }
             item { SaidNote(world.said) }
             emptyOrProblem(Read(read.value?.schedules, read.problem, read.loading), "schedules.none", onRetry = world::loadSchedules)
@@ -286,12 +287,13 @@ private fun AddSchedule(
                 modifier = Modifier.selectableGroup(),
                 rows = Schedules.kinds(strings.technical).map { option ->
                     @Composable {
+                        val label = t(Schedules.kindKey(option))
                         Box(
                             Modifier
                                 .selectable(selected = kind == option, role = Role.RadioButton) { kind = option }
-                                .clearAndSetSemantics { contentDescription = t(Schedules.kindKey(option)) },
+                                .clearAndSetSemantics { contentDescription = label },
                         ) {
-                            ListRow(t(Schedules.kindKey(option)), trailing = { RadioButton(selected = kind == option, onClick = null) })
+                            ListRow(label, trailing = { RadioButton(selected = kind == option, onClick = null) })
                         }
                     }
                 },

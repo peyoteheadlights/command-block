@@ -220,9 +220,10 @@ fun ModeratorsScreen(vm: AppViewModel, onBack: () -> Unit, onOpen: (String) -> U
     val now = rememberNow()
     LaunchedEffect(Unit) { pages.load() }
     SettingsPage(t("mobile.mod.title"), onBack) { padding ->
+        val compact = compactPhone()
         LazyColumn(contentPadding = ScreenPadding, modifier = Modifier.padding(padding).fillMaxSize()) {
-            if (compactPhone()) item { PageTitle(t("mobile.mod.title")) }
-            if (!compactPhone()) item { Note(t("mobile.mod.lead")) }
+            if (compact) item { PageTitle(t("mobile.mod.title")) }
+            if (!compact) item { Note(t("mobile.mod.lead")) }
             pages.list.problem?.let { item { ProblemNote(it, onRetry = pages::load) } }
             val list = pages.list.value
             if (list != null) {
@@ -271,8 +272,9 @@ fun AddModeratorScreen(vm: AppViewModel, onBack: () -> Unit, onAdded: (String) -
     val ready = list != null && nameOk && (all || picked.isNotEmpty()) && pages.busy == null
 
     SettingsPage(t("mobile.mod.add"), onBack) { padding ->
+        val compact = compactPhone()
         LazyColumn(contentPadding = ScreenPadding, modifier = Modifier.padding(padding).fillMaxSize()) {
-            if (compactPhone()) item { PageTitle(t("mobile.mod.add")) }
+            if (compact) item { PageTitle(t("mobile.mod.add")) }
             item {
                 OutlinedTextField(
                     value = name,
@@ -354,8 +356,9 @@ fun ModeratorScreen(vm: AppViewModel, name: String, onBack: () -> Unit, onServer
     val mod = pages.moderator(name)
 
     SettingsPage(name, onBack) { padding ->
+        val compact = compactPhone()
         LazyColumn(contentPadding = ScreenPadding, modifier = Modifier.padding(padding).fillMaxSize()) {
-            if (compactPhone()) item { PageTitle(name) }
+            if (compact) item { PageTitle(name) }
             pages.list.problem?.let { item { ProblemNote(it, onRetry = pages::load) } }
             item { if (compactPhone()) SavedPulse(pages.said) else SaidNote(pages.said) }
             if (list != null && mod != null) {
@@ -477,9 +480,10 @@ fun ModeratorServerScreen(vm: AppViewModel, name: String, serverId: String, onBa
     val busy = pages.busy != null
 
     SettingsPage("$name · $title", onBack) { padding ->
+        val compact = compactPhone()
         LazyColumn(contentPadding = ScreenPadding, modifier = Modifier.padding(padding).fillMaxSize()) {
-            if (compactPhone()) item { PageTitle("$name · $title") }
-            if (newServers && !compactPhone()) item { Note(t("mobile.mod.new_servers_hint")) }
+            if (compact) item { PageTitle("$name · $title") }
+            if (newServers && !compact) item { Note(t("mobile.mod.new_servers_hint")) }
             item { Heading(t("mobile.mod.level")) }
             item {
                 LevelChoices(catalogue, level) { perms = Moderators.level(it, catalogue) }
@@ -575,8 +579,9 @@ fun InviteScreen(vm: AppViewModel, name: String, onDone: () -> Unit) {
     val context = LocalContext.current
     val invite = pages.invite?.takeIf { it.username == name }
     SettingsPage(t("mobile.mod.invite_title", "name" to name), onDone) { padding ->
+        val compact = compactPhone()
         LazyColumn(contentPadding = ScreenPadding, modifier = Modifier.padding(padding).fillMaxSize()) {
-            if (compactPhone()) item { PageTitle(t("mobile.mod.invite_title", "name" to name)) }
+            if (compact) item { PageTitle(t("mobile.mod.invite_title", "name" to name)) }
             if (invite == null) {
                 item { Note(t("mobile.mod.invite_gone")) }
                 return@LazyColumn
@@ -660,8 +665,9 @@ fun AccountScreen(vm: AppViewModel, onBack: () -> Unit) {
     val short = new.isNotEmpty() && new.length < Moderators.MIN_PASSWORD
 
     SettingsPage(t("account.title"), onBack) { padding ->
+        val compact = compactPhone()
         LazyColumn(contentPadding = ScreenPadding, modifier = Modifier.padding(padding).fillMaxSize()) {
-            if (compactPhone()) item { PageTitle(t("account.title")) }
+            if (compact) item { PageTitle(t("account.title")) }
             item { Note(t(if (owner) "account.owner" else "account.helper", "name" to (user ?: t("value.unknown")))) }
             item { Heading(t("account.change")) }
             if (owner) {
