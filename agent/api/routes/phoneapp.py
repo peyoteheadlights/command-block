@@ -11,7 +11,6 @@ is turned on. A push only wakes the phone; the words come from here
 from __future__ import annotations
 
 import asyncio
-import json
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -41,15 +40,11 @@ async def alerts(
     Without ``after`` nothing old is returned, only where the list is now,
     so a newly paired phone doesn't replay old alerts.
     """
-    latest_row = core.db.query_one("SELECT MAX(id) AS id FROM app_alerts")
-    latest = int(latest_row["id"] or 0) if latest_row else 0
+    newest = latest = core.notifier.newest_alert()
     rows: list[dict] = []
     more = False
     if after is not None:
-        found = core.db.query(
-            "SELECT * FROM app_alerts WHERE id > ? ORDER BY id LIMIT ?",
-            (after, limit),
-        )
+        found = core.notifier.alerts_after(after, limit)
         for row in found:
             if not core.notifier.device_wants(principal.token_hash, row["event"]):
                 continue  # this device chose not to get these
@@ -64,7 +59,7 @@ async def alerts(
         if len(found) == limit:
             # More are waiting: the next read carries on after the last one.
             latest = found[-1]["id"]
-            more = latest < int(latest_row["id"] or 0)
+            more = latest < newest
     return {
         "alerts": rows,
         "latest": latest,
@@ -81,19 +76,12 @@ async def mark_alerts_read(
     core=Depends(get_core),
 ):
     """This account has read every alert up to ``up_to`` (never past the newest)."""
-    latest_row = core.db.query_one("SELECT MAX(id) AS id FROM app_alerts")
-    newest = int((latest_row or {}).get("id") or 0)
+    newest = core.notifier.newest_alert()
     return {"read_up_to": core.auth.mark_alerts_read(principal.user, min(payload.up_to, newest))}
 
 
 async def _phone_state(core, principal: Principal, platform: str = "android") -> dict:
-    row = None
-    if principal.token_hash:
-        row = core.db.query_one(
-            "SELECT platform, label, created_at, last_sent, last_result FROM app_phones "
-            "WHERE session = ?",
-            (principal.token_hash,),
-        )
+    row = fcm.of_session(core.db, principal.token_hash) if principal.token_hash else None
     service = apns if (row["platform"] if row else platform) == "ios" else fcm
     return {
         "configured": await asyncio.to_thread(service.configured, core.config),
@@ -125,11 +113,7 @@ async def register_phone(
     if not principal.token_hash:
         raise HTTPException(status_code=400, detail="Sign in on the phone to get alerts there.")
     if fcm.count(core.db) >= fcm.MAX_PHONES:
-        known = core.db.query_one(
-            "SELECT 1 FROM app_phones WHERE session = ? OR token = ?",
-            (principal.token_hash, payload.token),
-        )
-        if not known:
+        if not fcm.known(core.db, principal.token_hash, payload.token):
             raise HTTPException(
                 status_code=409,
                 detail=f"{fcm.MAX_PHONES} phones already get alerts. Sign one out first.",
@@ -186,8 +170,5 @@ async def choose_device_alerts(
     unknown = [key for key in payload.events if key not in known]
     if unknown:
         raise HTTPException(status_code=400, detail=f"{unknown[0]!r} isn't an alert.")
-    core.db.execute(
-        "UPDATE sessions SET alerts = ? WHERE token_hash = ?",
-        (json.dumps(sorted(set(payload.events))) if payload.own else None, principal.token_hash),
-    )
+    core.notifier.set_device_list(principal.token_hash, payload.events if payload.own else None)
     return _device_alerts(core, principal)

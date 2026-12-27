@@ -73,6 +73,13 @@ class Links:
             (server_id,),
         )
 
+    def player(self, server_id: str, uuid: str) -> dict[str, Any] | None:
+        """That server's player to link, if they've played there."""
+        return self.db.query_one(
+            "SELECT username, uuid, edition FROM players WHERE server_id = ? AND uuid = ?",
+            (server_id, uuid),
+        )
+
     # -- linking ---------------------------------------------------------------
     def new_code(
         self, server_id: str, name: str, discord_id: str, discord_name: str, reply: Any = None

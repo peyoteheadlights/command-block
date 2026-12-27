@@ -1245,6 +1245,12 @@ class Database:
             )
             self._conn.commit()
 
+    def command_buttons(self, server_id: str) -> list[dict]:
+        return self.query(
+            "SELECT name, command FROM command_buttons WHERE server_id = ? ORDER BY position",
+            (server_id,),
+        )
+
     def set_command_buttons(self, server_id: str, buttons: list[tuple[str, str]]) -> None:
         """Replace a server's command buttons (name, command), in one transaction."""
         with self._lock:

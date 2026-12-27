@@ -70,10 +70,7 @@ async def answer_request(
     links = ctx.core.links
     player = None
     if payload.answer == "approve":
-        player = ctx.db.query_one(
-            "SELECT username, uuid, edition FROM players WHERE server_id = ? AND uuid = ?",
-            (ctx.server_id, payload.uuid or ""),
-        )
+        player = links.player(ctx.server_id, payload.uuid or "")
         if player is None:
             raise HTTPException(
                 status_code=400, detail="Pick the player from this server's players."
