@@ -8,8 +8,8 @@ Three kinds of rows for the Mods page, the Overview and the phone apps:
 - ``site_says``: two installed add-ons where the site one came from said
   that version doesn't work with the other.
 
-Each row says which one to keep only when the facts say so (Mark,
-2026-11-06): never one another installed mod needs; the same mod twice
+Each row says which one to keep only when the facts say so:
+never one another installed mod needs; the same mod twice
 keeps the newer one; otherwise the one with a build for this Minecraft
 version, then the notes file's usual pick; otherwise no pick. It changes
 nothing: Turn off is the owner's click.

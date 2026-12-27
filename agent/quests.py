@@ -1,4 +1,4 @@
-"""Quests: things to do on a Minecraft server for a reward (Phase 11).
+"""Quests: things to do on a Minecraft server for a reward.
 
 The owner and people with "Manage quests" make them (desktop app, phone
 app or /quest create); progress belongs to the Minecraft player on that server (by UUID), and a

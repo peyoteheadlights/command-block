@@ -81,3 +81,42 @@ small capitals word above a heading), section numbers like 01 and 02,
 code-style labels like `// section`, ASCII art, dithered pictures, see-through
 blurred panels as the main look, endless scrolling text, and screens that
 show everything at once (Simple mode shows less).
+
+## Words
+
+Never: web app, mobile app, system tray, webstore, expose server,
+invitation code.
+
+`scripts/check_style.py` looks for those, and for em dashes and emoji. The
+rest depends on the sentence, so read what you wrote:
+
+| Say | Not |
+|---|---|
+| agent | controller, service, backend |
+| desktop app, phone app | the app (on its own), client, GUI |
+| dashboard | panel, site |
+| Agent only | headless, lite |
+| notification area | tray |
+| Relay | tunnel, proxy, cloud |
+| owner, moderator | admin, operator, helper |
+| permission | role, rank, access level |
+| server type | loader, flavour |
+| change server type | switch, convert, migrate |
+| mods | extensions |
+| modpack | instance |
+| Required to join | mandatory, enforced |
+| not answering | frozen, hung |
+| rented server | hosted server, cloud server |
+| settings | config, options, preferences |
+| linked account | connected account |
+| quest | challenge, mission |
+| alert | warning, ping |
+| Diagnose server | troubleshoot, repair |
+| task, schedule | job, cron, timer |
+| backup | safety copy, snapshot, save |
+| Undo (a change), Restore (a backup) | roll back, revert |
+| jar check, deep scan | antivirus, malware scan |
+| known bad | malware, threat, suspicious |
+| PCs | machines, devices |
+| slow mode | lockdown, throttle |
+| join queue | lobby, waiting room |

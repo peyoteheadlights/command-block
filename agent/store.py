@@ -57,7 +57,7 @@ TYPES = ("paper", "purpur", "leaf", "fabric")
 TEBEX, LUCKPERMS = "tebex", "luckperms"
 BUY_COMMAND = "store"  # in game, /store is the plugin's /buy
 KEY_PATTERN = re.compile(r"^[A-Za-z0-9_-]{20,100}$")
-# The template: three cosmetic ranks (Mark can rename them). The colour is
+# The template: three cosmetic ranks (the owner can rename them). The colour is
 # a Minecraft colour code; the prefix ends with the name colour.
 RANKS: tuple[dict[str, Any], ...] = (
     {"id": "supporter", "name": "Supporter", "colour": "&a", "weight": 10},
