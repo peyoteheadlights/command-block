@@ -50,7 +50,7 @@ struct GameRestartAsk: ViewModifier {
 
     @Environment(AppModel.self) private var model
 
-    func body(content view: Content) -> some View {
+    func body(content view: Self.Content) -> some View {
         view.alert(model.t("confirm.restart_title"), isPresented: $restarting) {
             Button(model.t("action.restart")) {
                 let strings = model.strings

@@ -305,7 +305,7 @@ struct CbButtonStyle: ButtonStyle {
 /// The desktop's status mark: a dot in the state's colour, then its word.
 /// The dot fades to a new colour, unless Reduce Motion is on.
 struct StatusMark: View {
-    let label: String
+    let label: String?
     let strings: Strings
     let palette: Palette
 
@@ -396,7 +396,7 @@ private struct FitSheet: ViewModifier {
     let palette: Palette
     @State private var height: CGFloat = 320
 
-    func body(content: Content) -> some View {
+    func body(content: Self.Content) -> some View {
         content
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }

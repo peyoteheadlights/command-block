@@ -315,8 +315,7 @@ struct ServerView: View {
     }
 
     /// Players, speed, memory and CPU, each only once it was read.
-    @ViewBuilder
-    private func stats(_ palette: Palette, _ world: WorldPages) -> some View {
+    private func statTiles(_ world: WorldPages) -> [StatTile] {
         let online = status?.state == States.ONLINE
         let perf = world.performance.problem == nil ? world.performance.value : nil
         let last = perf?.series.points.last(where: { $0.tps != nil })
@@ -336,6 +335,12 @@ struct ServerView: View {
         if let cpu = perf?.current.cpuPercent {
             tiles.append(StatTile(title: model.t("overview.cpu"), value: Display.pct(model.strings, cpu), note: model.t("overview.cpu_note")))
         }
+        return tiles
+    }
+
+    @ViewBuilder
+    private func stats(_ palette: Palette, _ world: WorldPages) -> some View {
+        let tiles = statTiles(world)
         if !tiles.isEmpty {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                 ForEach(tiles, id: \.title) { tile in

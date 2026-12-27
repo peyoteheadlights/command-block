@@ -178,7 +178,7 @@ private struct ForgetAlert: ViewModifier {
     let model: AppModel
     @Binding var shown: Bool
 
-    func body(content: Content) -> some View {
+    func body(content: Self.Content) -> some View {
         content.alert(model.t("mobile.settings.forget_pc_title"), isPresented: $shown) {
             Button(model.t("mobile.settings.forget_pc"), role: .destructive) {
                 Task { await model.forgetPC() }

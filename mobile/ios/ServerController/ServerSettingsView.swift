@@ -60,7 +60,7 @@ struct ServerSettingsAsks: ViewModifier {
 
     @Environment(AppModel.self) private var model
 
-    func body(content: Content) -> some View {
+    func body(content: Self.Content) -> some View {
         content.alert(askTitle, isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } })) {
             Button(askButton,
                    role: asking == .remove || (asking == .change && setup.report?.value.map(VersionChange.danger) == true) ? .destructive : nil) {

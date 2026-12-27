@@ -403,6 +403,7 @@ func crashWhen(_ crash: Crash, _ strings: Strings) -> String {
 }
 
 /// Cause · how sure · exit code, under a crash in a list.
+@MainActor
 func crashLine(_ model: AppModel, _ crash: Crash) -> String {
     [
         Display.cause(model.strings, crash.category),
