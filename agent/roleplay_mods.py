@@ -423,6 +423,23 @@ def _row(feature: roleplay.Feature, name: str, sentence: str, **more: Any) -> di
     return {"name": name, "sentence": sentence, "feature": feature.name, **more}
 
 
+def _brought_and_off(ctx: ServerContext, key: str, option: str | None) -> list[str]:
+    """The projects of files this feature added last time (like a
+    dependency it downloaded) that are here but turned off now."""
+    saved = uses(ctx).get(key) or {}
+    if saved.get("option") != option:
+        return []
+    out = []
+    for mod_id in saved.get("added") or []:
+        jar = ctx.mods.find_by_id(mod_id)
+        if jar is None or jar.enabled:
+            continue
+        source, project = ctx.mods.origin(jar)
+        plain = project or modrinth_slug_for(mod_id)
+        out.append(plain if source == "modrinth" else f"{source}:{plain}")
+    return out
+
+
 async def card(ctx: ServerContext, key: str, option: str | None = None) -> dict[str, Any] | None:
     """The download card for turning ``key`` on (with ``option``'s mods
     when given), or None when everything it needs is already here and on.
@@ -439,6 +456,7 @@ async def card(ctx: ServerContext, key: str, option: str | None = None) -> dict[
     rows: list[dict[str, Any]] = []
     problem = None
     queue: list[tuple[Needed | str, int]] = [(w, 0) for w in wants]
+    queue += [(project, 1) for project in _brought_and_off(ctx, key, option)]
     seen: set[str] = set()
     while queue:
         want, depth = queue.pop(0)
@@ -446,7 +464,7 @@ async def card(ctx: ServerContext, key: str, option: str | None = None) -> dict[
             ids = {want.project, *want.mod_ids, split(want.project)[1]}
             project = want.project
         else:  # a Modrinth project id a mod needs
-            ids, project = {want}, want
+            ids, project = {want, split(want)[1]}, want
         if ids & seen:
             continue
         source, plain = split(project)
@@ -455,9 +473,13 @@ async def card(ctx: ServerContext, key: str, option: str | None = None) -> dict[
             info = await ctx.mods.modrinth.project(plain)
             ids |= {str(info.get("slug") or ""), str(info.get("project_id") or "")} - {""}
         seen |= ids
-        name = want.name if isinstance(want, Needed) else str(info.get("title") or plain)
-        sentence = want.sentence if isinstance(want, Needed) else str(info.get("description") or "")
         jar = _jar(ctx, ids)
+        name = (
+            want.name
+            if isinstance(want, Needed)
+            else str(info.get("title") or (jar.name if jar else "") or plain)
+        )
+        sentence = want.sentence if isinstance(want, Needed) else str(info.get("description") or "")
         if jar is not None and jar.enabled:
             rows.append(_row(feature, name, sentence, state="here", mod_id=jar.mod_id))
             continue

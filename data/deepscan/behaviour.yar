@@ -110,3 +110,24 @@ rule can_shut_down_the_server
         and not ($main and $main_args)
         and not any of ($guava, $kotlin, $junit, $javassist)
 }
+
+rule phones_home
+{
+    meta:
+        words = "deepscan.rule.phones_home"
+    strings:
+        // A web address that is a whole constant on its own: the next byte
+        // is the tag of the next constant pool entry. Image links, %s
+        // templates and link patterns have a dot, % or ? in the path, so
+        // they don't count, and neither does bStats' "%s" address.
+        $address = /https?:\/\/[a-zA-Z0-9.\-]{4,}(\/[a-zA-Z0-9_\-\/]*)?[\x01-\x14]/
+        // Sends a body: old Java, Java 11+ and OkHttp.
+        $send_old = "setDoOutput"
+        $send_new = "java/net/http/HttpRequest$BodyPublishers"
+        $send_okhttp = "okhttp3/RequestBody"
+        // Runs again and again on a timer.
+        $timer = /scheduleAtFixedRate|scheduleWithFixedDelay|runTaskTimer|runAtFixedRate|java\/util\/Timer\x01/
+    condition:
+        uint32be(0) == 0xCAFEBABE and $address and $timer
+        and any of ($send_*)
+}

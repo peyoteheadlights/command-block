@@ -61,6 +61,9 @@ class CommunityTest {
         // A role the bot hasn't read yet is Unknown, never a guess.
         val unknown = Community.rewardWords(strings, quest.rewards.first(), emptyMap())
         assertTrue(unknown, unknown.contains(strings.t("value.unknown")))
+        // Coins use the owner's name for them.
+        val coins = json.parseToJsonElement("""{"kind": "money", "amount": 50}""").jsonObject
+        assertEquals("50 Gold", Community.rewardWords(strings, coins, emptyMap(), "Gold"))
     }
 
     @Test
@@ -384,6 +387,9 @@ class CommunityTest {
     fun `a job quest's hint names the jobs this server has`() {
         val hint = Community.goalHint(strings, "job", roleplay.kinds, roleplay.jobs)
         assertTrue(hint, hint.contains("miner, farmer"))
+        // No jobs read yet: the hint ends cleanly, with no empty list.
+        val none = Community.goalHint(strings, "job", roleplay.kinds, emptyList())
+        assertFalse(none, none.contains(strings.t("quests.goal_hint.job_names", "names" to "")))
     }
 
     @Test

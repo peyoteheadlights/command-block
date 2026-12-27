@@ -167,6 +167,20 @@ def test_a_coin_reward_makes_the_objective_and_pays(agent):  # noqa: F811
     assert any("Added 5 to [Silver] for Alex (now 125)" in line for line in lines(ctx))
 
 
+def test_the_reward_words_use_the_owners_coin_name(agent):  # noqa: F811
+    from agent.discord import progress
+
+    money_on(agent)
+    set_money(agent, name="Gold")
+    core = core_of(agent)
+    quest = core.quests.view(
+        core.quests.get("test", make(agent, kind="approval", rewards=[money(1200)])["id"])
+    )
+    assert quest["money_name"] == "Gold"
+    assert "reward: 1,200 Gold" in progress.quest_line(quest)
+    assert progress.rewards([money(5)]) == "5 Coins"
+
+
 def test_coins_wait_while_money_is_off(agent):  # noqa: F811
     ctx = joined(agent, ("Alex", ALEX))
     money_on(agent)

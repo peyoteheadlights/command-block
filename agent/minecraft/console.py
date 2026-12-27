@@ -145,7 +145,7 @@ COMPANION_QUESTS_RE = re.compile(
     r"(?: (?P<words>[^\x00-\x1f]{1,100}))?$"
 )
 UUID_RE = re.compile(rf"^UUID of player (?P<name>{PLAYER}) is (?P<uuid>[0-9a-fA-F-]{{32,36}})")
-STOPPING_RE = re.compile(r"(Stopping the server|Stopping server|Saving worlds|Server closed)")
+STOPPING_RE = re.compile(r"^(Stopping the server|Stopping server|Saving worlds|Server closed)")
 PORT_RE = re.compile(r"Starting Minecraft server on (?P<host>[^:\s]*):(?P<port>\d+)")
 MODS_LOADED_RE = re.compile(r"Loading (?P<count>\d+) mods:")
 # Forge and NeoForge: "Found 23 mod files" / Paper: "Loaded 4 plugins"
@@ -418,7 +418,7 @@ def extract_signals(line: ConsoleLine, dialect: str = "java") -> ParsedSignals:
         sig.companion_quests = (m.group("uuid"), m.group("words") or "")
     elif line.source == "stdout" and COMPANION_EVENTS_RE.match(said):
         sig.companion_events = True
-    if STOPPING_RE.search(text):
+    if line.source == "stdout" and STOPPING_RE.match(said):
         sig.stopping = True
     if m := MODS_LOADED_RE.search(text):
         sig.mod_count = int(m.group("count"))

@@ -58,7 +58,8 @@ def task_words(q: dict) -> str:
     return text(f"quests.task.{q['kind']}", count=q["count"], goal=short(goal))
 
 
-def reward_words(r: dict, roles: dict[str, str]) -> str:
+def reward_words(r: dict, roles: dict[str, str], money: str = "Coins") -> str:
+    """A reward in words; ``money`` is the owner's name for the coins."""
     return text(
         f"quests.reward.{r['kind']}",
         role=roles.get(r.get("role_id", ""), text("value.unknown")),
@@ -71,6 +72,7 @@ def reward_words(r: dict, roles: dict[str, str]) -> str:
         skill=r.get("skill", ""),
         percent=r.get("percent", ""),
         minutes=r.get("minutes", ""),
+        money=money,
     )
 
 
@@ -106,6 +108,21 @@ def card_html(made: dict) -> str:
     if here:
         parts.append(f"<p>{e(text('quests.card.already_here', names=', '.join(here)))}</p>")
     return "".join(parts)
+
+
+def swap_html(preview: dict, made: dict | None) -> str:
+    """What the Mod used swap does to each player, then what pauses; the
+    new mod's download card follows when it isn't here."""
+    e = html.escape
+    lines = [text("quests.swap.preview_body", backup=preview.get("backup") or "")]
+    for p in preview.get("players") or []:
+        line = text("quests.swap.player", player=p["player"], before=p["before"], after=p["after"])
+        lines.append(line + (f" ({p['note']})" if p.get("note") else ""))
+    lines += preview.get("notes") or []
+    if preview.get("paused"):
+        lines.append(text("quests.swap.paused", titles=", ".join(preview["paused"])))
+    words = "".join(f"<p>{e(line)}</p>" for line in lines)
+    return words + (card_html(made) if made else "")
 
 
 class RewardFields:
@@ -558,7 +575,7 @@ class QuestsPage(Page):
             parts.append(text(f"quests.repeat.{q['repeat']}"))
         if q.get("ends_at"):
             parts.append(text("quests.until", time=clock(q["ends_at"] - 60)))
-        given = [reward_words(r, roles) for r in q.get("rewards") or []]
+        given = [reward_words(r, roles, self.coin_name()) for r in q.get("rewards") or []]
         parts.append(text("quests.rewards", rewards=", ".join(given) or text("quests.no_reward")))
         words.addWidget(label("  ·  ".join(parts), "sub"))
         if q.get("details"):
@@ -609,6 +626,19 @@ class QuestsPage(Page):
         row.line.addWidget(turn, 0, Qt.AlignmentFlag.AlignTop)
         for option in f.get("options") or []:
             words.addWidget(self.option_line(f, option))
+        swap = f.get("swap") or {}
+        if f["on"] and (swap.get("to") or swap.get("not_moved")):
+            words.addWidget(label(text("quests.swap.title"), "step"))
+            if swap.get("uses"):
+                words.addWidget(label(text("quests.swap.uses", name=swap["uses"]), "sub"))
+            if swap.get("not_moved"):
+                players = ", ".join(swap["not_moved"])
+                words.addWidget(label(text("quests.swap.not_moved", players=players), "muted"))
+            for to in swap.get("to") or []:
+                move = push(text("quests.swap.move", name=to["name"]), "plain")
+                move.setEnabled(not f.get("locked"))
+                move.clicked.connect(lambda _=False, k=to["key"]: self.preview_swap(f, k))
+                words.addWidget(move, 0, Qt.AlignmentFlag.AlignLeft)
         return row
 
     def set_button(self, starter: dict, locked: str | None) -> QPushButton:
@@ -720,8 +750,11 @@ class QuestsPage(Page):
         h.addWidget(no, 0, Qt.AlignmentFlag.AlignTop)
         return row
 
+    def coin_name(self) -> str:
+        return (self.data.get("money") or {}).get("name") or "Coins"
+
     def reward_row(self, r: dict, roles: dict[str, str]) -> QWidget:
-        words = f"{r['title']}: {reward_words(json.loads(r['value']), roles)}"
+        words = f"{r['title']}: {reward_words(json.loads(r['value']), roles, self.coin_name())}"
         state = r["state"]
         words += f"  ·  {text(f'quests.reward_state.{state}')}"
         if r.get("answer"):
@@ -806,8 +839,9 @@ class QuestsPage(Page):
         self.goal.setEnabled(kind in NEEDS_GOAL)
         self.count.setEnabled(kind not in ("advancement", "approval", "town", "npc"))
         hint = text(f"quests.goal_hint.{kind}")
-        if kind in ("job", "skill"):
-            hint += " " + ", ".join(self.data.get(f"{kind}s") or [])
+        names = self.data.get(f"{kind}s") if kind in ("job", "skill") else None
+        if names:
+            hint += " " + text(f"quests.goal_hint.{kind}_names", names=", ".join(names))
         if "stat" not in (self.data.get("kinds") or ["stat"]):
             hint += " " + text("quests.limited_kinds")
         self.goal_hint.setText(hint)
@@ -901,6 +935,40 @@ class QuestsPage(Page):
                 self.show_quests,
                 body={"card": made["id"]},
             )
+
+    def preview_swap(self, f: dict, to: str | None) -> None:
+        """Mod used: the agent first shows what happens to each player's
+        data (and the new mod's download card); nothing moves until Move."""
+        path = f"/quests/features/{f['key']}/swap"
+
+        def shown(data: dict) -> None:
+            self.show_quests(data)
+            preview, made = data["preview"], data.get("card")
+            if made and made.get("problem"):
+                self.say(made["problem"])
+                return
+            if not self.window_.confirm(
+                text(
+                    "quests.swap.preview_title",
+                    feature=preview["feature"],
+                    to=preview["to"],
+                    **{"from": preview["from"]},
+                ),
+                swap_html(preview, made),
+                text("quests.swap.confirm"),
+            ):
+                return
+            body = {"mod": to, "card": made["id"] if made else None, "confirm": True}
+            self.ask("POST", path, swapped, body=body, slow=True)
+
+        def swapped(data: dict) -> None:
+            self.show_quests(data)
+            done = data["swapped"]
+            self.say(
+                text("quests.swap.done", to=done["to"], moved=done["moved"], again=done["again"])
+            )
+
+        self.ask("POST", path, shown, body={"mod": to, "confirm": False})
 
     # ------------------------------------------------------------ Money
     def money_form(self) -> QFrame:

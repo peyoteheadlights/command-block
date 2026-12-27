@@ -481,3 +481,70 @@ def test_the_player_guide_is_turned_on_edited_and_reviewed(qapp, quests_page):
     assert playerguide.sections(ctx)[0]["text"] == "Be kind, and say !quests."
     named(page, QtWidgets.QPushButton, "Use Command Block's text: Quests").click()
     wait_for_window(qapp, lambda: words().toPlainText().startswith("Welcome to "))
+
+
+def test_a_job_hint_lists_the_jobs_only_when_there_are_some(qapp, quests_page):
+    _, page, _ = quests_page
+    page.kind.addItem("Job", "job")
+    page.kind.setCurrentIndex(page.kind.findData("job"))
+    page.data = {**page.data, "jobs": []}
+    page.kind_changed()
+    assert "jobs here" not in page.goal_hint.text()
+    assert page.goal_hint.text().startswith("The job, like Miner.")
+    page.data = {**page.data, "jobs": ["miner", "farmer"]}
+    page.kind_changed()
+    assert "The jobs here: miner, farmer" in page.goal_hint.text()
+
+
+def test_mod_used_shows_the_preview_then_moves_after_move_is_pressed(
+    qapp, quests_page, monkeypatch
+):
+    window, page, core = quests_page
+    feature = {
+        "key": "races",
+        "name": "Races",
+        "state": "on",
+        "on": True,
+        "sentence": "Players pick a race.",
+        "built_in": True,
+        "mods": [],
+        "swap": {
+            "uses": "Built in",
+            "to": [{"key": "origins", "name": "Origins"}],
+            "not_moved": [],
+        },
+    }
+    calls = []
+    monkeypatch.setattr(
+        page, "ask", lambda method, path, done, *a, **k: calls.append((path, done, k))
+    )
+    monkeypatch.setattr(page, "show_quests", lambda data: None)
+    asked = []
+    monkeypatch.setattr(
+        window, "confirm", lambda title, body, yes: asked.append((title, body)) or True
+    )
+    said = []
+    monkeypatch.setattr(page, "say", said.append)
+    row = page.feature_row(feature)
+    move = next(b for b in row.findChildren(QtWidgets.QPushButton) if b.text() == "Move to Origins")
+    move.click()
+    path, shown, kwargs = calls[-1]
+    assert path == "/quests/features/races/swap"
+    assert kwargs["body"] == {"mod": "origins", "confirm": False}  # only the preview
+    preview = {
+        "feature": "Races",
+        "from": "Built in",
+        "to": "Origins",
+        "players": [{"player": "Alex <3", "before": "Elf", "after": "Elytrian", "note": None}],
+        "notes": [],
+        "paused": [],
+        "backup": "Before swapping Races mod",
+    }
+    shown({"preview": preview, "card": {"id": "c1", "name": "Races", "mods": [], "problem": None}})
+    title, body = asked[-1]
+    assert title == "Races: Built in to Origins?" or "Origins" in title
+    assert "Alex &lt;3: Elf becomes Elytrian" in body  # shown as text, never markup
+    path, swapped, kwargs = calls[-1]
+    assert kwargs["body"] == {"mod": "origins", "card": "c1", "confirm": True}
+    swapped({"swapped": {"to": "Origins", "moved": 1, "again": 0, "left": []}})
+    assert said == ["Now uses Origins. Data moved for 1 players, 0 players pick again."]

@@ -614,6 +614,7 @@ class Quests:
             "paused": (roleplay.paused(ctx, quest) if ctx else None)
             or self._cant_check.get(quest["id"]),
             "rewards": json.loads(quest["rewards"]),
+            "money_name": coins.settings(self.db, quest["server_id"])["name"],
             "period": period,
             "joined": int(joined["n"] if joined else 0),
             "saved_at": max(saved) if saved and quest["kind"] in FROM_FILES else None,

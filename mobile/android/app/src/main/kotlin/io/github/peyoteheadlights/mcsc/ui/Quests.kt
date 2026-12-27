@@ -137,7 +137,7 @@ private fun LazyListScope.questsPart(
     if (page.quests.isEmpty()) item { Card { Item(t("quests.none")) } }
     items(page.quests, key = { "q${it.id}" }) { quest ->
         Card {
-            Item("${quest.id}. ${quest.title}", subtitle = Community.questLine(vm.strings, quest, roles))
+            Item("${quest.id}. ${quest.title}", subtitle = Community.questLine(vm.strings, quest, roles, page.money.name))
             if (quest.details.isNotBlank()) Note(quest.details, color = LocalColors.current.text3)
             Note(Community.membersLine(vm.strings, quest), color = LocalColors.current.text3)
             quest.paused?.let { Note(it, color = LocalColors.current.warning) }
@@ -255,7 +255,7 @@ private fun WaitingRewards(vm: AppViewModel, page: QuestsPage) {
     Column {
         SectionTitle(t("quests.rewards_waiting"))
         Card {
-            for (reward in page.rewards) Note(Community.waitingLine(vm.strings, reward, page.roleNames))
+            for (reward in page.rewards) Note(Community.waitingLine(vm.strings, reward, page.roleNames, page.money.name))
         }
     }
 }

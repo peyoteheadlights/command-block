@@ -136,13 +136,14 @@ def task(quest: dict[str, Any]) -> str:
     }[quest["kind"]]
 
 
-def rewards(given: list[dict[str, Any]]) -> str:
+def rewards(given: list[dict[str, Any]], money: str = "Coins") -> str:
+    """The rewards in words; ``money`` is the owner's name for the coins."""
     words = {
         "role": lambda r: f"<@&{r['role_id']}>",
         "item": lambda r: f"{r['count']} {short_id(r['item'])}",
         "xp": lambda r: f"{r['levels']} Minecraft XP levels",
         "level_xp": lambda r: f"{r['amount']} Level XP",
-        "money": lambda r: f"{r['amount']:,} Coins",
+        "money": lambda r: f"{r['amount']:,} {money}",
         "title": lambda r: f"the title {escape(r['title'])}",
         "trophy": lambda r: f"a {short_id(r['item'])} trophy",
         "event_entry": lambda r: "entry to an event",
@@ -169,7 +170,7 @@ def quest_line(quest: dict[str, Any]) -> str:
         parts.append(REPEAT_WORDS[quest["repeat"]])
     if quest.get("ends_at"):
         parts.append(f"until <t:{int(quest['ends_at']) - 1}:f>")
-    parts.append(f"reward: {rewards(quest['rewards'])}")
+    parts.append(f"reward: {rewards(quest['rewards'], quest.get('money_name') or 'Coins')}")
     if quest.get("paused"):
         parts.append(f"*{escape(quest['paused'])}*")
     return f"**{quest['id']}. {escape(quest['title'])}**: " + " · ".join(parts)
