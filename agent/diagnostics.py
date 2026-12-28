@@ -53,9 +53,8 @@ class Check:
 class Report:
     sections: dict[str, list[Check]] = field(default_factory=dict)
 
-    def add(self, section: str, check: Check) -> Check:
-        self.sections.setdefault(section, []).append(check)
-        return check
+    def add(self, section: str, name: str, status: str, value: str = "", detail: str = "") -> None:
+        self.sections.setdefault(section, []).append(Check(name, status, value, detail))
 
     @property
     def failures(self) -> list[Check]:
@@ -172,8 +171,7 @@ def _minecraft(report: Report, config, section: str = "Minecraft server") -> Non
         # Nothing else in this section can be checked without the folder, and
         # nothing may be created under a path that has not been chosen.
         report.add(
-            section,
-            Check("Server JAR, mods, worlds", SKIP, "", "Checked once server.directory is set."),
+            section, "Server JAR, mods, worlds", SKIP, "", "Checked once server.directory is set."
         )
         return
     _minecraft_launch(report, config, section)
@@ -186,27 +184,23 @@ def _minecraft_directory(report: Report, config, section: str) -> None:
     if not config.server_dir_configured:
         report.add(
             section,
-            Check(
-                "Minecraft directory",
-                FAIL,
-                "not set",
-                "server.directory is empty. Open config/config.yaml and set it to "
-                "the folder that contains your server jar.",
-            ),
+            "Minecraft directory",
+            FAIL,
+            "not set",
+            "server.directory is empty. Open config/config.yaml and set it to "
+            "the folder that contains your server jar.",
         )
     elif server_dir.is_dir():
-        report.add(section, Check("Minecraft directory", OK, str(server_dir)))
+        report.add(section, "Minecraft directory", OK, str(server_dir))
     else:
         # Everything below depends on it, but keep checking what we can.
         report.add(
             section,
-            Check(
-                "Minecraft directory",
-                FAIL,
-                str(server_dir),
-                f"The directory does not exist: {server_dir}. "
-                "Set server.directory in config/config.yaml.",
-            ),
+            "Minecraft directory",
+            FAIL,
+            str(server_dir),
+            f"The directory does not exist: {server_dir}. "
+            "Set server.directory in config/config.yaml.",
         )
 
 
@@ -215,23 +209,18 @@ def _minecraft_launch(report: Report, config, section: str) -> None:
     if raw_command:
         report.add(
             section,
-            Check(
-                "Launch command",
-                OK,
-                " ".join(str(a) for a in raw_command),
-                "server.raw_command is set, so jar and java settings are not used.",
-            ),
+            "Launch command",
+            OK,
+            " ".join(str(a) for a in raw_command),
+            "server.raw_command is set, so jar and java settings are not used.",
         )
         return
     jar = config.server_dir / config.server.jar
     if jar.is_file():
-        report.add(
-            section, Check("Server JAR", OK, jar.name, f"{jar.stat().st_size / 1024**2:.1f} MB")
-        )
+        report.add(section, "Server JAR", OK, jar.name, f"{jar.stat().st_size / 1024**2:.1f} MB")
     else:
         report.add(
-            section,
-            Check("Server JAR", FAIL, str(jar), "The server jar was not found. Check server.jar."),
+            section, "Server JAR", FAIL, str(jar), "The server jar was not found. Check server.jar."
         )
 
 
@@ -242,23 +231,19 @@ def _minecraft_mods(report: Report, config, section: str) -> None:
         disabled = list(mods_dir.glob("*.jar.disabled"))
         report.add(
             section,
-            Check(
-                "Mods directory",
-                OK,
-                str(mods_dir),
-                f"{len(jars)} enabled, {len(disabled)} disabled",
-            ),
+            "Mods directory",
+            OK,
+            str(mods_dir),
+            f"{len(jars)} enabled, {len(disabled)} disabled",
         )
     else:
         ok, error = _writable(mods_dir)
         report.add(
             section,
-            Check(
-                "Mods directory",
-                OK if ok else FAIL,
-                str(mods_dir),
-                "Created, it did not exist." if ok else f"Cannot create: {error}",
-            ),
+            "Mods directory",
+            OK if ok else FAIL,
+            str(mods_dir),
+            "Created, it did not exist." if ok else f"Cannot create: {error}",
         )
 
 
@@ -267,27 +252,23 @@ def _minecraft_worlds(report: Report, config, section: str) -> None:
     config_dir = server_dir / "config"
     report.add(
         section,
-        Check(
-            "Config directory",
-            OK if config_dir.is_dir() else WARN,
-            str(config_dir),
-            "" if config_dir.is_dir() else "Not present. Fabric creates it on first start.",
-        ),
+        "Config directory",
+        OK if config_dir.is_dir() else WARN,
+        str(config_dir),
+        "" if config_dir.is_dir() else "Not present. Fabric creates it on first start.",
     )
     worlds = [
         name for name in ("world", "world_nether", "world_the_end") if (server_dir / name).is_dir()
     ]
     if worlds:
-        report.add(section, Check("World directories", OK, ", ".join(worlds)))
+        report.add(section, "World directories", OK, ", ".join(worlds))
     else:
         report.add(
             section,
-            Check(
-                "World directories",
-                WARN,
-                "none found",
-                "No world folders yet. Minecraft creates them on first start.",
-            ),
+            "World directories",
+            WARN,
+            "none found",
+            "No world folders yet. Minecraft creates them on first start.",
         )
 
 
@@ -297,42 +278,33 @@ def _java(report: Report, config, section: str = "Java") -> None:
     if config.server.raw_command:
         report.add(
             section,
-            Check(
-                "Java",
-                SKIP,
-                "",
-                "server.raw_command is set, so the agent does not choose the runtime.",
-            ),
+            "Java",
+            SKIP,
+            "",
+            "server.raw_command is set, so the agent does not choose the runtime.",
         )
     elif java.executable_found is False:
         report.add(
             section,
-            Check(
-                "Java executable",
-                FAIL,
-                config.server.java,
-                "Java was not found. Install a JDK or set server.java to the "
-                "full path of java.exe.",
-            ),
+            "Java executable",
+            FAIL,
+            config.server.java,
+            "Java was not found. Install a JDK or set server.java to the full path of java.exe.",
         )
     elif java.version_major is None:
-        report.add(section, Check("Java executable", OK, java.path or "found"))
+        report.add(section, "Java executable", OK, java.path or "found")
         report.add(
             section,
-            Check(
-                "Java version",
-                UNKNOWN,
-                "unknown",
-                java.error
-                or "The java -version output could not be parsed. "
-                "The agent will not block startup on an unknown version.",
-            ),
+            "Java version",
+            UNKNOWN,
+            "unknown",
+            java.error
+            or "The java -version output could not be parsed. "
+            "The agent will not block startup on an unknown version.",
         )
     else:
-        report.add(section, Check("Java executable", OK, java.path or ""))
-        report.add(
-            section, Check("Java version", OK, str(java.version_major), java.version_string or "")
-        )
+        report.add(section, "Java executable", OK, java.path or "")
+        report.add(section, "Java version", OK, str(java.version_major), java.version_string or "")
 
 
 def _storage(report: Report, config) -> None:
@@ -341,23 +313,19 @@ def _storage(report: Report, config) -> None:
     ok, error = _writable(config.data_dir)
     report.add(
         section,
-        Check(
-            "Data directory",
-            OK if ok else FAIL,
-            str(config.data_dir),
-            "" if ok else f"Not writable: {error}",
-        ),
+        "Data directory",
+        OK if ok else FAIL,
+        str(config.data_dir),
+        "" if ok else f"Not writable: {error}",
     )
     _data_folder_access(report, config)
     ok, error = _writable(config.log_dir)
     report.add(
         section,
-        Check(
-            "Log directory",
-            OK if ok else FAIL,
-            str(config.log_dir),
-            "" if ok else f"Not writable: {error}",
-        ),
+        "Log directory",
+        OK if ok else FAIL,
+        str(config.log_dir),
+        "" if ok else f"Not writable: {error}",
     )
     db_path = config.database_path
     try:
@@ -366,14 +334,17 @@ def _storage(report: Report, config) -> None:
         probe = Database(db_path)
         version = probe.version
         probe.close()
-        report.add(section, Check("Database", OK, str(db_path), f"schema version {version}"))
+        report.add(section, "Database", OK, str(db_path), f"schema version {version}")
     except Exception as exc:
-        report.add(section, Check("Database", FAIL, str(db_path), f"Not usable: {exc}"))
+        report.add(section, "Database", FAIL, str(db_path), f"Not usable: {exc}")
     if not config.server_dir.is_dir():
         # Another drive's free space is not the server's free space.
         report.add(
             section,
-            Check("Disk space", UNKNOWN, "unknown", "Checked once the Minecraft directory exists."),
+            "Disk space",
+            UNKNOWN,
+            "unknown",
+            "Checked once the Minecraft directory exists.",
         )
         return
     try:
@@ -382,17 +353,14 @@ def _storage(report: Report, config) -> None:
         threshold = config.thresholds.disk_free_gb
         report.add(
             section,
-            Check(
-                "Disk space",
-                OK if free_gb > threshold else WARN,
-                f"{free_gb:.1f} GB free",
-                f"Alert threshold is {threshold} GB",
-            ),
+            "Disk space",
+            OK if free_gb > threshold else WARN,
+            f"{free_gb:.1f} GB free",
+            f"Alert threshold is {threshold} GB",
         )
     except OSError as exc:
         report.add(
-            section,
-            Check("Disk space", UNKNOWN, "unknown", f"The filesystem could not be queried: {exc}"),
+            section, "Disk space", UNKNOWN, "unknown", f"The filesystem could not be queried: {exc}"
         )
 
 
@@ -403,20 +371,18 @@ def _data_folder_access(report: Report, config) -> None:
 
     status, detail = folder_access(config.data_dir)
     if status == "private":
-        report.add("Storage", Check("Data folder access", OK, "private", detail))
+        report.add("Storage", "Data folder access", OK, "private", detail)
     elif status == "shared":
         report.add(
             "Storage",
-            Check(
-                "Data folder access",
-                WARN,
-                "shared",
-                f"{detail}. The agent makes its own app-data folder private when it starts; "
-                "a folder set in paths.data_dir is yours to protect.",
-            ),
+            "Data folder access",
+            WARN,
+            "shared",
+            f"{detail}. The agent makes its own app-data folder private when it starts; "
+            "a folder set in paths.data_dir is yours to protect.",
         )
     else:
-        report.add("Storage", Check("Data folder access", UNKNOWN, "unknown", detail))
+        report.add("Storage", "Data folder access", UNKNOWN, "unknown", detail)
 
 
 def _data_folder(report: Report, config, plan=None) -> None:
@@ -428,31 +394,27 @@ def _data_folder(report: Report, config, plan=None) -> None:
     try:
         plan = plan or plan_move(config)
     except Exception as exc:  # pragma: no cover - reported, never hidden
-        report.add(section, Check("Data folder move", UNKNOWN, "unknown", str(exc)))
+        report.add(section, "Data folder move", UNKNOWN, "unknown", str(exc))
         return
     if plan.status == "pending":
         report.add(
             section,
-            Check(
-                "Data folder move",
-                WARN,
-                f"{plan.source} -> {plan.target}",
-                "The agent will copy the data folder to its new place the next time it "
-                "starts, check the copy and leave the old folder where it is.",
-            ),
+            "Data folder move",
+            WARN,
+            f"{plan.source} -> {plan.target}",
+            "The agent will copy the data folder to its new place the next time it "
+            "starts, check the copy and leave the old folder where it is.",
         )
     elif plan.status == "blocked":
         report.add(
             section,
-            Check(
-                "Data folder move",
-                WARN,
-                str(plan.target),
-                f"The data folder cannot move yet, so the old one keeps being used: {plan.reason}",
-            ),
+            "Data folder move",
+            WARN,
+            str(plan.target),
+            f"The data folder cannot move yet, so the old one keeps being used: {plan.reason}",
         )
     elif plan.status == "done":
-        report.add(section, Check("Data folder move", OK, str(plan.target), plan.reason))
+        report.add(section, "Data folder move", OK, str(plan.target), plan.reason)
 
 
 def _https(report: Report, config, deep: bool) -> None:
@@ -468,7 +430,7 @@ def _https(report: Report, config, deep: bool) -> None:
         _private_key(report, config, section, cert)
         for problem in cert.problems:
             if "not found" not in problem:
-                report.add(section, Check("Certificate note", WARN, "", problem))
+                report.add(section, "Certificate note", WARN, "", problem)
     _https_listeners(report, config, section)
     if deep:
         _tls_handshake(report, config, section)
@@ -478,24 +440,20 @@ def _plain_http(report: Report, config, section: str) -> None:
     host, port = config.network.host, config.network.port
     report.add(
         section,
-        Check(
-            "TLS",
-            WARN,
-            "disabled",
-            "tls.enabled is false, so the agent is served over plain HTTP. "
-            "This is only acceptable on 127.0.0.1 for local development.",
-        ),
+        "TLS",
+        WARN,
+        "disabled",
+        "tls.enabled is false, so the agent is served over plain HTTP. "
+        "This is only acceptable on 127.0.0.1 for local development.",
     )
     if host not in ("127.0.0.1", "localhost", "::1"):
         report.add(
             section,
-            Check(
-                "Plain HTTP binding",
-                FAIL,
-                f"{host}:{port}",
-                "HTTP is bound to a non-loopback address. Credentials would "
-                "cross the network unencrypted. Enable tls.enabled.",
-            ),
+            "Plain HTTP binding",
+            FAIL,
+            f"{host}:{port}",
+            "HTTP is bound to a non-loopback address. Credentials would "
+            "cross the network unencrypted. Enable tls.enabled.",
         )
 
 
@@ -504,40 +462,32 @@ def _certificate_file(report: Report, config, section: str, cert) -> bool:
     if cert.certificate_present is False:
         report.add(
             section,
-            Check(
-                "Certificate",
-                FAIL,
-                str(config.tls_certificate),
-                "No certificate file. Run: python -m installer.make_certs",
-            ),
+            "Certificate",
+            FAIL,
+            str(config.tls_certificate),
+            "No certificate file. Run: python -m installer.make_certs",
         )
         return False
     if not cert.parsed:
         report.add(
             section,
-            Check(
-                "Certificate",
-                FAIL,
-                str(config.tls_certificate),
-                cert.parse_error or "The certificate could not be parsed",
-            ),
+            "Certificate",
+            FAIL,
+            str(config.tls_certificate),
+            cert.parse_error or "The certificate could not be parsed",
         )
         return False
-    report.add(
-        section, Check("Certificate", OK, str(config.tls_certificate), f"issued by {cert.issuer}")
-    )
+    report.add(section, "Certificate", OK, str(config.tls_certificate), f"issued by {cert.issuer}")
     # What a phone app checks it is talking to (the pairing code holds it).
     from .security.tls import fingerprint
 
     value = fingerprint(Path(config.tls_certificate))
     report.add(
         section,
-        Check(
-            "Certificate fingerprint",
-            OK if value else UNKNOWN,
-            value or "unknown",
-            "SHA-256; phones that paired before a new certificate scan the code again",
-        ),
+        "Certificate fingerprint",
+        OK if value else UNKNOWN,
+        value or "unknown",
+        "SHA-256; phones that paired before a new certificate scan the code again",
     )
     return True
 
@@ -546,33 +496,27 @@ def _certificate_expiry(report: Report, section: str, cert) -> None:
     if cert.expired:
         report.add(
             section,
-            Check(
-                "Certificate expiration",
-                FAIL,
-                "expired",
-                "The certificate is outside its validity window. Renew it.",
-            ),
+            "Certificate expiration",
+            FAIL,
+            "expired",
+            "The certificate is outside its validity window. Renew it.",
         )
     elif cert.days_remaining is not None:
         status = {"critical": FAIL, "warn": WARN, "ok": OK}[cert.expiry_severity]
         report.add(
             section,
-            Check(
-                "Certificate expiration",
-                status,
-                f"{cert.days_remaining:.0f} days",
-                "Renew with: python -m installer.make_certs --renew" if status != OK else "",
-            ),
+            "Certificate expiration",
+            status,
+            f"{cert.days_remaining:.0f} days",
+            "Renew with: python -m installer.make_certs --renew" if status != OK else "",
         )
     else:
         report.add(
             section,
-            Check(
-                "Certificate expiration",
-                UNKNOWN,
-                "unknown",
-                "The validity dates could not be read.",
-            ),
+            "Certificate expiration",
+            UNKNOWN,
+            "unknown",
+            "The validity dates could not be read.",
         )
 
 
@@ -581,40 +525,34 @@ def _certificate_hostname(report: Report, config, section: str, cert) -> None:
     if not hostname:
         report.add(
             section,
-            Check(
-                "Certificate hostname",
-                UNKNOWN,
-                "not configured",
-                "tls.hostname is empty, so the agent cannot check that the "
-                f"certificate matches what you type. It covers: "
-                f"{', '.join(cert.names + cert.ip_names) or 'no names'}",
-            ),
+            "Certificate hostname",
+            UNKNOWN,
+            "not configured",
+            "tls.hostname is empty, so the agent cannot check that the "
+            f"certificate matches what you type. It covers: "
+            f"{', '.join(cert.names + cert.ip_names) or 'no names'}",
         )
         return
     covers = cert.covers(hostname)
     if covers is True:
-        report.add(section, Check("Certificate hostname", OK, hostname))
+        report.add(section, "Certificate hostname", OK, hostname)
     elif covers is False:
         report.add(
             section,
-            Check(
-                "Certificate hostname",
-                FAIL,
-                hostname,
-                "The certificate does not cover this name. It covers: "
-                f"{', '.join(cert.names + cert.ip_names)}. "
-                "Re-issue with: python -m installer.make_certs",
-            ),
+            "Certificate hostname",
+            FAIL,
+            hostname,
+            "The certificate does not cover this name. It covers: "
+            f"{', '.join(cert.names + cert.ip_names)}. "
+            "Re-issue with: python -m installer.make_certs",
         )
     else:
         report.add(
             section,
-            Check(
-                "Certificate hostname",
-                UNKNOWN,
-                hostname,
-                "The names in the certificate could not be read.",
-            ),
+            "Certificate hostname",
+            UNKNOWN,
+            hostname,
+            "The names in the certificate could not be read.",
         )
 
 
@@ -622,34 +560,28 @@ def _private_key(report: Report, config, section: str, cert) -> None:
     if cert.key_present is False:
         report.add(
             section,
-            Check(
-                "Private key",
-                FAIL,
-                str(config.tls_private_key),
-                "The private key file was not found.",
-            ),
+            "Private key",
+            FAIL,
+            str(config.tls_private_key),
+            "The private key file was not found.",
         )
     elif cert.key_matches_certificate is True:
-        report.add(section, Check("Private key", OK, "matches certificate"))
+        report.add(section, "Private key", OK, "matches certificate")
     elif cert.key_matches_certificate is False:
         report.add(
             section,
-            Check(
-                "Private key",
-                FAIL,
-                "does not match certificate",
-                "TLS will fail to start. Re-issue both files together.",
-            ),
+            "Private key",
+            FAIL,
+            "does not match certificate",
+            "TLS will fail to start. Re-issue both files together.",
         )
     else:
         report.add(
             section,
-            Check(
-                "Private key",
-                UNKNOWN,
-                "not verified",
-                cert.key_check_error or "The key could not be compared.",
-            ),
+            "Private key",
+            UNKNOWN,
+            "not verified",
+            cert.key_check_error or "The key could not be compared.",
         )
 
 
@@ -657,57 +589,45 @@ def _https_listeners(report: Report, config, section: str) -> None:
     host, port = config.network.host, config.network.port
     report.add(
         section,
-        Check(
-            "HTTPS binding",
-            OK,
-            f"https://{host}:{port}",
-            "This is the address the agent will listen on.",
-        ),
+        "HTTPS binding",
+        OK,
+        f"https://{host}:{port}",
+        "This is the address the agent will listen on.",
     )
     if host in ("0.0.0.0", "::"):
         report.add(
             section,
-            Check(
-                "Bind scope",
-                WARN,
-                host,
-                "Binding to every interface. Prefer the Tailscale address so "
-                "the agent is not reachable from your LAN or a forwarded port.",
-            ),
+            "Bind scope",
+            WARN,
+            host,
+            "Binding to every interface. Prefer the Tailscale address so "
+            "the agent is not reachable from your LAN or a forwarded port.",
         )
     if config.tls.http_redirect:
         report.add(
             section,
-            Check(
-                "HTTP redirect",
-                OK,
-                f"http://{host}:{config.tls.http_redirect_port}",
-                "Redirect-only listener: it answers 308 to HTTPS and serves "
-                "no API, no data and no session.",
-            ),
+            "HTTP redirect",
+            OK,
+            f"http://{host}:{config.tls.http_redirect_port}",
+            "Redirect-only listener: it answers 308 to HTTPS and serves "
+            "no API, no data and no session.",
         )
     else:
-        report.add(
-            section, Check("HTTP redirect", SKIP, "disabled", "Plain HTTP is not served at all.")
-        )
+        report.add(section, "HTTP redirect", SKIP, "disabled", "Plain HTTP is not served at all.")
     report.add(
         section,
-        Check(
-            "HSTS",
-            OK if config.tls.hsts else SKIP,
-            f"max-age={config.tls.hsts_max_age}" if config.tls.hsts else "off",
-            "Sent on HTTPS responses only, never over HTTP, and never on "
-            "loopback, so local development is unaffected.",
-        ),
+        "HSTS",
+        OK if config.tls.hsts else SKIP,
+        f"max-age={config.tls.hsts_max_age}" if config.tls.hsts else "off",
+        "Sent on HTTPS responses only, never over HTTP, and never on "
+        "loopback, so local development is unaffected.",
     )
     report.add(
         section,
-        Check(
-            "WebSocket",
-            OK,
-            "wss://",
-            "The desktop and phone apps use wss:// whenever the agent uses HTTPS.",
-        ),
+        "WebSocket",
+        OK,
+        "wss://",
+        "The desktop and phone apps use wss:// whenever the agent uses HTTPS.",
     )
 
 
@@ -723,27 +643,22 @@ def _tls_handshake(report: Report, config, section: str) -> None:
     if result["verified"] is True:
         report.add(
             section,
-            Check(
-                "TLS handshake",
-                OK,
-                f"{result['protocol']} / {result['cipher']}",
-                f"Verified against {check_host} with certificate checking on.",
-            ),
+            "TLS handshake",
+            OK,
+            f"{result['protocol']} / {result['cipher']}",
+            f"Verified against {check_host} with certificate checking on.",
         )
     elif result["reachable"] is False:
         report.add(
             section,
-            Check(
-                "TLS handshake",
-                UNKNOWN,
-                "no agent listening",
-                "Nothing answered on that port. Start the agent and run --check --deep again.",
-            ),
+            "TLS handshake",
+            UNKNOWN,
+            "no agent listening",
+            "Nothing answered on that port. Start the agent and run --check --deep again.",
         )
     else:
         report.add(
-            section,
-            Check("TLS handshake", FAIL, "not verified", result["error"] or "unknown error"),
+            section, "TLS handshake", FAIL, "not verified", result["error"] or "unknown error"
         )
 
 
@@ -752,70 +667,54 @@ def _tailscale(report: Report, config) -> None:
     checked while the agent listens on a Tailscale address."""
     section = "Tailscale"
     if not _on_tailscale(config.network.host):
-        report.add(
-            section, Check("Tailscale", SKIP, "off", "Apps don't reach this PC through Tailscale.")
-        )
+        report.add(section, "Tailscale", SKIP, "off", "Apps don't reach this PC through Tailscale.")
         return
     status = tailscale_status()
     if not status["cli_found"]:
         report.add(
             section,
-            Check(
-                "Tailscale",
-                UNKNOWN,
-                "CLI not found",
-                "The tailscale command is not on this machine, so connectivity "
-                "cannot be verified. Install Tailscale for remote access.",
-            ),
+            "Tailscale",
+            UNKNOWN,
+            "CLI not found",
+            "The tailscale command is not on this machine, so connectivity "
+            "cannot be verified. Install Tailscale for remote access.",
         )
     elif status.get("error"):
-        report.add(section, Check("Tailscale", UNKNOWN, "not verified", status["error"]))
+        report.add(section, "Tailscale", UNKNOWN, "not verified", status["error"])
     elif status.get("connected"):
         report.add(
             section,
-            Check(
-                "Tailscale",
-                OK,
-                status.get("backend_state") or "Running",
-                "Verified through tailscale status.",
-            ),
+            "Tailscale",
+            OK,
+            status.get("backend_state") or "Running",
+            "Verified through tailscale status.",
         )
         report.add(
             section,
-            Check(
-                "Tailscale address", OK, ", ".join(status.get("addresses") or []) or "none reported"
-            ),
+            "Tailscale address",
+            OK,
+            ", ".join(status.get("addresses") or []) or "none reported",
         )
         if status.get("dns_name"):
             report.add(
-                section,
-                Check(
-                    "MagicDNS name",
-                    OK,
-                    status["dns_name"],
-                    "Use this as tls.hostname.",
-                ),
+                section, "MagicDNS name", OK, status["dns_name"], "Use this as tls.hostname."
             )
         else:
             report.add(
                 section,
-                Check(
-                    "MagicDNS name",
-                    WARN,
-                    "not available",
-                    "Without MagicDNS you must use the 100.x address, and "
-                    "Tailscale-issued certificates are not available.",
-                ),
+                "MagicDNS name",
+                WARN,
+                "not available",
+                "Without MagicDNS you must use the 100.x address, and "
+                "Tailscale-issued certificates are not available.",
             )
     else:
         report.add(
             section,
-            Check(
-                "Tailscale",
-                FAIL,
-                status.get("backend_state") or "not running",
-                "Tailscale is installed but not connected. Run: tailscale up",
-            ),
+            "Tailscale",
+            FAIL,
+            status.get("backend_state") or "not running",
+            "Tailscale is installed but not connected. Run: tailscale up",
         )
 
 
@@ -830,14 +729,12 @@ def _meeting_point(report: Report, config) -> None:
     """Whether apps can reach this PC from outside through the meeting point."""
     network = config.network
     if not network.relay:
-        check = Check("Meeting point", SKIP, "off", "Relay is off in How apps reach this PC.")
+        check = (SKIP, "off", "Relay is off in How apps reach this PC.")
     elif not network.meeting_point.strip():
-        check = Check(
-            "Meeting point", WARN, "no address", "Apps only reach this PC on the home Wi-Fi."
-        )
+        check = (WARN, "no address", "Apps only reach this PC on the home Wi-Fi.")
     else:
-        check = Check("Meeting point", OK, "address set", network.meeting_point)
-    report.add("Meeting point", check)
+        check = (OK, "address set", network.meeting_point)
+    report.add("Meeting point", "Meeting point", *check)
 
 
 def _authentication(report: Report, config) -> None:
@@ -847,26 +744,21 @@ def _authentication(report: Report, config) -> None:
         algorithm = config.admin_password_hash.split("$")[0]
         report.add(
             section,
-            Check(
-                "Owner password",
-                OK,
-                f"{algorithm} hash configured",
-                f"User: {config.admin_username}",
-            ),
+            "Owner password",
+            OK,
+            f"{algorithm} hash configured",
+            f"User: {config.admin_username}",
         )
     else:
         report.add(
-            section,
-            Check("Owner password", FAIL, "not set", "Run: python -m installer.make_secrets"),
+            section, "Owner password", FAIL, "not set", "Run: python -m installer.make_secrets"
         )
     report.add(
         section,
-        Check(
-            "API token",
-            OK if config.api_token else SKIP,
-            "configured" if config.api_token else "not set",
-            "" if config.api_token else "Optional: only needed for scripts.",
-        ),
+        "API token",
+        OK if config.api_token else SKIP,
+        "configured" if config.api_token else "not set",
+        "" if config.api_token else "Optional: only needed for scripts.",
     )
     env_path = config.env_path or default_env_path()
     if env_path.is_file():
@@ -876,32 +768,33 @@ def _authentication(report: Report, config) -> None:
 
         status, detail = folder_access(env_path)
         if status == "private":
-            report.add(section, Check(".env file", OK, str(env_path), detail))
+            report.add(section, ".env file", OK, str(env_path), detail)
         elif status == "shared":
             report.add(
                 section,
-                Check(
-                    ".env file",
-                    FAIL,
-                    str(env_path),
-                    f"{detail}. Run the setup again to lock it: Start menu > "
-                    f'"{appinfo.SETUP_SHORTCUT}" > Repair, or .\\setup.ps1 in a project folder.',
-                ),
+                ".env file",
+                FAIL,
+                str(env_path),
+                f"{detail}. Run the setup again to lock it: Start menu > "
+                f'"{appinfo.SETUP_SHORTCUT}" > Repair, or .\\setup.ps1 in a project folder.',
             )
         else:
-            report.add(section, Check(".env file", UNKNOWN, str(env_path), detail))
+            report.add(section, ".env file", UNKNOWN, str(env_path), detail)
     else:
         report.add(
             section,
-            Check(".env file", WARN, "not found", "Secrets are read from the environment instead."),
+            ".env file",
+            WARN,
+            "not found",
+            "Secrets are read from the environment instead.",
         )
 
 
-def _discord_bot(config) -> Check:
+def _discord_bot(config) -> tuple[str, ...]:
     """Asks Discord whether the bot's token works: the only way to know."""
     token = config.discord_bot_token
     if not token:
-        return Check("Discord bot", SKIP, "no bot token set")
+        return ("Discord bot", SKIP, "no bot token set")
     import httpx
 
     from .discord import client
@@ -913,13 +806,16 @@ def _discord_bot(config) -> Check:
             timeout=10,
         )
     except httpx.HTTPError as exc:
-        return Check("Discord bot", UNKNOWN, "Discord couldn't be reached", type(exc).__name__)
+        return ("Discord bot", UNKNOWN, "Discord couldn't be reached", type(exc).__name__)
     if answer.status_code == 401:
-        return Check(
-            "Discord bot", FAIL, "Discord refused the token", "Paste a new one on the Discord page."
+        return (
+            "Discord bot",
+            FAIL,
+            "Discord refused the token",
+            "Paste a new one on the Discord page.",
         )
     if answer.status_code != 200:
-        return Check("Discord bot", UNKNOWN, f"Discord answered {answer.status_code}")
+        return ("Discord bot", UNKNOWN, f"Discord answered {answer.status_code}")
     flags = int(answer.json().get("flags") or 0)
     off = [
         name
@@ -930,7 +826,7 @@ def _discord_bot(config) -> Check:
         if not flags & bit
     ]
     detail = f"switches off: {', '.join(off)}" if off else "both switches on"
-    return Check("Discord bot", OK, "token works", detail)
+    return ("Discord bot", OK, "token works", detail)
 
 
 def _notifications(report: Report, config) -> None:
@@ -940,23 +836,22 @@ def _notifications(report: Report, config) -> None:
         if config.discord_webhook:
             report.add(
                 section,
-                Check(
-                    "Discord",
-                    OK,
-                    "enabled, webhook configured",
-                    "Delivery is only proven by Settings -> Send test.",
-                ),
+                "Discord",
+                OK,
+                "enabled, webhook configured",
+                "Delivery is only proven by Settings -> Send test.",
             )
         else:
             report.add(
                 section,
-                Check(
-                    "Discord", FAIL, "enabled but no webhook", "Set MCSC_DISCORD_WEBHOOK in .env."
-                ),
+                "Discord",
+                FAIL,
+                "enabled but no webhook",
+                "Set MCSC_DISCORD_WEBHOOK in .env.",
             )
     else:
-        report.add(section, Check("Discord", SKIP, "disabled"))
-    report.add(section, _discord_bot(config))
+        report.add(section, "Discord", SKIP, "disabled")
+    report.add(section, *_discord_bot(config))
     if config.notifications.email_enabled:
         email = config.notifications.email
         missing = [k for k in ("host", "from_address") if not getattr(email, k)]
@@ -965,35 +860,29 @@ def _notifications(report: Report, config) -> None:
         if missing:
             report.add(
                 section,
-                Check(
-                    "Email",
-                    FAIL,
-                    "enabled but incomplete",
-                    f"Missing in config.yaml: {', '.join(missing)}",
-                ),
+                "Email",
+                FAIL,
+                "enabled but incomplete",
+                f"Missing in config.yaml: {', '.join(missing)}",
             )
         elif not config.smtp_password:
             report.add(
                 section,
-                Check(
-                    "Email",
-                    WARN,
-                    "no SMTP password",
-                    "Set MCSC_SMTP_PASSWORD in .env if your server needs a login.",
-                ),
+                "Email",
+                WARN,
+                "no SMTP password",
+                "Set MCSC_SMTP_PASSWORD in .env if your server needs a login.",
             )
         else:
             report.add(
                 section,
-                Check(
-                    "Email",
-                    OK,
-                    f"{email.host}:{email.port}",
-                    "Delivery is only proven by Settings -> Send test.",
-                ),
+                "Email",
+                OK,
+                f"{email.host}:{email.port}",
+                "Delivery is only proven by Settings -> Send test.",
             )
     else:
-        report.add(section, Check("Email", SKIP, "disabled"))
+        report.add(section, "Email", SKIP, "disabled")
 
 
 def _windows_startup(report: Report, config) -> None:
@@ -1006,37 +895,36 @@ def _windows_startup(report: Report, config) -> None:
     except Exception as exc:  # the check must never crash the diagnostic
         report.add(
             section,
-            Check("Startup task", UNKNOWN, "not inspected", f"The startup inspector failed: {exc}"),
+            "Startup task",
+            UNKNOWN,
+            "not inspected",
+            f"The startup inspector failed: {exc}",
         )
         return
     if not startup["supported"]:
-        report.add(section, Check("Startup task", SKIP, "not Windows"))
+        report.add(section, "Startup task", SKIP, "not Windows")
     elif not startup["registered"]:
         report.add(
             section,
-            Check(
-                "Startup task",
-                WARN,
-                "not registered",
-                "The agent will not start with Windows. Run (as Administrator): "
-                "python -m installer.autostart enable",
-            ),
+            "Startup task",
+            WARN,
+            "not registered",
+            "The agent will not start with Windows. Run (as Administrator): "
+            "python -m installer.autostart enable",
         )
     else:
         task = startup.get("task") or {}
         status = OK if startup["points_to_current_app"] else FAIL
         report.add(
             section,
-            Check(
-                "Startup task",
-                status,
-                startup["mechanism"],
-                f"mode={task.get('mode')}, runs {task.get('command')} "
-                f"in {task.get('working_directory')}",
-            ),
+            "Startup task",
+            status,
+            startup["mechanism"],
+            f"mode={task.get('mode')}, runs {task.get('command')} "
+            f"in {task.get('working_directory')}",
         )
     for problem in startup["problems"]:
-        report.add(section, Check("Startup problem", FAIL, "", problem))
+        report.add(section, "Startup problem", FAIL, "", problem)
     last = startup.get("last_startup") or {}
     if last:
         initialised = any(
@@ -1044,43 +932,40 @@ def _windows_startup(report: Report, config) -> None:
         )
         report.add(
             section,
-            Check(
-                "Last startup",
-                OK if initialised else WARN,
-                f"{last.get('started_at')} ({last.get('launched_by')})",
-                f"outcome={last.get('outcome')}, last stage={last.get('last_event')}, "
-                f"controller initialised={'yes' if initialised else 'no'}",
-            ),
+            "Last startup",
+            OK if initialised else WARN,
+            f"{last.get('started_at')} ({last.get('launched_by')})",
+            f"outcome={last.get('outcome')}, last stage={last.get('last_event')}, "
+            f"controller initialised={'yes' if initialised else 'no'}",
         )
     else:
         report.add(
             section,
-            Check("Last startup", UNKNOWN, "none recorded", "logs/startup.log has no entries yet."),
+            "Last startup",
+            UNKNOWN,
+            "none recorded",
+            "logs/startup.log has no entries yet.",
         )
 
 
 def _runtime(report: Report, config) -> None:
     """Python, the config file and the working directory."""
     section = "Runtime"
-    report.add(section, Check("Python", OK, sys.version.split()[0], sys.executable))
+    report.add(section, "Python", OK, sys.version.split()[0], sys.executable)
     report.add(
         section,
-        Check(
-            "Config file",
-            OK if config.source and Path(config.source).is_file() else WARN,
-            str(config.source or "defaults only"),
-            ""
-            if config.source and Path(config.source).is_file()
-            else "No config.yaml found; built-in defaults are in use.",
-        ),
+        "Config file",
+        OK if config.source and Path(config.source).is_file() else WARN,
+        str(config.source or "defaults only"),
+        ""
+        if config.source and Path(config.source).is_file()
+        else "No config.yaml found; built-in defaults are in use.",
     )
     report.add(
         section,
-        Check(
-            "Working directory",
-            OK,
-            os.getcwd(),
-            "All paths the agent uses are absolute, so this does not matter "
-            "when Windows starts the agent.",
-        ),
+        "Working directory",
+        OK,
+        os.getcwd(),
+        "All paths the agent uses are absolute, so this does not matter "
+        "when Windows starts the agent.",
     )

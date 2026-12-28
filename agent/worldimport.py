@@ -48,6 +48,7 @@ from .security.paths import (
     assert_not_symlink,
     check_archive_member,
     directory_size,
+    extract_member,
     is_inside,
     zip_member_is_symlink,
 )
@@ -441,10 +442,7 @@ def _extract(
                 target = _target_for(relative, world, split)
                 if target is None:
                     continue
-                destination = check_archive_member(base, target, zip_member_is_symlink(info))
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                with zf.open(info) as src, open(destination, "wb") as out:
-                    shutil.copyfileobj(src, out, 1024 * 1024)
+                extract_member(zf, info, base, target)
                 written += 1
                 if job:
                     job.advance(1)

@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import stat as stat_module
+import zipfile
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -127,6 +129,16 @@ def check_archive_member(base: Path, member: str, is_symlink: bool = False) -> P
 def zip_member_is_symlink(info) -> bool:
     """True for a zip entry that stores a Unix symbolic link."""
     return stat_module.S_ISLNK(info.external_attr >> 16)
+
+
+def extract_member(zf: zipfile.ZipFile, info: zipfile.ZipInfo, base: Path, relative: str) -> Path:
+    """Write one file out of a zip as ``relative`` under ``base``, after the
+    checks above. zipfile never gives more than the size the entry declares."""
+    target = check_archive_member(base, relative, zip_member_is_symlink(info))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with zf.open(info) as source, open(target, "wb") as out:
+        shutil.copyfileobj(source, out, 1024 * 1024)
+    return target
 
 
 def assert_not_symlink(path: Path) -> Path:
