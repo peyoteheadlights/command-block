@@ -36,7 +36,7 @@ from . import coins
 from .minecraft.commands import CommandError
 from .minecraft.playeractions import DONE, FAILED, Action, PlayerActionError
 from .minecraft.properties import world_folders
-from .safechange import SafeChange, SafeChangeError, run_safe_change
+from .safechange import SafeChange, SafeChangeError, safe_change_job
 
 if TYPE_CHECKING:
     from .core import ServerContext
@@ -256,18 +256,8 @@ async def pick(ctx: ServerContext, key: str, user: str) -> dict[str, Any]:
         undo_on_change_error=False,
     )
 
-    async def run(job: JobHandle | None) -> dict[str, Any]:
-        return await run_safe_change(ctx.server, ctx.backups, plan, job=job, user=user)
-
     try:
-        _, outcome = await ctx.core.jobs.run(
-            "money_move",
-            f"{TITLE} on {ctx.name}",
-            run,
-            server_id=ctx.server_id,
-            risky=True,
-            user=user,
-        )
+        _, outcome = await safe_change_job(ctx, "money_move", plan, user)
     except SafeChangeError as exc:
         raise EconomyError(str(exc)) from exc
     move = outcome["move"]

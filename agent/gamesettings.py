@@ -30,7 +30,7 @@ from .events import Event
 from .files import write_file
 from .minecraft import properties
 from .ports import is_free
-from .safechange import SafeChange, run_safe_change
+from .safechange import SafeChange, safe_change_job
 
 if TYPE_CHECKING:
     from .core import ServerContext
@@ -199,12 +199,7 @@ async def save_icon(ctx: ServerContext, data: bytes | None, user: str = "system"
         backup_includes=[ICON],
     )
 
-    async def run(job: JobHandle | None) -> dict[str, Any]:
-        return await run_safe_change(ctx.server, ctx.backups, plan, job=job, user=user)
-
-    _, outcome = await ctx.core.jobs.run(
-        "server_icon", f"{title} on {ctx.name}", run, server_id=ctx.server_id, risky=True, user=user
-    )
+    _, outcome = await safe_change_job(ctx, "server_icon", plan, user)
     downtime.mark(ctx, "icon")
     return {
         "ok": True,
@@ -366,17 +361,7 @@ async def write_properties(
         backup_includes=[properties.FILENAME],
     )
 
-    async def run(job: JobHandle | None) -> dict[str, Any]:
-        return await run_safe_change(ctx.server, ctx.backups, plan, job=job, user=user)
-
-    _, outcome = await ctx.core.jobs.run(
-        "game_settings",
-        f"{title} on {ctx.name}",
-        run,
-        server_id=ctx.server_id,
-        risky=True,
-        user=user,
-    )
+    _, outcome = await safe_change_job(ctx, "game_settings", plan, user)
     _follow(ctx, edited.values())
     await apply_live(ctx, changed)
     ctx.core.db.audit(
@@ -543,17 +528,7 @@ async def set_yaml(
         undo_scope=[name],
     )
 
-    async def run(job: JobHandle | None) -> dict[str, Any]:
-        return await run_safe_change(ctx.server, ctx.backups, plan, job=job, user=user)
-
-    _, outcome = await ctx.core.jobs.run(
-        "game_settings",
-        f"{title} on {ctx.name}",
-        run,
-        server_id=ctx.server_id,
-        risky=True,
-        user=user,
-    )
+    _, outcome = await safe_change_job(ctx, "game_settings", plan, user)
     return {
         "changed": {name: title},
         "keys": [dotted for dotted, _ in pairs],

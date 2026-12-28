@@ -880,7 +880,7 @@ async def import_into(
     """Import a pack into an existing server. Sets the server up on the
     pack's type and versions first when it isn't on them already.
     ``own_jars``: the person said yes to the pack's own jars."""
-    from .safechange import SafeChange, before, run_safe_change
+    from .safechange import SafeChange, before, safe_change_job
     from .servertypes.install import change_version
 
     archive = upload_path(ctx.core, token)
@@ -926,12 +926,7 @@ async def import_into(
         backup_includes=_backup_list(ctx, targets),
     )
 
-    async def run(job: JobHandle | None) -> dict[str, Any]:
-        return await run_safe_change(ctx.server, ctx.backups, plan, job=job, user=user)
-
-    job, outcome = await ctx.core.jobs.run(
-        "modpack", title, run, server_id=ctx.server_id, risky=True, user=user
-    )
+    job, outcome = await safe_change_job(ctx, "modpack", plan, user, title=title)
     await linkedpack.remember(ctx, pack, token, archive)
     forget(ctx.core, token)
     _list_needs(ctx, pack)

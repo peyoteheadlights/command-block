@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 from .. import colors, notes, servertypes
 from ..config import PROJECT_ROOT
-from ..safechange import SafeChange, run_safe_change
+from ..safechange import SafeChange, safe_change_job
 from ..security.paths import (
     PathSafetyError,
     assert_not_symlink,
@@ -215,17 +215,7 @@ async def replace_jar(ctx: ServerContext, jar: str, user: str = "system") -> dic
         undo_scope=[name],
     )
 
-    async def run(job: JobHandle | None) -> dict[str, Any]:
-        return await run_safe_change(ctx.server, ctx.backups, plan, job=job, user=user)
-
-    job, outcome = await ctx.core.jobs.run(
-        "custom_jar",
-        f"Replacing {name} on {ctx.name}",
-        run,
-        server_id=ctx.server_id,
-        risky=True,
-        user=user,
-    )
+    job, outcome = await safe_change_job(ctx, "custom_jar", plan, user)
     ctx.core.db.audit(
         "custom_jar", user=user, target=ctx.server_id, detail=name, server_id=ctx.server_id
     )

@@ -395,7 +395,7 @@ async def update(
     place of the one the server has, as one change with one Undo. Mods
     added by you are kept, and so are config files you changed unless
     ``use_pack_configs``. New or changed own jars need ``own_jars``."""
-    from .safechange import SafeChange, before, run_safe_change
+    from .safechange import SafeChange, before, safe_change_job
     from .servertypes.install import change_version
 
     link = _need_link(ctx)
@@ -460,12 +460,7 @@ async def update(
         backup_includes=list(dict.fromkeys(rel.split("/", 1)[0] for rel in targets)),
     )
 
-    async def run(job: JobHandle | None) -> dict[str, Any]:
-        return await run_safe_change(ctx.server, ctx.backups, plan_change, job=job, user=user)
-
-    job, outcome = await ctx.core.jobs.run(
-        "modpack", title, run, server_id=ctx.server_id, risky=True, user=user
-    )
+    job, outcome = await safe_change_job(ctx, "modpack", plan_change, user, title=title)
     modpack.forget(ctx.core, token)
     modpack._list_needs(ctx, adding)
     ctx.core.db.audit(

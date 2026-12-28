@@ -35,7 +35,7 @@ import yaml
 from . import downtime
 from .events import Event
 from .files import write_file
-from .safechange import SafeChange, run_safe_change
+from .safechange import SafeChange, safe_change_job
 from .security.paths import PathSafetyError, assert_not_symlink, safe_filename, safe_join
 
 if TYPE_CHECKING:
@@ -403,17 +403,7 @@ async def save(
         backup_includes=[rel],
     )
 
-    async def run(job: JobHandle | None) -> dict[str, Any]:
-        return await run_safe_change(ctx.server, ctx.backups, plan, job=job, user=user)
-
-    _, outcome = await ctx.core.jobs.run(
-        "config_file",
-        f"Changing {rel} on {ctx.name}",
-        run,
-        server_id=ctx.server_id,
-        risky=True,
-        user=user,
-    )
+    _, outcome = await safe_change_job(ctx, "config_file", plan, user)
     downtime.mark(ctx, "files")
     await ctx.bus.publish(
         Event(

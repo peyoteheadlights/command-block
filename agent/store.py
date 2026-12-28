@@ -40,7 +40,7 @@ import yaml
 
 from . import downloads
 from .mods.updateall import folder_in_server
-from .safechange import SafeChange, run_safe_change
+from .safechange import SafeChange, safe_change_job
 from .security.records import read_secrets, write_secrets
 
 if TYPE_CHECKING:
@@ -358,12 +358,7 @@ async def connect(ctx: ServerContext, key: str, user: str) -> dict[str, Any]:
         backup_includes=folders,
     )
 
-    async def run(job: JobHandle | None) -> dict[str, Any]:
-        return await run_safe_change(ctx.server, ctx.backups, plan, job=job, user=user)
-
-    _, outcome = await ctx.core.jobs.run(
-        "store", f"{title} on {ctx.name}", run, server_id=ctx.server_id, risky=True, user=user
-    )
+    _, outcome = await safe_change_job(ctx, "store", plan, user)
     return {"outcome": outcome, "undo": has_files, **view(ctx)}
 
 

@@ -27,7 +27,8 @@ from .events import Event
 
 if TYPE_CHECKING:
     from .backups.manager import BackupManager
-    from .jobs import JobHandle
+    from .core import ServerContext
+    from .jobs import Job, JobHandle
     from .minecraft.process import MinecraftServer
 
 log = logging.getLogger("msc.safechange")
@@ -148,6 +149,33 @@ async def run_safe_change(
         "was_running": was_running,
         "server_started": started,
     }
+
+
+async def safe_change_job(
+    ctx: ServerContext,
+    kind: str,
+    plan: SafeChange,
+    user: str,
+    title: str | None = None,
+    first: Callable[[], Any] | None = None,
+) -> tuple[Job, dict[str, Any]]:
+    """Run a safe change as a job of its server and wait for it. first is
+    called when the job's turn comes, so it can refuse a change that is no
+    longer allowed."""
+
+    async def run(job: JobHandle | None) -> dict[str, Any]:
+        if first:
+            first()
+        return await run_safe_change(ctx.server, ctx.backups, plan, job=job, user=user)
+
+    return await ctx.core.jobs.run(
+        kind,
+        title or f"{plan.title} on {ctx.name}",
+        run,
+        server_id=ctx.server_id,
+        risky=True,
+        user=user,
+    )
 
 
 def _record(
