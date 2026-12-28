@@ -40,6 +40,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from .files import write_file
 from .minecraft.properties import world_folders
 from .mods import sides
 from .mods.manager import ModError
@@ -355,12 +356,6 @@ def before_start(ctx: ServerContext) -> None:
     _set_dhs(base / DHS_CONFIG, state["unvisited"])
 
 
-def _write(path: Path, text: str) -> None:
-    temp = path.with_name(f".{path.name}.part")
-    temp.write_text(text, "utf-8", newline="")
-    temp.replace(path)
-
-
 def _set_dh(path: Path, unvisited: bool) -> None:
     if not path.is_file() or path.is_symlink():
         return
@@ -382,7 +377,7 @@ def _set_dh(path: Path, unvisited: bool) -> None:
         else:
             indent = lines[key][: len(lines[key]) - len(lines[key].lstrip())]
             lines[key] = f"{indent}{value}\n"
-    _write(path, "".join(lines))
+    write_file(path, "".join(lines).encode())
 
 
 def _set_dhs(path: Path, unvisited: bool) -> None:
@@ -393,7 +388,7 @@ def _set_dhs(path: Path, unvisited: bool) -> None:
     text = (
         DHS_KEY_RE.sub(value, text, count=1) if DHS_KEY_RE.search(text) else text + f"\n{value}\n"
     )
-    _write(path, text)
+    write_file(path, text.encode())
 
 
 # ---------------------------------------------------------------- data: backups and rebuild

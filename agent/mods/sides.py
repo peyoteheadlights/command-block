@@ -54,6 +54,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .. import downloads, serveruser
+from ..files import write_file
 from ..minecraft.properties import FormError
 from ..security.auth import AuthError
 from ..security.paths import assert_not_symlink, is_inside, safe_filename, safe_join
@@ -116,10 +117,7 @@ def _save_mark(mods: ModManager, mod: ModInfo, side: str | None) -> None:
     if side:
         twins = [m for m in mods.scan() if m.mod_id == mod.mod_id and m.filename != mod.filename]
         marks[exact if mod.mod_id and twins else by_id] = side
-    path = mods.config.server_dir / MARKS_FILE
-    temp = path.with_name(f".{MARKS_FILE}.part")
-    temp.write_text(json.dumps(marks, indent=1, sort_keys=True), "utf-8")
-    temp.replace(path)
+    write_file(mods.config.server_dir / MARKS_FILE, json.dumps(marks, indent=1, sort_keys=True))
 
 
 def from_site(record: dict[str, Any]) -> str | None:
@@ -445,9 +443,7 @@ async def fetch_again(ctx: ServerContext, filename: str, user: str) -> dict[str,
     )
     where.mkdir(parents=True, exist_ok=True)
     lock(ctx.config)
-    temp = where / f".{target.name}.part"
-    temp.write_bytes(data)
-    temp.replace(target)
+    write_file(target, data)
     _note(ctx, target, "modrinth", known["sha512"])
     mods.record("players_add", user, mod_name=target.name, source=url, detail="Downloaded again")
     return {"added": target.name, "kind": "mod" if target.suffix == ".jar" else "pack"}

@@ -46,6 +46,7 @@ from urllib.parse import urlencode
 
 from . import API_VERSION, appinfo
 from .config import ConfigError, meeting_point_url
+from .files import write_file
 from .meetingpoint import PC_ID, known_pc_id
 from .security.tls import fingerprint, local_ca_fingerprint
 
@@ -220,10 +221,7 @@ def write_pairing_file(config) -> None:
     address can change."""
     code = {k: v for k, v in pairing_code(config).items() if k != "qr"}
     code["tls"] = config.tls_enabled
-    path = pairing_file(config)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(code, indent=2), encoding="utf-8")
-    tmp.replace(path)
+    write_file(pairing_file(config), json.dumps(code, indent=2))
 
 
 def invite_code(config, token: str, username: str) -> dict[str, Any]:

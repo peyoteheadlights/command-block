@@ -2,12 +2,14 @@
 manager, permissions and per-server alerts."""
 
 import asyncio
+import os
 
 import pytest
 
 from agent.core import AgentCore
 from agent.database.db import Database
 from agent.events import Event, EventBus
+from agent.files import write_file
 from agent.jobs import JobConflict, JobTracker
 from agent.notifications.dispatcher import Notifier
 from agent.ports import game_port, read_properties_port
@@ -374,3 +376,30 @@ def test_the_game_speed_is_only_looked_for_again_while_the_server_runs(multi_cli
     answer = multi_client.post("/api/tps/detect")
     assert answer.status_code == 409
     assert "Start the server first" in answer.json()["detail"]
+
+
+# ----------------------------------------------------------- saving a file
+def test_a_saved_file_is_on_the_disk_before_it_takes_the_real_name(tmp_path, monkeypatch):
+    order = []
+    real_sync, real_swap = os.fsync, os.replace
+    monkeypatch.setattr(os, "fsync", lambda fd: (order.append("disk"), real_sync(fd)))
+    monkeypatch.setattr(os, "replace", lambda a, b: (order.append("swap"), real_swap(a, b)))
+    target = tmp_path / "list.json"
+    write_file(target, "é", before_swap=lambda temp: order.append(temp.read_text("utf-8")))
+    assert order == ["disk", "é", "swap"]
+    write_file(target, b"\r\n")
+    assert target.read_bytes() == b"\r\n"
+
+
+def test_a_save_that_fails_keeps_the_old_file_and_leaves_nothing_behind(tmp_path, monkeypatch):
+    target = tmp_path / "list.json"
+    target.write_text("old", encoding="utf-8")
+
+    def full(fd):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(os, "fsync", full)
+    with pytest.raises(OSError, match="No space"):
+        write_file(target, "new")
+    assert [p.name for p in tmp_path.iterdir()] == ["list.json"]
+    assert target.read_text("utf-8") == "old"

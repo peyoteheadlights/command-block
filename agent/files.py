@@ -1,0 +1,36 @@
+"""Saving a small file so a crash or a power cut can't leave half of it.
+
+The new text goes into a temporary file next to the real one, is pushed out
+of Windows' memory onto the disk, and only then takes the real name. Whoever
+reads the file sees the old one or the new one, never a piece of either.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Callable
+from pathlib import Path
+
+
+def write_file(
+    path: Path, data: str | bytes, before_swap: Callable[[Path], object] | None = None
+) -> None:
+    """Replace ``path`` with ``data``. The folder must exist. Text gets this
+    PC's line endings, bytes are kept as they are. ``before_swap`` gets the
+    temporary file before anyone can find it under the real name (to limit
+    who can open it)."""
+    temp = path.with_name(f".{path.name}.part")
+    temp.unlink(missing_ok=True)  # made new, so it gets the folder's access list
+    try:
+        with (
+            temp.open("wb") if isinstance(data, bytes) else temp.open("w", encoding="utf-8")
+        ) as out:
+            out.write(data)  # type: ignore[arg-type]
+            out.flush()
+            os.fsync(out.fileno())
+        if before_swap:
+            before_swap(temp)
+        os.replace(temp, path)
+    except BaseException:
+        temp.unlink(missing_ok=True)
+        raise

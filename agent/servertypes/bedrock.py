@@ -46,6 +46,7 @@ from typing import TYPE_CHECKING, Any
 
 from .. import downloads
 from ..downloads import DownloadError, FileSpec
+from ..files import write_file
 from ..security.paths import PathSafetyError, check_archive_member, zip_member_is_symlink
 
 if TYPE_CHECKING:
@@ -187,9 +188,7 @@ def kept_versions(root: Path | None = None) -> list[dict[str, Any]]:
 def _record_kept(root: Path, version: str, entry: dict[str, Any]) -> None:
     index = _index(root)
     index[version] = entry
-    temp = root / f".{INDEX}.part"
-    temp.write_text(json.dumps(index, indent=2), encoding="utf-8")
-    os.replace(temp, root / INDEX)
+    write_file(root / INDEX, json.dumps(index, indent=2))
 
 
 async def versions() -> tuple[list[Version], str | None]:

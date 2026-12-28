@@ -53,7 +53,6 @@ import datetime as dt
 import hashlib
 import json
 import logging
-import os
 import re
 import time
 from dataclasses import dataclass, field
@@ -65,6 +64,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from . import __version__, downloads, savedlists
+from .files import write_file
 from .servertypes import JAVA_TYPES, TYPES
 
 log = logging.getLogger("msc.notes")
@@ -544,9 +544,7 @@ class SafetyNotes:
             ("catalog.json.sig", signature.encode("utf-8")),
             ("meta.json", json.dumps({"etag": etag, "fetched_at": self.fetched_at}).encode()),
         ):
-            temp = self.folder / f".{name}.part"
-            temp.write_bytes(data)
-            os.replace(temp, self.folder / name)
+            write_file(self.folder / name, data)
 
     def _etag(self) -> str | None:
         try:

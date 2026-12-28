@@ -44,6 +44,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import downtime
+from .files import write_file
 from .minecraft.properties import FILENAME, PropertiesFile, world_folder
 from .security.paths import PathSafetyError, check_archive_member, zip_member_is_symlink
 
@@ -333,9 +334,7 @@ def _read_world_list(path: Path) -> list[dict[str, Any]]:
 
 
 def _write_json(path: Path, value: Any) -> None:
-    temp = path.with_name(f".{path.name}.part")
-    temp.write_text(json.dumps(value, indent=2), encoding="utf-8")
-    temp.replace(path)
+    write_file(path, json.dumps(value, indent=2))
 
 
 def enabled_ids(ctx: ServerContext) -> set[str]:

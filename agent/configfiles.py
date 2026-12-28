@@ -34,6 +34,7 @@ import yaml
 
 from . import downtime
 from .events import Event
+from .files import write_file
 from .safechange import SafeChange, run_safe_change
 from .security.paths import PathSafetyError, assert_not_symlink, safe_filename, safe_join
 
@@ -386,12 +387,7 @@ async def save(
         return {"nothing_changed": True, "path": rel, "running": ctx.server.running}
 
     async def change(job: JobHandle | None) -> dict[str, Any]:
-        def write() -> None:
-            temp = path.with_name(f".{path.name}.part")
-            temp.write_bytes(raw)
-            os.replace(temp, path)
-
-        await asyncio.to_thread(write)
+        await asyncio.to_thread(write_file, path, raw)
         return {"path": rel}
 
     async def check_written(result: dict[str, Any]) -> tuple[bool, str]:

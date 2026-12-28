@@ -17,7 +17,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import os
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -27,6 +26,7 @@ from typing import Any
 
 from . import downloads
 from .downloads import DownloadError
+from .files import write_file
 
 log = logging.getLogger("msc.savedlists")
 
@@ -70,16 +70,11 @@ def _path(key: str) -> Path:
 
 
 def save(key: str, data: Any) -> None:
-    """Keep ``data`` as the last good answer for ``key``. Written to a
-    temporary file first, so a crash never leaves half a copy."""
+    """Keep ``data`` as the last good answer for ``key``."""
     path = _path(key)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        temp = path.with_name(f".{path.name}.part")
-        temp.write_text(
-            json.dumps({"key": key, "saved_at": time.time(), "data": data}), encoding="utf-8"
-        )
-        os.replace(temp, path)
+        write_file(path, json.dumps({"key": key, "saved_at": time.time(), "data": data}))
     except OSError:
         log.warning("couldn't save a copy of %s", key, exc_info=True)
 

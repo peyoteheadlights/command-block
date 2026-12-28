@@ -19,7 +19,6 @@ effect after a restart, and offers one.
 from __future__ import annotations
 
 import asyncio
-import os
 import struct
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -28,6 +27,7 @@ import yaml
 
 from . import downtime
 from .events import Event
+from .files import write_file
 from .minecraft import properties
 from .ports import is_free
 from .safechange import SafeChange, run_safe_change
@@ -180,9 +180,7 @@ async def save_icon(ctx: ServerContext, data: bytes | None, user: str = "system"
             if data is None:
                 path.unlink(missing_ok=True)
                 return
-            temporary = path.with_name(ICON + ".tmp")
-            temporary.write_bytes(data)
-            os.replace(temporary, path)
+            write_file(path, data)
 
         await asyncio.to_thread(write)
         return {}
@@ -475,9 +473,7 @@ def write_yaml(path: Path, pairs: tuple[tuple[str, Any], ...]) -> None:
                 node[part] = {}
             node = node[part]
         node[last] = value
-    temp = path.with_name(f".{path.name}.part")
-    temp.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
-    os.replace(temp, path)
+    write_file(path, yaml.safe_dump(data, sort_keys=False))
 
 
 def read_yaml(path: Path, dotted: str) -> Any:

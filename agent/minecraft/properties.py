@@ -24,12 +24,13 @@ documented default, not a guess about this server).
 
 from __future__ import annotations
 
-import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from ..files import write_file
 
 FILENAME = "server.properties"
 MAX_FILE_BYTES = 256 * 1024
@@ -200,10 +201,7 @@ class PropertiesFile:
         return "".join("".join(entry.raw) for entry in self.entries)
 
     def write(self, path: Path) -> None:
-        data = self.text().encode("utf-8", errors="surrogateescape")
-        temp = path.with_name(f".{path.name}.writing")
-        temp.write_bytes(data)
-        os.replace(temp, path)
+        write_file(path, self.text().encode("utf-8", errors="surrogateescape"))
 
 
 # ----------------------------------------------------------------------

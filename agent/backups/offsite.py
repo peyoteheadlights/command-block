@@ -28,6 +28,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ..files import write_file
 from ..security.paths import PathSafetyError, assert_not_symlink, is_inside, system_folders
 
 if TYPE_CHECKING:
@@ -227,9 +228,7 @@ def write_about(root: Path, server_id: str, about: dict[str, Any]) -> None:
     try:
         old = read_about(path.parent)
         merged = {**old, **{k: v for k, v in about.items() if v}}
-        part = path.with_name(ABOUT + ".part")
-        part.write_text(json.dumps(merged, indent=1), encoding="utf-8")
-        os.replace(part, path)
+        write_file(path, json.dumps(merged, indent=1))
     except OSError:
         log.warning("could not write %s", path, exc_info=True)
 

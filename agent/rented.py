@@ -38,6 +38,7 @@ from urllib.parse import urlparse
 
 from . import downloads
 from .events import Event
+from .files import write_file
 from .security.records import read_secrets, write_secrets
 
 log = logging.getLogger("msc.rented")
@@ -235,10 +236,8 @@ class RentedServers:
             "panels": self.panels,
             "servers": [s.saved() for s in self.servers.values()],
         }
-        tmp = self.list_path.with_suffix(".tmp")
         self.list_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp.write_text(json.dumps(body, indent=2), encoding="utf-8")
-        tmp.replace(self.list_path)
+        write_file(self.list_path, json.dumps(body, indent=2))
 
     def _keys(self) -> dict[str, str]:
         return read_secrets(self.key_path)

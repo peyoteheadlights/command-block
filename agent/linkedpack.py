@@ -39,6 +39,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import modpack
 from .events import Event
+from .files import write_file
 from .mods.jarinfo import DISABLED_SUFFIX, sha256_file
 from .mods.sides import from_pack
 from .security.paths import EXECUTABLE_EXTENSIONS, PathSafetyError, check_archive_member
@@ -111,10 +112,7 @@ def _plain_path(path: Any) -> bool:
 
 
 def _save(ctx: ServerContext, link: dict[str, Any]) -> None:
-    path = ctx.config.server_dir / LINK_FILE
-    temp = path.with_name(f".{LINK_FILE}.part")
-    temp.write_text(json.dumps(link, indent=1), "utf-8")
-    temp.replace(path)
+    write_file(ctx.config.server_dir / LINK_FILE, json.dumps(link, indent=1))
 
 
 def _file_entry(folder: Path, item: modpack.PackFile) -> dict[str, Any] | None:

@@ -50,6 +50,7 @@ from typing import Any
 
 from .. import downloads
 from ..events import Event
+from ..files import write_file
 from ..security import antivirus
 from ..security.paths import is_inside
 from . import scanprograms, virustotal
@@ -394,9 +395,7 @@ class DeepScanner:
             if entry.file_size > FORGE_MAX:
                 raise zipfile.BadZipFile("the rules file is too big")
             data = rules.read(entry)
-        part = self.forge_dir / (FORGE_FILE + ".part")
-        part.write_bytes(data)
-        os.replace(part, self.forge_dir / FORGE_FILE)
+        write_file(self.forge_dir / FORGE_FILE, data)
         (self.forge_dir / FORGE_INFO).write_text(json.dumps(info), encoding="utf-8")
 
     # ------------------------------------------------------------ targets

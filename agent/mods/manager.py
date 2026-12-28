@@ -35,6 +35,7 @@ from typing import Any
 
 from .. import notes, savedlists
 from ..events import Event, EventBus
+from ..files import write_file
 from ..minecraft.properties import FILENAME, FormError, PropertiesFile, world_folder
 from ..security.paths import (
     PathSafetyError,
@@ -1135,9 +1136,7 @@ class ModManager:
         target = safe_join(folder, filename, allowed_extensions={".zip"})
         if target.exists() and not allow_replace:
             raise ModError(f"{filename} is already in the world's datapacks folder.")
-        temp = folder / f".{filename}.part"
-        temp.write_bytes(data)
-        temp.replace(target)
+        write_file(target, data)
         name = Path(filename).stem
         self.record(
             "install",

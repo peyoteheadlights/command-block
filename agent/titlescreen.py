@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .discord import layout
+from .files import write_file
 from .modpack import ModpackError
 from .security.paths import is_inside
 
@@ -67,9 +68,7 @@ def save_background(folder: Path, data: bytes) -> None:
         raise ModpackError(
             f"The picture must be between {MIN_SIDE} and {MAX_SIDE} pixels wide and high."
         )
-    temp = folder / f".{BACKGROUND_FILE}.part"
-    temp.write_bytes(data)
-    temp.replace(background_path(folder))
+    write_file(background_path(folder), data)
 
 
 def check(settings: dict[str, Any] | None, folder: Path) -> dict[str, Any]:
