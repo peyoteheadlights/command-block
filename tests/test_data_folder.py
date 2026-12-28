@@ -401,3 +401,16 @@ def test_a_data_folder_set_in_config_is_left_alone(tmp_path):
     lock_down_data_folder(config, startup_diag)
     if os.name != "nt":
         assert mine.stat().st_mode & 0o777 == 0o755
+
+
+def test_paths_inside_saved_lists_follow_the_move(tmp_path):
+    old, new = tmp_path / "old", tmp_path / "new"
+    walk = datafolder._Remapper(old, new).walk
+    inside, outside = str(old / "backups" / "a.zip"), str(tmp_path / "old-but-not-it" / "a.zip")
+    value = {"files": [inside, outside, 3], "deep": {"path": inside}, "none": None}
+    moved = str(new / "backups" / "a.zip")
+    assert walk(value) == (
+        {"files": [moved, outside, 3], "deep": {"path": moved}, "none": None},
+        True,
+    )
+    assert walk([outside, {"n": 1}]) == ([outside, {"n": 1}], False)

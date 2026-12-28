@@ -368,3 +368,9 @@ async def test_a_filtered_queue_never_loses_a_crash_to_another_servers_console()
     received = [q.get_nowait() for _ in range(q.qsize())]
     assert [e.type for e in received] == ["server_crashed", "console"]
     assert received[1].server_id == "creative"
+
+
+def test_the_game_speed_is_only_looked_for_again_while_the_server_runs(multi_client):
+    answer = multi_client.post("/api/tps/detect")
+    assert answer.status_code == 409
+    assert "Start the server first" in answer.json()["detail"]

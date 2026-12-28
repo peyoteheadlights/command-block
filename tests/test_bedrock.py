@@ -27,6 +27,7 @@ from agent.core import AgentCore
 from agent.minecraft import nbt, playeractions, properties, raknet
 from agent.minecraft.console import ConsoleLine, extract_signals, parse_line
 from agent.minecraft.process import MinecraftServer
+from agent.minecraft.state import ServerState
 from agent.servertypes import bedrock
 from agent.servertypes import install as install_module
 from agent.servertypes import versions as versions_module
@@ -1045,3 +1046,43 @@ async def test_a_running_bedrock_server_is_duplicated_under_save_hold(running, t
     assert "save hold" in sent and "save resume" in sent
     assert "save-off" not in sent
     assert (tmp_path / "Copy" / "worlds" / "Bedrock level" / "level.dat").is_file()
+
+
+async def test_a_bedrock_world_is_packed_as_a_mcworld(tmp_path, monkeypatch):
+    core = AgentCore(build_bedrock_config(tmp_path))
+    try:
+        ctx = core.servers["bedrock"]
+        world = ctx.config.server_dir / "worlds" / "Bedrock level"
+        stopped = await worldimport.prepare_download(ctx, user="admin")
+        path = worldimport.download_path(core, stopped["token"])
+        with zipfile.ZipFile(path) as zf:
+            assert "level.dat" in zf.namelist()  # at the top, where Bedrock looks
+        assert stopped["filename"].endswith(".mcworld")
+
+        # While it runs, the copy made under save hold is what gets packed.
+        async def held(server, worlds, staging):
+            (staging / world.name).mkdir()
+            (staging / world.name / "level.dat").write_bytes(b"held")
+
+        monkeypatch.setattr(hold, "copy_world", held)
+        monkeypatch.setattr(MinecraftServer, "running", property(lambda self: True))
+        monkeypatch.setattr(ctx.server, "state", ServerState.ONLINE)
+        running = await worldimport.prepare_download(ctx, user="admin")
+        path = worldimport.download_path(core, running["token"])
+        with zipfile.ZipFile(path) as zf:
+            assert zf.namelist() == ["level.dat"] and zf.read("level.dat") == b"held"
+
+        async def refused(*args):
+            raise hold.HoldError("The server didn't answer")
+
+        monkeypatch.setattr(hold, "copy_world", refused)
+        with pytest.raises(Exception, match="didn't answer"):
+            await worldimport.prepare_download(ctx, user="admin")
+        assert not list(path.parent.glob("mcsc-hold-*"))  # nothing left behind
+
+        (world / "level.dat").unlink()
+        with pytest.raises(worldimport.WorldImportError, match="no world yet"):
+            await worldimport.prepare_download(ctx, user="admin")
+    finally:
+        await core.jobs.stop()
+        core.db.close()

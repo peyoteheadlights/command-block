@@ -6,6 +6,7 @@ HeadlessMC and the game faked: a try "crashes" when a broken jar is in it."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import sys
 from types import SimpleNamespace
 
@@ -344,3 +345,41 @@ def test_the_desktop_app_asks_about_the_join_with_all_mods(qapp, agent_http, mon
     assert "Join with all mods" in shown_text(dialog)
     dialog.close()
     window.close()
+
+
+async def test_a_try_starts_the_game_with_only_those_mods(core, tmp_path, monkeypatch):
+    monkeypatch.setattr(fullmods, "STAY", 0.05)
+    monkeypatch.setattr(fullmods, "POLL", 0.02)
+    monkeypatch.setattr(fullmods, "LEFT_WAIT", 0)
+    ctx = core.servers["survival"]
+    ctx.config.set("server.type", "fabric")
+    ctx.server.mc_version = "1.21.1"
+    hmc = core.headlessmc
+    old = hmc.game_dir / "mods" / "old.jar"
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"from the last try")
+    seen: dict = {}
+
+    @contextlib.asynccontextmanager
+    async def started(*command):
+        seen["command"] = command
+        seen["mods"] = [p.name for p in old.parent.iterdir()]
+        seen["ignored"] = set(ctx.players.ignored)
+        output = asyncio.StreamReader()
+        output.feed_data(b"Loading\n")
+        ctx.server.console.append("Tester joined the game")
+        yield SimpleNamespace(returncode=None, stdout=output)
+
+    monkeypatch.setattr(hmc, "started", started)
+    monkeypatch.setattr(hmc, "name", lambda: "Tester")
+    found = await fullmods.attempt(ctx, [make_jar(tmp_path / "new.jar", "new")], 5)
+    assert found.joined and seen["mods"] == ["new.jar"]
+    assert seen["command"][:3] == ("launch", "fabric", "1.21.1")
+    assert "--offline" not in seen["command"]
+    # The test player isn't counted as a player, only while the try runs.
+    assert seen["ignored"] == {"Tester"} and not ctx.players.ignored
+
+    offline_mode(ctx)
+    ctx.server.console.append("Somebody left the game")
+    assert (await fullmods.attempt(ctx, [], 5)).joined
+    assert "--offline" in seen["command"] and seen["mods"] == [] and not seen["ignored"]
