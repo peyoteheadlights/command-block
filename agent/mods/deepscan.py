@@ -43,7 +43,6 @@ import sys
 import threading
 import time
 import zipfile
-import zlib
 from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -96,14 +95,6 @@ KNOWN_SCRIPTS = {"run.bat", "run.sh"}
 JAR_HOMES = {"mods", "plugins", "libraries", "versions", ".fabric", ".quilt", "cache", "bundler"}
 # World region files: only Windows antivirus reads them.
 REGIONS = {".mca", ".mcr", ".mcc"}
-UNREADABLE = (
-    zipfile.BadZipFile,
-    NotImplementedError,
-    RuntimeError,
-    zlib.error,
-    EOFError,
-    ValueError,
-)
 
 _forge_lock = asyncio.Lock()
 
@@ -177,7 +168,7 @@ def pieces(data: bytes, prefix: str = "", depth: int = 0, budget: list[int] | No
                 return
             try:
                 inner = archive.read(entry)
-            except UNREADABLE:
+            except antivirus.UNREADABLE:
                 continue
             budget[0] -= len(inner)
             where = prefix + entry.filename

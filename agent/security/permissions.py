@@ -93,48 +93,6 @@ AGENT_START = "agent.start"
 # checked; the sign-in answer lists it for anyone holding one of its parts.
 LEGACY_SETTINGS_EDIT = "settings.edit"
 
-ALL = frozenset(
-    {
-        ACCOUNT,
-        SERVER_VIEW,
-        CONSOLE_READ,
-        SERVER_CONTROL,
-        SERVER_DIAGNOSE,
-        MICROSOFT_ACCOUNT,
-        CONSOLE_SEND,
-        PLAYERS_MANAGE,
-        PLAYERS_OP,
-        CHAT_SEND,
-        MODS_MANAGE,
-        MODS_OWN_JAR,
-        PLUGINS_RELOAD,
-        DEEP_SCAN,
-        BACKUPS_CREATE,
-        BACKUPS_DOWNLOAD,
-        BACKUPS_RESTORE,
-        BACKUPS_DELETE,
-        SCHEDULES_MANAGE,
-        SETTINGS_VIEW,
-        SETTINGS_GAME,
-        SETTINGS_SERVER,
-        PC_SETTINGS,
-        SERVERS_MANAGE,
-        SECURITY_VIEW,
-        SECURITY_MANAGE,
-        SYSTEM_VIEW,
-        USERS_MANAGE,
-        FILES_BROWSE,
-        WORLD_REPLACE,
-        DATA_EXPORT,
-        HELP_BUNDLE,
-        SUPPORT_ASK,
-        QUESTS_MANAGE,
-        DISCORD_MANAGE,
-        APP_UPDATE,
-        AGENT_START,
-    }
-)
-
 HELPER = "helper"
 
 # What the owner can tick for a moderator on one server.
@@ -170,6 +128,26 @@ PC_PERMISSIONS = frozenset({AGENT_START})
 # What every moderator holds whatever their servers: their own account, and
 # reading settings and the PC's facts (secrets are never in either).
 MODERATOR_ACCOUNT = frozenset({ACCOUNT, SETTINGS_VIEW, SYSTEM_VIEW})
+
+# What only the owner holds.
+OWNER_ONLY = frozenset(
+    {
+        MICROSOFT_ACCOUNT,
+        PC_SETTINGS,
+        SERVERS_MANAGE,
+        SECURITY_VIEW,
+        SECURITY_MANAGE,
+        USERS_MANAGE,
+        FILES_BROWSE,
+        DATA_EXPORT,
+        HELP_BUNDLE,
+        SUPPORT_ASK,
+        DISCORD_MANAGE,
+        APP_UPDATE,
+    }
+)
+
+ALL = SERVER_PERMISSIONS | PC_PERMISSIONS | MODERATOR_ACCOUNT | OWNER_ONLY
 
 # The switches, grouped as the apps show them. Seeing the server is not a
 # switch: it comes with anything ticked.

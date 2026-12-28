@@ -109,13 +109,9 @@ def detect_java(java: str = "java", timeout: float = 20.0) -> JavaInfo:
     return info
 
 
-def parse_minecraft(version: str) -> tuple[int, ...] | None:
+def parse_minecraft(version: str | None) -> tuple[int, ...] | None:
     """A Minecraft version as numbers ("1.20.1" -> (1, 20, 1)), or None when
     it cannot be read (a snapshot name, or nothing observed yet)."""
-    return _parse_minecraft(version)
-
-
-def _parse_minecraft(version: str) -> tuple[int, ...] | None:
     # Not a snapshot name like 24w40a, whose leading number is a year.
     cleaned = re.match(r"^(\d+(?:\.\d+)*)(?![\dw])", str(version or "").strip())
     if not cleaned:
@@ -132,7 +128,7 @@ def required_java(minecraft_version: str | None) -> int | None:
     unrecognised."""
     if minecraft_version in FROM_MOJANG:
         return FROM_MOJANG[minecraft_version]
-    parsed = _parse_minecraft(minecraft_version) if minecraft_version else None
+    parsed = parse_minecraft(minecraft_version) if minecraft_version else None
     if not parsed:
         return None
     for threshold, java_major in sorted(NOTES_ROWS + MINECRAFT_JAVA_REQUIREMENTS, reverse=True):

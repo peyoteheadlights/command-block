@@ -14,28 +14,29 @@ Sign out deletes it. Owner only (``microsoft.account``).
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from . import joinbot
+from .codesignin import SIGN_IN_TIME, CodeSignIn
 from .security.records import read_secrets, write_secrets
 
 log = logging.getLogger("msc.microsoft")
 
 KEY_FILE = "microsoft.bin"
-CODE_WAIT = 30.0  # how long Microsoft may take to hand out a code
-SIGN_IN_TIME = 15 * 60.0  # a code is good for 15 minutes
 
 
-class Microsoft:
+class Microsoft(CodeSignIn):
+    code_wait = 30.0  # how long Microsoft may take to hand out a code
+    no_answer = "Microsoft didn't answer. Check this PC's internet and try again."
+    problems = (joinbot.BotError,)
+
     def __init__(self, data_dir: Path) -> None:
+        super().__init__()
         self.path = Path(data_dir) / KEY_FILE
-        # The sign-in being typed in: {"code", "url"} or {"error"}.
-        self.pending: dict[str, Any] | None = None
-        self._task: asyncio.Task | None = None
 
     def account(self) -> dict[str, Any] | None:
         """The saved sign-in, to hand to the test player, or None."""
@@ -70,15 +71,9 @@ class Microsoft:
             "error": pending.get("error"),
         }
 
-    async def sign_in(self) -> dict[str, Any]:
-        """Start a sign-in and answer once Microsoft gave the code to type
-        (or said no). The test player keeps waiting for the owner in the
-        background and saves the sign-in when they're done."""
-        if self._task and not self._task.done() and (self.pending or {}).get("code"):
-            return self.status()  # the code on screen is still good
-        self.cancel()
-        self.pending = {}
-        got_code = asyncio.Event()
+    async def _wait_for_owner(self, answered: Callable[[], None]) -> None:
+        """The test player asks Microsoft for the code, waits for the owner,
+        and the sign-in is saved when they're done."""
         cache: dict[str, Any] = {}
 
         def line(found: dict[str, Any]) -> None:
@@ -87,7 +82,7 @@ class Microsoft:
                 cache = found["cache"]
             elif found.get("code"):
                 self.pending = {"code": str(found["code"]), "url": str(found.get("url") or "")}
-                got_code.set()
+                answered()
             elif found.get("signed_in") is True and cache:
                 write_secrets(
                     self.path,
@@ -98,37 +93,12 @@ class Microsoft:
                     },
                 )
                 self.pending = None
-                got_code.set()
+                answered()
             elif "signed_in" in found:
                 self.pending = {"error": _why(str(found.get("error") or ""))}
-                got_code.set()
+                answered()
 
-        async def go() -> None:
-            try:
-                await joinbot.run({"do": "signin"}, line, SIGN_IN_TIME)
-            except TimeoutError:
-                self.pending = {"error": "The code ran out before it was typed in. Try again."}
-            except joinbot.BotError as exc:
-                self.pending = {"error": str(exc)}
-            if self.pending == {} or (self.pending or {}).get("code"):
-                self.pending = {"error": "The sign-in stopped before it finished. Try again."}
-            got_code.set()
-
-        self._task = asyncio.create_task(go())
-        try:
-            await asyncio.wait_for(got_code.wait(), CODE_WAIT)
-        except TimeoutError:
-            self.cancel()
-            self.pending = {
-                "error": "Microsoft didn't answer. Check this PC's internet and try again."
-            }
-        return self.status()
-
-    def cancel(self) -> None:
-        if self._task and not self._task.done():
-            self._task.cancel()
-        self._task = None
-        self.pending = None
+        await joinbot.run({"do": "signin"}, line, SIGN_IN_TIME)
 
     def sign_out(self) -> None:
         self.cancel()

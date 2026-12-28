@@ -276,14 +276,7 @@ class Gateway:
             interval = float(hello["d"]["heartbeat_interval"]) / 1000
             self._acked = True
             beat = asyncio.create_task(self._heartbeat(socket, interval), name="discord-heartbeat")
-            if self._session:
-                await self._send(
-                    socket,
-                    6,
-                    {"token": self._token, "session_id": self._session, "seq": self._seq},
-                )
-            else:
-                await self._identify(socket)
+            await self._log_in(socket)
             while True:
                 await self._handle(socket, json.loads(await socket.recv()))
         except ConnectionClosed as exc:
@@ -308,6 +301,14 @@ class Gateway:
                 await socket.close()
             except Exception:  # already closed
                 pass
+
+    async def _log_in(self, socket: Any) -> None:
+        """Carry on the last session when there is one, else start afresh."""
+        if self._session:
+            session = {"token": self._token, "session_id": self._session, "seq": self._seq}
+            await self._send(socket, 6, session)
+        else:
+            await self._identify(socket)
 
     async def _identify(self, socket: Any) -> None:
         hello: dict[str, Any] = {
@@ -357,14 +358,7 @@ class Gateway:
             if not message.get("d"):
                 self._session = None
             await asyncio.sleep(random.uniform(1, 5))
-            if self._session:
-                await self._send(
-                    socket,
-                    6,
-                    {"token": self._token, "session_id": self._session, "seq": self._seq},
-                )
-            else:
-                await self._identify(socket)
+            await self._log_in(socket)
         elif op == 11:
             self._acked = True
 

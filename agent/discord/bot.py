@@ -2503,6 +2503,13 @@ KIND_CHOICES = [
     {"name": "Bring items (goal: diamond)", "value": "items"},
     {"name": "Needs approval", "value": "approval"},
 ]
+TITLE_OPTION = {
+    "type": 3,
+    "name": "title",
+    "description": "The quest",
+    "required": True,
+    "max_length": 80,
+}
 QUEST_OPTION = {
     "type": 4,
     "name": "quest",
@@ -2674,13 +2681,7 @@ COMMANDS: dict[str, Command] = {
             P.SERVER_VIEW,
             quest_suggest,
             options=[
-                {
-                    "type": 3,
-                    "name": "title",
-                    "description": "The quest",
-                    "required": True,
-                    "max_length": 80,
-                },
+                TITLE_OPTION,
                 {"type": 3, "name": "details", "description": "More about it", "max_length": 300},
             ],
         ),
@@ -2691,13 +2692,7 @@ COMMANDS: dict[str, Command] = {
             quest_create,
             slow=True,
             options=[
-                {
-                    "type": 3,
-                    "name": "title",
-                    "description": "The quest",
-                    "required": True,
-                    "max_length": 80,
-                },
+                TITLE_OPTION,
                 {
                     "type": 3,
                     "name": "kind",

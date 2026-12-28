@@ -511,6 +511,10 @@ class SafetyNotes:
     def _keys(self) -> list[str]:
         return [DATA_PUBLIC_KEY, DATA_NEXT_KEY]
 
+    def _check(self, document: bytes, signature: str) -> Notes:
+        last = int(self.core.db.get_setting(SERIAL_KEY, 0) or 0)
+        return check(document, signature, self._keys(), last, time.time(), __version__)
+
     def _load_saved(self) -> None:
         try:
             document = (self.folder / "catalog.json").read_bytes()
@@ -519,14 +523,7 @@ class SafetyNotes:
         except (OSError, ValueError):
             return
         try:
-            notes = check(
-                document,
-                signature,
-                self._keys(),
-                int(self.core.db.get_setting(SERIAL_KEY, 0) or 0),
-                time.time(),
-                __version__,
-            )
+            notes = self._check(document, signature)
         except NotesRefused as exc:
             self.problem, self.refused = str(exc), True
             return
@@ -559,14 +556,7 @@ class SafetyNotes:
                 self.problem = None
                 return self.status()
             signature = await downloads.fetch_text(SIGNATURE_URL, max_bytes=1024)
-            notes = check(
-                document,
-                signature,
-                self._keys(),
-                int(self.core.db.get_setting(SERIAL_KEY, 0) or 0),
-                time.time(),
-                __version__,
-            )
+            notes = self._check(document, signature)
         except (downloads.DownloadError, NotesRefused) as exc:
             self.problem, self.refused = str(exc), isinstance(exc, NotesRefused)
             log.info("safety notes not updated: %s", exc)

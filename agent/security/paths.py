@@ -202,6 +202,30 @@ def system_folders() -> list[Path]:
     return found
 
 
+def assert_not_system(path: Path, resolved: Path) -> None:
+    for system in system_folders():
+        if is_inside(system, resolved):
+            raise PathSafetyError(f"{path} is inside a system folder ({system}).")
+
+
+def _check_not_taken(
+    path: Path,
+    resolved: Path,
+    protected: Iterable[Path],
+    registered: Iterable[tuple[str, Path]],
+) -> None:
+    """Not a system folder, and no overlap with this app's own folders or
+    another server's. ``path`` is what the owner typed, for the message."""
+    assert_not_system(path, resolved)
+    for folder in protected:
+        folder = Path(folder)
+        if is_inside(folder, resolved) or is_inside(resolved, folder):
+            raise PathSafetyError(f"{path} overlaps this app's own folder {folder}.")
+    for name, folder in registered:
+        if is_inside(Path(folder), resolved) or is_inside(resolved, Path(folder)):
+            raise PathSafetyError(f"{path} overlaps the folder of the server '{name}'.")
+
+
 def check_new_server_folder(
     value: str,
     protected: Iterable[Path] = (),
@@ -241,16 +265,7 @@ def check_new_server_folder(
     home = Path.home().resolve()
     if resolved == home:
         raise PathSafetyError("Your home folder can't be a server folder; pick a folder inside it.")
-    for system in system_folders():
-        if is_inside(system, resolved):
-            raise PathSafetyError(f"{path} is inside a system folder ({system}).")
-    for folder in protected:
-        folder = Path(folder)
-        if is_inside(folder, resolved) or is_inside(resolved, folder):
-            raise PathSafetyError(f"{path} overlaps this app's own folder {folder}.")
-    for name, folder in registered:
-        if is_inside(Path(folder), resolved) or is_inside(resolved, Path(folder)):
-            raise PathSafetyError(f"{path} overlaps the folder of the server '{name}'.")
+    _check_not_taken(path, resolved, protected, registered)
     return resolved
 
 
@@ -289,16 +304,7 @@ def check_server_folder(
         raise PathSafetyError(
             "Your home folder can't be a server folder. Pick the server's own folder."
         )
-    for system in system_folders():
-        if is_inside(system, resolved):
-            raise PathSafetyError(f"{path} is inside a system folder ({system}).")
-    for folder in protected:
-        folder = Path(folder)
-        if is_inside(folder, resolved) or is_inside(resolved, folder):
-            raise PathSafetyError(f"{path} overlaps this app's own folder {folder}.")
-    for name, folder in registered:
-        if is_inside(Path(folder), resolved) or is_inside(resolved, Path(folder)):
-            raise PathSafetyError(f"{path} overlaps the folder of the server '{name}'.")
+    _check_not_taken(path, resolved, protected, registered)
     if not jar:  # started from an argument file, checked by the caller
         return resolved
     safe_filename(jar, {".jar"})

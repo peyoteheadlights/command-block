@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..files import file_hash, write_file
-from ..security.paths import PathSafetyError, assert_not_symlink, is_inside, system_folders
+from ..security.paths import PathSafetyError, assert_not_symlink, assert_not_system, is_inside
 
 if TYPE_CHECKING:
     from ..jobs import JobHandle
@@ -69,9 +69,7 @@ def check_folder(value: str, protected: list[Path]) -> Path:
     if not path.is_dir():
         raise PathSafetyError(f"{path} is a file, not a folder.")
     resolved = path.resolve()
-    for system in system_folders():
-        if is_inside(system, resolved):
-            raise PathSafetyError(f"{path} is inside a system folder ({system}).")
+    assert_not_system(path, resolved)
     for folder in protected:
         folder = Path(folder)
         if is_inside(folder, resolved) or is_inside(resolved, folder):

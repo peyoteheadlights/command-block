@@ -37,6 +37,7 @@ DETECTED = 32768  # AMSI_RESULT_DETECTED: this and above means found
 MAX_DEPTH = 3
 MAX_ENTRY = 64 * 1024 * 1024  # a bigger file inside is still seen by the whole-file pass
 MAX_TOTAL = 1024 * 1024 * 1024  # stop unpacking a zip bomb
+# What reading a broken or unusual zip entry can raise.
 UNREADABLE = (
     zipfile.BadZipFile,
     NotImplementedError,
