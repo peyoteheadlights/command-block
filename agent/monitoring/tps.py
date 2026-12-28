@@ -315,8 +315,6 @@ class TpsMonitor:
                     self.server.tps_asked_at = time.time()
                 except Exception:
                     log.debug("tps poll failed", exc_info=True)
-        except asyncio.CancelledError:
-            raise
         except Exception:
             log.exception("TPS monitor failed")
             self.status_data.update(

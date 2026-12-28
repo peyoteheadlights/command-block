@@ -25,7 +25,7 @@ from .events import Event
 from .minecraft.chat import ChatError, say
 from .minecraft.process import ServerError
 from .minecraft.state import ExitReason
-from .tasks import stop_tasks
+from .tasks import repeat, stop_tasks
 
 if TYPE_CHECKING:
     from .core import ServerContext
@@ -90,21 +90,12 @@ class AutoSleep:
     # ------------------------------------------------------------------
     def start(self) -> None:
         if self._task is None or self._task.done():
-            self._task = asyncio.create_task(self._loop(), name=f"autosleep-{self.ctx.server_id}")
+            name = f"autosleep-{self.ctx.server_id}"
+            self._task = asyncio.create_task(repeat(self.check, CHECK_SECONDS, name), name=name)
 
     async def stop(self) -> None:
         await stop_tasks(self._task)
         self._task = None
-
-    async def _loop(self) -> None:
-        while True:
-            await asyncio.sleep(CHECK_SECONDS)
-            try:
-                await self.check()
-            except asyncio.CancelledError:
-                raise
-            except Exception:  # pragma: no cover - never take the agent down
-                log.exception("auto-sleep check failed for %s", self.ctx.server_id)
 
     # ------------------------------------------------------------------
     def _reset(self) -> None:

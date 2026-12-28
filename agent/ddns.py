@@ -34,6 +34,7 @@ from urllib.parse import urlencode
 from . import __version__, downloads, internet
 from .events import Event
 from .security.records import read_secrets, write_secrets
+from .tasks import repeat
 
 if TYPE_CHECKING:
     from .core import AgentCore
@@ -296,21 +297,15 @@ class Names:
             )
         )
 
-    async def _loop(self) -> None:
-        while True:
-            await asyncio.sleep(CHECK_EVERY)
-            try:
-                await self.tick()
-            except Exception:
-                log.exception("DuckDNS / No-IP update failed")
-
     def start(self) -> None:
         if self.saved():
-            self._task = asyncio.create_task(self._loop(), name="ddns")
+            self.ensure_running()
 
     def ensure_running(self) -> None:
         if self._task is None or self._task.done():
-            self._task = asyncio.create_task(self._loop(), name="ddns")
+            self._task = asyncio.create_task(
+                repeat(self.tick, CHECK_EVERY, "the DuckDNS / No-IP update"), name="ddns"
+            )
 
     def stop(self) -> None:
         if self._task:

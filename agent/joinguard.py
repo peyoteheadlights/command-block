@@ -50,6 +50,7 @@ from typing import TYPE_CHECKING, Any
 
 from .events import Event
 from .minecraft.properties import FILENAME, PropertiesFile
+from .tasks import repeat
 
 if TYPE_CHECKING:
     from .core import AgentCore, ServerContext
@@ -1075,7 +1076,10 @@ class GuardHub:
         for server_id, ctx in self.core.servers.items():
             for key, block in (ctx.db.get_setting("join_blocks") or {}).items():
                 self._rules(server_id).blocks[key] = block
-        self._task = asyncio.create_task(self._supervise(), name="join-guard-watch")
+        self._task = asyncio.create_task(
+            repeat(self.check, SUPERVISE_SECONDS, "Join protection's check"),
+            name="join-guard-watch",
+        )
 
     async def stop(self) -> None:
         if self._task:
@@ -1190,16 +1194,6 @@ class GuardHub:
         listener.status_cache = None
 
     # -- the supervisor ----------------------------------------------------------
-    async def _supervise(self) -> None:
-        while True:
-            await asyncio.sleep(SUPERVISE_SECONDS)
-            try:
-                await self.check()
-            except asyncio.CancelledError:
-                raise
-            except Exception:  # pragma: no cover - never take the agent down
-                log.exception("Join protection's check failed")
-
     async def check(self) -> None:
         """One pass: restart a stopped guard, open or close each port for
         what its server is doing, end Launch mode, and keep the rules' facts

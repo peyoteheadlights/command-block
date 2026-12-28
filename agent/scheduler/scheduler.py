@@ -32,7 +32,7 @@ from typing import Any
 from ..events import Event, EventBus
 from ..minecraft.chat import ChatError, check_message, say
 from ..minecraft.commands import CommandError, describe_danger, validate
-from ..tasks import stop_tasks
+from ..tasks import repeat, stop_tasks
 
 log = logging.getLogger("msc.scheduler")
 
@@ -705,19 +705,11 @@ class Scheduler:
             self._running.add(task)
             task.add_done_callback(self._running.discard)
 
-    async def run(self) -> None:
-        while True:
-            try:
-                await self.run_due()
-            except asyncio.CancelledError:
-                raise
-            except Exception:  # pragma: no cover
-                log.exception("scheduler loop error")
-            await asyncio.sleep(20)
-
     def start(self) -> None:
         if not self._task:
-            self._task = asyncio.create_task(self.run(), name="scheduler")
+            self._task = asyncio.create_task(
+                repeat(self.run_due, 20, "running the schedules", first=0), name="scheduler"
+            )
 
     async def stop(self) -> None:
         await stop_tasks(self._task)

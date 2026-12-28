@@ -574,8 +574,6 @@ class MeetingPoint:
             if len(json.dumps(reply).encode()) > MAX_MESSAGE:
                 raise ValueError("answer too big for the meeting point")
             await self._send(reply)
-        except asyncio.CancelledError:
-            raise
         except Exception as exc:
             log.warning("An app's offer couldn't be answered (%s)", type(exc).__name__)
             if self._current(session):

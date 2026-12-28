@@ -38,6 +38,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from ..tasks import repeat
+
 log = logging.getLogger("msc.mods.store")
 
 FOLDER = "files"
@@ -284,8 +286,6 @@ async def upkeep(core: Any) -> None:
     for ctx in list(core.servers.values()):
         try:
             await share(ctx)
-        except asyncio.CancelledError:
-            raise
         except Exception:
             log.warning("sharing %s's files failed", ctx.name, exc_info=True)
     if core.jobs.recent(running_only=True):
@@ -298,19 +298,16 @@ class Upkeep:
         self.core = core
         self._task: asyncio.Task | None = None
 
-    async def _loop(self) -> None:
-        await asyncio.sleep(FIRST_RUN_DELAY)
-        while True:
-            try:
-                await upkeep(self.core)
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                log.warning("the daily mod file upkeep failed", exc_info=True)
-            await asyncio.sleep(RUN_EVERY)
-
     def start(self) -> None:
-        self._task = asyncio.create_task(self._loop(), name="mod-file-upkeep")
+        self._task = asyncio.create_task(
+            repeat(
+                lambda: upkeep(self.core),
+                RUN_EVERY,
+                "the daily mod file upkeep",
+                first=FIRST_RUN_DELAY,
+            ),
+            name="mod-file-upkeep",
+        )
 
     def stop(self) -> None:
         if self._task:

@@ -68,6 +68,7 @@ from .security.auth import AuthManager
 from .softwarecheck import SoftwareCheck
 from .startrequests import StartRequests
 from .tailscale_watch import TailscaleWatch
+from .tasks import repeat
 from .updates import Updater
 from .wake import Wake
 from .whitelist import Whitelist, whitelist_addon
@@ -429,17 +430,13 @@ class ServerContext:
         hours = self.config.mods.update_check_hours
         if hours <= 0:
             return
-        await asyncio.sleep(60)
-        while True:
-            try:
-                await linkedpack.check_quietly(self, relay=False)
-                await sides.catch_up(self.mods)
-                await self._tell_updates()
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                log.debug("mod update check failed", exc_info=True)
-            await asyncio.sleep(hours * 3600)
+
+        async def check() -> None:
+            await linkedpack.check_quietly(self, relay=False)
+            await sides.catch_up(self.mods)
+            await self._tell_updates()
+
+        await repeat(check, hours * 3600, "the mod update check", first=60)
 
     async def _tell_updates(self) -> None:
         """Check for updates and tell about the ones out of the update hold."""
@@ -460,14 +457,10 @@ class ServerContext:
         while True:
             try:
                 await self.jarscan.tick()
-            except asyncio.CancelledError:
-                raise
             except Exception:
                 log.debug("jar check failed", exc_info=True)
             try:
                 await self.deepscan.tick()
-            except asyncio.CancelledError:
-                raise
             except Exception:
                 log.warning("scheduled deep scan failed", exc_info=True)
             await asyncio.sleep(300)
@@ -934,15 +927,9 @@ class AgentCore:
         if not self.config.tls_enabled:
             return
         hours = self.config.tls.check_interval_hours
-        await asyncio.sleep(5)
-        while True:
-            try:
-                await self.check_certificate()
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                log.exception("certificate check failed")
-            await asyncio.sleep(max(hours, 0.25) * 3600)
+        await repeat(
+            self.check_certificate, max(hours, 0.25) * 3600, "the certificate check", first=5
+        )
 
     async def stop(self) -> None:
         self.stopping = True

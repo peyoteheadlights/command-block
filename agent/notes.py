@@ -66,6 +66,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from . import __version__, downloads, savedlists
 from .files import file_hash, write_file
 from .servertypes import JAVA_TYPES, TYPES
+from .tasks import repeat
 
 log = logging.getLogger("msc.notes")
 
@@ -634,15 +635,7 @@ class SafetyNotes:
 
     async def _loop(self) -> None:
         await self.scan_installed()
-        await asyncio.sleep(FIRST_CHECK_DELAY)
-        while True:
-            try:
-                await self.check_now()
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                log.debug("safety notes check failed", exc_info=True)
-            await asyncio.sleep(CHECK_EVERY)
+        await repeat(self.check_now, CHECK_EVERY, "the safety notes check", first=FIRST_CHECK_DELAY)
 
     def start(self) -> None:
         self._task = asyncio.create_task(self._loop(), name="safety-notes")

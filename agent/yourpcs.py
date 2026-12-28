@@ -414,8 +414,6 @@ class YourPCs:
         while True:
             try:
                 await self._round()
-            except asyncio.CancelledError:
-                raise
             except Exception:
                 log.exception("sending account changes failed")
             wait = self._next_wait()

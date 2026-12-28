@@ -56,6 +56,7 @@ from typing import Any
 
 from . import __version__, appinfo, downloads, signing
 from .events import Event
+from .tasks import repeat
 from .winproc import NO_WINDOW
 
 log = logging.getLogger("msc.updates")
@@ -276,19 +277,16 @@ class Updater:
                 )
         return self.status()
 
-    async def _loop(self) -> None:
-        await asyncio.sleep(FIRST_CHECK_DELAY)
-        while True:
-            if self.config.updates.check:
-                try:
-                    await self.check()
-                except Exception:
-                    log.debug("update check failed", exc_info=True)
-            await asyncio.sleep(CHECK_EVERY)
+    async def _daily_check(self) -> None:
+        if self.config.updates.check:
+            await self.check()
 
     async def start(self) -> None:
         await self._announce_last_result()
-        self._task = asyncio.create_task(self._loop(), name="update-check")
+        self._task = asyncio.create_task(
+            repeat(self._daily_check, CHECK_EVERY, "the update check", first=FIRST_CHECK_DELAY),
+            name="update-check",
+        )
 
     async def stop(self) -> None:
         if self._task:

@@ -23,6 +23,7 @@ from typing import Any
 from . import tailscale_share
 from .events import Event
 from .tailscale import tailscale_status
+from .tasks import repeat
 
 log = logging.getLogger("msc.tailscale")
 
@@ -174,17 +175,14 @@ class TailscaleWatch:
             )
         )
 
-    async def _loop(self) -> None:
-        while True:
-            await asyncio.sleep(CHECK_EVERY)
-            try:
-                await self.tick()
-                await self.remind_key()
-            except Exception:
-                log.exception("Tailscale check failed")
+    async def _check(self) -> None:
+        await self.tick()
+        await self.remind_key()
 
     def start(self) -> None:
-        self._task = asyncio.create_task(self._loop(), name="tailscale-watch")
+        self._task = asyncio.create_task(
+            repeat(self._check, CHECK_EVERY, "the Tailscale check"), name="tailscale-watch"
+        )
 
     def stop(self) -> None:
         if self._task:

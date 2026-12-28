@@ -46,7 +46,7 @@ from .mods import sides
 from .mods.manager import ModError
 from .mods.modrinth import ModrinthNotFound
 from .mods.sources import SourceError
-from .tasks import stop_tasks
+from .tasks import repeat, stop_tasks
 
 if TYPE_CHECKING:
     from .core import ServerContext
@@ -458,21 +458,12 @@ class NightLoad:
 
     def start(self) -> None:
         if self._task is None or self._task.done():
-            self._task = asyncio.create_task(self._loop(), name=f"night-load-{self.ctx.server_id}")
+            name = f"night-load-{self.ctx.server_id}"
+            self._task = asyncio.create_task(repeat(self.check, CHECK_SECONDS, name), name=name)
 
     async def stop(self) -> None:
         await stop_tasks(self._task)
         self._task = None
-
-    async def _loop(self) -> None:
-        while True:
-            await asyncio.sleep(CHECK_SECONDS)
-            try:
-                await self.check()
-            except asyncio.CancelledError:
-                raise
-            except Exception:  # pragma: no cover - never take the agent down
-                log.exception("night load check failed for %s", self.ctx.server_id)
 
     async def check(self, hour: int | None = None) -> str:
         """One pass: "off", "not_online", "loading" or "paused"."""

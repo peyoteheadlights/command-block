@@ -35,7 +35,7 @@ from . import levels, roleplay_extras
 from .events import Event
 from .quests import QuestError, check_rewards, one_line, parse_id
 from .stats import earned_at
-from .tasks import stop_tasks
+from .tasks import repeat, stop_tasks
 
 if TYPE_CHECKING:
     from .core import AgentCore, ServerContext
@@ -152,19 +152,13 @@ class GameEvents:
 
     def start(self) -> None:
         if self._task is None:
-            self._task = asyncio.create_task(self._loop(), name="game-events")
+            self._task = asyncio.create_task(
+                repeat(self.check, EVERY, "the events check", first=0), name="game-events"
+            )
 
     async def stop(self) -> None:
         await stop_tasks(self._task)
         self._task = None
-
-    async def _loop(self) -> None:
-        while True:
-            try:
-                await self.check()
-            except Exception:
-                log.exception("events check failed")
-            await asyncio.sleep(EVERY)
 
     # -- reading ----------------------------------------------------------------
     def recent(self, server_id: str | None = None) -> list[dict[str, Any]]:

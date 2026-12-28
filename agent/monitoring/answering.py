@@ -35,7 +35,7 @@ from ..joinguard import varint
 from ..minecraft import nethernet, raknet
 from ..minecraft.analyzer import analyze
 from ..minecraft.console import BEDROCK_LIST_RE, PLAYER_LIST_RE
-from ..tasks import stop_tasks
+from ..tasks import repeat, stop_tasks
 
 if TYPE_CHECKING:
     from ..core import ServerContext
@@ -216,23 +216,14 @@ class AnswerWatch:
         return {"ok": self.last_ok, "checked_at": self.checked_at, "problem": self.problem}
 
     def start(self) -> None:
-        self._task = asyncio.create_task(self._run(), name=f"answering-{self.ctx.server_id}")
+        name = f"answering-{self.ctx.server_id}"
+        self._task = asyncio.create_task(repeat(self.check, CHECK_EVERY, name), name=name)
 
     async def stop(self) -> None:
         if self._fix_task:
             self._fix_task.cancel()
         await stop_tasks(self._task)
         self._task = None
-
-    async def _run(self) -> None:
-        while True:
-            await asyncio.sleep(CHECK_EVERY)
-            try:
-                await self.check()
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                log.exception("answer check failed")
 
     def _skip(self) -> bool:
         """Not judged while it isn't meant to answer: not online, or a change

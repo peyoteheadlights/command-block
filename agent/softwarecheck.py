@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 from . import savedlists
 from .downloads import DownloadError
 from .events import Event
+from .tasks import repeat
 
 if TYPE_CHECKING:
     from .core import AgentCore, ServerContext
@@ -215,19 +216,14 @@ class SoftwareCheck:
                         self._waiting[ctx.server_id] = asyncio.create_task(
                             self.update_bedrock(ctx), name=f"bedrock-update-{ctx.server_id}"
                         )
-            except asyncio.CancelledError:
-                raise
             except Exception:
                 log.warning("checking %s for newer software failed", ctx.name, exc_info=True)
 
-    async def _loop(self) -> None:
-        await asyncio.sleep(FIRST_CHECK_DELAY)
-        while True:
-            await self.check_all()
-            await asyncio.sleep(CHECK_EVERY)
-
     def start(self) -> None:
-        self._task = asyncio.create_task(self._loop(), name="software-check")
+        self._task = asyncio.create_task(
+            repeat(self.check_all, CHECK_EVERY, "the software check", first=FIRST_CHECK_DELAY),
+            name="software-check",
+        )
 
     async def stop(self) -> None:
         for task in (self._task, *self._waiting.values()):

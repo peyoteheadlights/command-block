@@ -39,6 +39,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO
 from . import __version__, downloads, internet, waysin
 from .discord import layout
 from .events import Event
+from .tasks import repeat
 from .winproc import NO_WINDOW
 
 if TYPE_CHECKING:
@@ -393,21 +394,15 @@ class Playit:
                 )
             )
 
-    async def _loop(self) -> None:
-        while True:
-            try:
-                await self.tick()
-            except Exception:
-                log.exception("playit check failed")
-            await asyncio.sleep(CHECK_EVERY)
-
     def start(self) -> None:
         if self.on:
             self.ensure_running()
 
     def ensure_running(self) -> None:
         if self._task is None or self._task.done():
-            self._task = asyncio.create_task(self._loop(), name="playit-watch")
+            self._task = asyncio.create_task(
+                repeat(self.tick, CHECK_EVERY, "the playit check", first=0), name="playit-watch"
+            )
 
     def stop_watch(self) -> None:
         if self._task:
