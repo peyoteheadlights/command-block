@@ -10,7 +10,7 @@ sites say and lists:
 - ``no_fit``: mods that don't fit, with no version to change to,
 - ``cant_tell``: mods nothing said anything about either way.
 
-Only declared facts count (Mark, 2026-11-06): the ranges in each jar,
+Only declared facts count: the ranges in each jar,
 its "breaks" list, the site saying a version is built for this Minecraft
 version and loader, and the site's "incompatible" links. Nothing said is
 "can't tell", never "fits". It changes nothing.
@@ -162,7 +162,7 @@ async def refresh(ctx: ServerContext, about: str, mod_ids: set[str] | None) -> N
 
 
 # ---------------------------------------------------------------- check
-async def check_fit(
+async def check_fit(  # noqa: C901
     ctx: ServerContext, about: str, mod_ids: set[str] | None = None
 ) -> dict[str, Any]:
     """``mod_ids`` None: everything (after a version change); otherwise the

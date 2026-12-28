@@ -183,7 +183,7 @@ GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("protection", (DEEP_SCAN,)),
     ("backups", (BACKUPS_CREATE, BACKUPS_RESTORE, BACKUPS_DOWNLOAD, BACKUPS_DELETE, WORLD_REPLACE)),
     ("settings", (SETTINGS_GAME, SETTINGS_SERVER, SCHEDULES_MANAGE)),
-    # In no level: the owner ticks it on purpose (Phase 11).
+    # In no level: the owner ticks it on purpose.
     ("community", (QUESTS_MANAGE,)),
 )
 

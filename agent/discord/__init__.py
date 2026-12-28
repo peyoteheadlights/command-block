@@ -1,4 +1,4 @@
-"""The Discord bot built into the agent (Phase 11).
+"""The Discord bot built into the agent.
 
 client.py talks to Discord (our own small client, ADR 0003) and is only
 imported once a bot token is set. bot.py is the bot itself; links.py, the

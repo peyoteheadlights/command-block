@@ -142,8 +142,8 @@ Each Minecraft server's chat channel and its game chat are joined.
   other target selectors can never pick players, and it's one line of at
   most 220 characters. Only a server's own chat channel goes in. A message that
   starts like a command (`/`) or a console line (`[12:00:00`, `[Server]`,
-  `<Name>`) gets a 🚫 reaction and stays out of the game. Each member can
-  send 5 messages in 10 seconds; the rest are dropped. Discord's own
+  `<Name>`) gets a `:no_entry_sign:` reaction and stays out of the game. Each
+  member can send 5 messages in 10 seconds; the rest are dropped. Discord's own
   slowmode is on in each chat channel (5 seconds), and the bot turns it
   back on if someone turns it off or lower. Bots and webhooks
   are left out, and nothing goes in while the server isn't online.

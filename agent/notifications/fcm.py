@@ -275,6 +275,21 @@ def count(db) -> int:
     return int(row["n"]) if row else 0
 
 
+def of_session(db, session: str) -> dict[str, Any] | None:
+    """The phone this sign-in registered, without its push address."""
+    return db.query_one(
+        "SELECT platform, label, created_at, last_sent, last_result FROM app_phones "
+        "WHERE session = ?",
+        (session,),
+    )
+
+
+def known(db, session: str, token: str) -> bool:
+    """Whether this sign-in or push address is registered already."""
+    row = db.query_one("SELECT 1 FROM app_phones WHERE session = ? OR token = ?", (session, token))
+    return row is not None
+
+
 def record_result(db, token: str, result: SendResult) -> None:
     db.execute(
         "UPDATE app_phones SET last_sent = ?, last_result = ? WHERE token = ?",

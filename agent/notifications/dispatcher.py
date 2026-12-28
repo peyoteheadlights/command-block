@@ -17,7 +17,7 @@ import json
 import logging
 import smtplib
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from email.message import EmailMessage
 from pathlib import Path
 from typing import Any
@@ -336,6 +336,11 @@ class Notifier:
         if not row or row["alerts"] is None:
             return None
         return frozenset(json.loads(row["alerts"]))
+
+    def set_device_list(self, session: str, events: Iterable[str] | None) -> None:
+        """Remember this sign-in's own alerts, or None to follow the shared list."""
+        chosen = None if events is None else json.dumps(sorted(set(events)))
+        self.db.execute("UPDATE sessions SET alerts = ? WHERE token_hash = ?", (chosen, session))
 
     def device_wants(self, session: str | None, event_type: str) -> bool:
         """Whether this sign-in's device is told about this kind of alert."""
@@ -673,6 +678,16 @@ class Notifier:
         except Exception:  # pragma: no cover
             log.exception("could not keep the alert for the phone app")
             return 0
+
+    def newest_alert(self) -> int:
+        """The newest kept alert's id, 0 when there is none."""
+        row = self.db.query_one("SELECT MAX(id) AS id FROM app_alerts")
+        return int(row["id"] or 0) if row else 0
+
+    def alerts_after(self, after: int, limit: int) -> list[dict[str, Any]]:
+        return self.db.query(
+            "SELECT * FROM app_alerts WHERE id > ? ORDER BY id LIMIT ?", (after, limit)
+        )
 
     async def wake_phones(self, event: Event, alert_id: int) -> bool:
         """Wake the phone apps that may see this alert: Android phones

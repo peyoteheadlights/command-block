@@ -144,10 +144,7 @@ async def crash_detail(
 
 # ---------------------------------------------------------------- command buttons
 def _buttons(ctx) -> dict:
-    rows = ctx.core.db.query(
-        "SELECT name, command FROM command_buttons WHERE server_id = ? ORDER BY position",
-        (ctx.server_id,),
-    )
+    rows = ctx.core.db.command_buttons(ctx.server_id)
     for row in rows:
         # The apps ask before a dangerous one, as when it's typed.
         row["danger_reason"] = describe_danger(row["command"])

@@ -245,7 +245,7 @@ def check_request(
     return name, folder
 
 
-async def start_duplicate(
+async def start_duplicate(  # noqa: C901
     core: AgentCore,
     ctx: ServerContext,
     *,

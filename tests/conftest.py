@@ -255,6 +255,16 @@ def quick_password_hashing(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_wait_before_the_agent_stops(monkeypatch):
+    """Players get ten seconds' warning when the agent stops. A test with a
+    player online would wait them out each time; test_less_downtime sets its
+    own time and checks the warning."""
+    from agent import downtime
+
+    monkeypatch.setattr(downtime, "WARN_SECONDS", 0.0)
+
+
+@pytest.fixture(autouse=True)
 def isolated_startup_log(tmp_path_factory, monkeypatch):
     """Never let a test write into the project's real logs/startup.log."""
     from agent import startup_diag

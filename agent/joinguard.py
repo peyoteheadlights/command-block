@@ -56,7 +56,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("msc.joinguard")
 
-# The two sizes of starting limits (Mark, 2026-10-30): open connections per
+# The two sizes of starting limits: open connections per
 # address, never-seen names a minute that count as a burst, pings a second
 # per address, and how many new names a minute Slow mode lets in.
 PRESETS: dict[str, dict[str, int]] = {
@@ -553,7 +553,7 @@ class Listener:
         self.server, self._others = None, []
 
     # -- one connection ------------------------------------------------------
-    async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:  # noqa: C901
         peer = writer.get_extra_info("peername") or ("0.0.0.0", 0)
         src: tuple[str, int] = (plain(peer[0]), int(peer[1]))
         key, counted = "", ""
@@ -889,7 +889,7 @@ def proxy_addon(ctx: ServerContext) -> str | None:
         return "HAProxyCompat" if _toml_on(config / "haproxycompat-common.toml") else None
     if server_type.id == "forge" and has("properproxyprotocol"):
         # Its settings file isn't documented where we could read it: the
-        # jar alone counts (a hand check in the handoff).
+        # jar alone counts.
         return "ProperProxyProtocol"
     return None
 

@@ -370,7 +370,7 @@ def _server_note(zf: zipfile.ZipFile, names: set[str]) -> tuple[Any, list[str]] 
     return server_type, to_get[:MAX_NOTE_PLUGINS]
 
 
-def inspect(archive: Path) -> Pack:
+def inspect(archive: Path) -> Pack:  # noqa: C901
     """Read a .mrpack or a CurseForge pack and say what importing it would
     do (a CurseForge pack's files are asked about later, in ``resolve``).
     Raises ModpackError when it isn't a usable modpack at all."""

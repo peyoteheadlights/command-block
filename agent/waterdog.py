@@ -21,7 +21,7 @@ the same Windows user, and stops with it. Its NetherNet support is only in
 WaterdogPE's rolling "latest" build, so that build is downloaded, checked
 against the checksum GitHub lists for it.
 
-The allow list (Mark's pick, 2026-11-20): the server can't keep it any more,
+The allow list: the server can't keep it any more,
 so the Companion's WaterdogPE plugin does (companion/waterdog in the repo,
 released with the Companion). When the server's allow list was on, the
 plugin turns away anyone not on its allowlist.json right after WaterdogPE

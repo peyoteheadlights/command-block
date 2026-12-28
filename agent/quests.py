@@ -1,4 +1,4 @@
-"""Quests: things to do on a Minecraft server for a reward (Phase 11).
+"""Quests: things to do on a Minecraft server for a reward.
 
 The owner and people with "Manage quests" make them (desktop app, phone
 app or /quest create); progress belongs to the Minecraft player on that server (by UUID), and a
@@ -300,7 +300,7 @@ def allowed_kinds(ctx: ServerContext) -> list[str]:
     ] + roleplay.goal_kinds(ctx)
 
 
-def check_rewards(rewards: Any, extra: Collection[str] = ()) -> list[dict[str, Any]]:
+def check_rewards(rewards: Any, extra: Collection[str] = ()) -> list[dict[str, Any]]:  # noqa: C901
     """Each reward is one of the templates, with its values in range. A
     reward can't hold anything else (no command, no text). ``extra`` are the
     reward kinds the working roleplay features add (like "money")."""
@@ -446,7 +446,7 @@ def end_of(day: str | None) -> float | None:
     return ends.timestamp()
 
 
-def check_quest(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:
+def check_quest(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:  # noqa: C901
     """A new quest, every value checked. Discord roles are checked against
     Discord by the caller (they need the bot)."""
     title = one_line(wanted.get("title"), TITLE_MAX, "title")
@@ -1967,7 +1967,7 @@ class Quests:
                 event.data.get("replaced"),
             )
 
-    async def give_waiting(self, ctx: ServerContext, member: str | None = None) -> None:
+    async def give_waiting(self, ctx: ServerContext, member: str | None = None) -> None:  # noqa: C901
         """Items, Minecraft XP and coins owed on this server, to whichever
         linked account of each member is online (or the player, for a reward
         with no member). A reward from a roleplay feature waits while

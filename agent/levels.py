@@ -1,6 +1,6 @@
 """Levels: the Discord bot's progression for each Discord member.
 
-XP only comes from things Command Block measures (Mark's rule): 10 per hour
+XP only comes from things Command Block measures: 10 per hour
 played, worked out from our own player sessions and added up over every
 Minecraft account the member linked, on every server; and what the ledger
 holds for events attended and quests finished (``award``). Nothing for

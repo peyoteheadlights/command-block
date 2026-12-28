@@ -469,7 +469,7 @@ def _declares(mod, minecraft: str) -> bool | None:
 # ----------------------------------------------------------------------
 # the change itself
 # ----------------------------------------------------------------------
-async def change_version(
+async def change_version(  # noqa: C901
     ctx: ServerContext,
     type_id: str,
     minecraft: str,

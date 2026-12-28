@@ -94,6 +94,9 @@ def make_payload(program: Path, out: Path) -> tuple[Path, Path]:
     archive = out / "payload.zip"
     manifest = out / "payload.json"
     files: dict[str, str] = {}
+    dev = [f"{part}{folder}" for part in ("", "_internal/") for folder in ("tests", "scripts")]
+    if shipped := [folder for folder in dev if (program / folder).exists()]:
+        raise SystemExit(f"Tests and build scripts must not ship: {', '.join(shipped)}")
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         for path in sorted(p for p in program.rglob("*") if p.is_file()):
             name = "program/" + path.relative_to(program).as_posix()

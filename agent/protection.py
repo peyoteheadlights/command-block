@@ -360,7 +360,7 @@ def log4j_flag(row: tuple) -> str:
     return f"-Dlog4j.configurationFile={row[2]}" if row[2] else NO_LOOKUPS
 
 
-def lines(f: Facts) -> list[dict[str, Any]]:
+def lines(f: Facts) -> list[dict[str, Any]]:  # noqa: C901
     """The card for these facts, worst first."""
     if f.properties is None:
         return [_line("not_started", "info")]

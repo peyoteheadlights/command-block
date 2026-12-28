@@ -215,7 +215,7 @@ async def test_event_triggers_run_once_per_happening(sched):
     await sched.heard(Event(type="player_joined", data={"first": True}))
     assert await wait_for(lambda: sched.server.sent == ["say Welcome!"], 3)
 
-    sched.add("Empty restart", "restart", "event", "empty 30")
+    sched.add("Empty restart", "restart", "event", "empty 30", {"warn_seconds": 0})
     sched.add("Slow", "message", "event", "tps 15", {"text": "Lagging"})
     sched.players.n, sched.server.tps = 0, 12.0
     await sched.run_due(now=1000)

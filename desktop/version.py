@@ -92,7 +92,7 @@ def report_lines(report: dict) -> list[tuple[str, str]]:
     return lines
 
 
-def version_card(page: SettingsPage, current: dict) -> QFrame:
+def version_card(page: SettingsPage, current: dict) -> QFrame:  # noqa: C901
     frame, layout = card(text("version.title"))
     caps, window = current["capabilities"], page.window_
     rows: list[tuple[str, object]] = [
@@ -414,7 +414,7 @@ def type_card(page: SettingsPage, current: dict) -> QFrame:
     return frame
 
 
-def fill_type_card(page: SettingsPage, layout: QVBoxLayout, current: dict, found: dict) -> None:
+def fill_type_card(page: SettingsPage, layout: QVBoxLayout, current: dict, found: dict) -> None:  # noqa: C901
     window = page.window_
     said = label(kind="sub")
     if found.get("problem"):

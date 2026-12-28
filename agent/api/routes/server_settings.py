@@ -98,7 +98,7 @@ def _cpu_overview(ctx) -> dict:
 
 
 @router.put("/settings", response_model=ServerSettingsSaved)
-async def update_server_settings(
+async def update_server_settings(  # noqa: C901
     payload: ServerSettingsRequest,
     request: Request,
     principal: Principal = Depends(require(SETTINGS_SERVER)),

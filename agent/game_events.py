@@ -1,4 +1,4 @@
-"""Events and polls (Phase 11): our own, not Discord's built-in ones.
+"""Events and polls: our own, not Discord's built-in ones.
 
 An event has a title, a start and an end on one Minecraft server, and a kind
 that says how attendance is decided, only from what Command Block measures:
@@ -66,7 +66,7 @@ POLL_LONGEST = 7 * 86400.0
 MAX_OPEN_POLLS = 10  # per server
 # A tracking add-on (one that records who did what during an event) would
 # go here: add-on id -> a function giving the members who came. None is
-# supported in Phase 11; attendance works without one.
+# supported yet; attendance works without one.
 TRACKING_ADDONS: dict[str, Any] = {}
 
 

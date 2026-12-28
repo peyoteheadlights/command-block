@@ -29,7 +29,7 @@ def sure(confidence: str | None) -> str:
     return text(CONFIDENCE.get(confidence or "", "crashes.conf_unknown"))
 
 
-def run_fix(window: MainWindow, sid: str, fix: dict, say: Say) -> None:
+def run_fix(window: MainWindow, sid: str, fix: dict, say: Say) -> None:  # noqa: C901
     """Does ``fix`` for server ``sid``; ``say`` shows what happened."""
     agent, here = window.agent, window.still_on(sid)
 

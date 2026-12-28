@@ -1,5 +1,5 @@
 """Start requests: someone who can't start a server asks the owner and
-moderators to start it (Phase 11, `/request-start` in Discord).
+moderators to start it (`/request-start` in Discord).
 
 Only while the server is stopped, one open request per server, 10 minutes
 between requests on a server, 15 minutes to answer. The owner and moderators

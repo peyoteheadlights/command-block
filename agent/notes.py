@@ -65,6 +65,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from . import __version__, downloads, savedlists
+from .servertypes import JAVA_TYPES, TYPES
 
 log = logging.getLogger("msc.notes")
 
@@ -87,7 +88,7 @@ SERIAL_KEY = "notes:serial"
 FOLDER = "notes"
 NO_NOTES = "Couldn't check for safety notes."
 UPDATE_APP = "Update Command Block to get the newest notes."
-TYPES = ("vanilla", "fabric", "quilt", "forge", "neoforge", "paper", "purpur", "leaf", "bedrock")
+JAVA_IDS = tuple(t.id for t in JAVA_TYPES)
 
 # The add-on sites a look-alike may point at (a GitHub file has no project).
 LOOK_ALIKE_SOURCES = ("modrinth", "hangar", "curseforge")
@@ -262,7 +263,7 @@ def _look_alike(row: dict) -> dict[str, Any]:
     """Ratchet: only ids of the sites the app already installs from, and a
     short list per add-on. Data only: each is offered, never installed."""
     source, project = _project(row)
-    if row.get("type") not in TYPES or row.get("type") == "bedrock":
+    if row.get("type") not in JAVA_IDS:
         raise NotesRefused("The notes file has a bad 'type'.")
     rows = row.get("look_alikes")
     if not isinstance(rows, list) or not 0 < len(rows) <= 10:
@@ -293,7 +294,7 @@ def _recommended(row: dict) -> dict[str, Any]:
     """Ratchet: only ids of the sites the app already installs from, and
     only facts about an add-on. Data only: each is offered, never added."""
     source, project = _project(row)
-    types = _choices(row, "types", tuple(t for t in TYPES if t != "bedrock"), len(TYPES))
+    types = _choices(row, "types", JAVA_IDS, len(JAVA_IDS))
     if not types or row.get("kind") not in KINDS:
         raise NotesRefused("The notes file has a bad 'types' or 'kind'.")
     if row.get("group", "") not in ("", *GROUPS) or row.get("players_need") not in PLAYERS_NEED:
@@ -332,7 +333,7 @@ def _same_job(row: dict) -> dict[str, Any]:
     didn't install from a site (agent/mods/overlap.py), it can't be the
     usual pick (the app never suggests keeping a jar it can't check), and
     each group needs at least one add-on from a site."""
-    types = _choices(row, "types", tuple(t for t in TYPES if t != "bedrock"), len(TYPES))
+    types = _choices(row, "types", JAVA_IDS, len(JAVA_IDS))
     rows = row.get("addons")
     if not types or not isinstance(rows, list) or not 2 <= len(rows) <= 10:
         raise NotesRefused("The notes file has a bad 'types' or 'addons'.")

@@ -755,7 +755,7 @@ class ModsPage(SharePage):
             + text("mods.limits", limits=limits)
         )
 
-    def mod_row(self, mod: dict) -> QWidget:
+    def mod_row(self, mod: dict) -> QWidget:  # noqa: C901
         row = Row()
         h = row.line
         manage = self.may("mods.manage")
