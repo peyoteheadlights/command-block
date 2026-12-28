@@ -24,6 +24,7 @@ from ...security.permissions import (
     require,
 )
 from ..deps import audit, get_core, get_server
+from ..errors import respond_as
 from ..responses import (
     DownloadLinkState,
     ModpackImported,
@@ -328,10 +329,8 @@ async def download_modpack(
     ctx=Depends(get_server),
 ):
     """The newest modpack's .mrpack file (a zip, so no JSON answer)."""
-    try:
+    with respond_as(404):
         path = modpackmake.file_path(ctx, token)
-    except modpack.ModpackError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from None
     made = modpackmake.made(ctx) or {}
     return FileResponse(
         path,

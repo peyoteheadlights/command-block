@@ -12,7 +12,6 @@ from ... import API_VERSION
 from ...events import Event
 from ...security.auth import (
     PLAYED_BY_DEFAULT,
-    AccountError,
     InviteError,
     Principal,
     token_hash,
@@ -110,8 +109,6 @@ async def accept_invite(payload: InviteAcceptRequest, request: Request, core=Dep
         )
     except InviteError as exc:
         raise _invite_problem(exc) from exc
-    except AccountError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
     where = f" on {payload.device}" if payload.device else ""
     await core.bus.publish(
         Event(
@@ -200,10 +197,7 @@ async def change_password(
     core=Depends(get_core),
 ):
     """A helper changes their own password. The owner's is reset on the PC."""
-    try:
-        core.auth.change_own_password(principal, payload.current, payload.new)
-    except AccountError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    core.auth.change_own_password(principal, payload.current, payload.new)
     audit(core, request, "password_change")
     return {"ok": True}
 

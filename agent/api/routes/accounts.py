@@ -23,6 +23,7 @@ from ...security.permissions import (
     require,
 )
 from ..deps import audit, get_core
+from ..errors import respond_as
 from ..responses import (
     InviteCode,
     ModeratorAdded,
@@ -150,10 +151,7 @@ async def new_invite(
         code = pairing.pairing_code(core.config)
         if not code["ok"]:
             raise HTTPException(status_code=400, detail=code["reason"])
-    try:
-        made = core.auth.invite(username, by=principal.user, forget_password=forget)
-    except AccountError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    made = core.auth.invite(username, by=principal.user, forget_password=forget)
     audit(
         core, request, "helper_invite", target=made["username"], detail="reset" if forget else None
     )
@@ -167,10 +165,8 @@ async def cancel_invite(
     principal: Principal = Depends(require(USERS_MANAGE)),
     core=Depends(get_core),
 ):
-    try:
+    with respond_as(404):
         core.auth.cancel_invite(username, by=principal.user)
-    except AccountError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
     audit(core, request, "helper_invite_cancel", target=username)
     return {"ok": True}
 
@@ -202,19 +198,16 @@ async def change_account(
         if unknown:
             raise HTTPException(status_code=400, detail=f"{sorted(unknown)[0]!r} isn't for the PC.")
         pc = frozenset(payload.pc)
-    try:
-        account = core.auth.update_account(
-            username,
-            by=principal.user,
-            servers=servers,
-            password=payload.password,
-            grants=grants,
-            all_servers=payload.all_servers if servers is False else None,
-            new_server=new_server,
-            pc=pc,
-        )
-    except AccountError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    account = core.auth.update_account(
+        username,
+        by=principal.user,
+        servers=servers,
+        password=payload.password,
+        grants=grants,
+        all_servers=payload.all_servers if servers is False else None,
+        new_server=new_server,
+        pc=pc,
+    )
     audit(core, request, "helper_change", target=account["username"])
     if account.get("removed"):
         # Taken off their last server on any of the owner's PCs.
@@ -237,10 +230,8 @@ async def remove_account(
     principal: Principal = Depends(require(USERS_MANAGE)),
     core=Depends(get_core),
 ):
-    try:
+    with respond_as(404):
         name = core.auth.delete_account(username, by=principal.user)
-    except AccountError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
     audit(core, request, "helper_remove", target=name)
     await core.bus.publish(
         Event(

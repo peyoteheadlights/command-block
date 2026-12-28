@@ -5,14 +5,16 @@ from __future__ import annotations
 
 import asyncio
 from functools import partial
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from ... import ddns, internet, joininfo, playit, protection, waterdog
+from ... import internet, joininfo, playit, protection
 from ...config import ConfigError
 from ...security.auth import Principal
 from ...security.permissions import PC_SETTINGS, SERVER_VIEW, SETTINGS_SERVER, require
 from ..deps import audit, get_core, get_server
+from ..errors import respond_as
 from ..responses import DdnsState, InternetReach, JoinInfo, PlayitState
 from .models import (
     DuckDnsRequest,
@@ -82,6 +84,14 @@ async def internet_switch(
     return await asyncio.to_thread(internet.summary, ctx)
 
 
+def _allow_mcsrvstat(ctx, payload: InternetTestRequest) -> None:
+    """The owner says yes once: the test sends the server's address there."""
+    if payload.allow_mcsrvstat:
+        ctx.core.db.set_setting(internet.MCSRVSTAT_OK, True)
+    if not ctx.core.db.get_setting(internet.MCSRVSTAT_OK, False):
+        raise HTTPException(status_code=409, detail="Say yes to asking mcsrvstat.us first.")
+
+
 @router.post("/internet/test", response_model=InternetReach)
 async def internet_test(
     payload: InternetTestRequest,
@@ -92,10 +102,7 @@ async def internet_test(
     """Test from the internet through mcsrvstat.us. Asked once: it sends the
     server's internet address to that site (PRIVACY.md)."""
     _owner(principal)
-    if payload.allow_mcsrvstat:
-        ctx.core.db.set_setting(internet.MCSRVSTAT_OK, True)
-    if not ctx.core.db.get_setting(internet.MCSRVSTAT_OK, False):
-        raise HTTPException(status_code=409, detail="Say yes to asking mcsrvstat.us first.")
+    _allow_mcsrvstat(ctx, payload)
     if not internet.public_address(ctx):
         raise HTTPException(
             status_code=409, detail="The router hasn't given an internet address yet."
@@ -141,7 +148,7 @@ async def playit_status(
 
 @router.post("/playit/{action}", response_model=PlayitState)
 async def playit_action(
-    action: str,
+    action: Literal["use", "reconnect", "stop"],
     request: Request,
     principal: Principal = Depends(require(PC_SETTINGS)),
     ctx=Depends(get_server),
@@ -150,8 +157,6 @@ async def playit_action(
     reconnect: playit's own ``playit start``. stop: unlink it, its tunnels stop."""
     _owner(principal)
     found = ctx.core.playit
-    if action not in ("use", "reconnect", "stop"):
-        raise HTTPException(status_code=404, detail="No such action.")
     problem = None
     try:
         if action == "use":
@@ -160,8 +165,6 @@ async def playit_action(
             await found.reconnect()
         else:
             problem = await found.stop()
-    except playit.PlayitError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except TimeoutError as exc:
         raise HTTPException(status_code=504, detail="playit didn't answer.") from exc
     audit(ctx.core, request, f"playit_{action}")
@@ -177,10 +180,7 @@ async def playit_test(
 ):
     """Test the tunnel from the internet through mcsrvstat.us (asked once, as above)."""
     _owner(principal)
-    if payload.allow_mcsrvstat:
-        ctx.core.db.set_setting(internet.MCSRVSTAT_OK, True)
-    if not ctx.core.db.get_setting(internet.MCSRVSTAT_OK, False):
-        raise HTTPException(status_code=409, detail="Say yes to asking mcsrvstat.us first.")
+    _allow_mcsrvstat(ctx, payload)
     if ctx.config.server_type.edition == "bedrock":
         # mcsrvstat.us asks the old Bedrock way (RakNet), which a NetherNet
         # tunnel doesn't answer: its "no" would be a guess.
@@ -210,10 +210,7 @@ async def playit_bedrock(
     owner's click, house rule 2) and moves the server to the box's port."""
     _owner(principal)
     ctx.require_free()
-    try:
-        done = await ctx.core.waterdog.use(ctx, payload.box, principal.user)
-    except waterdog.WaterdogError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    done = await ctx.core.waterdog.use(ctx, payload.box, principal.user)
     audit(ctx, request, "waterdog_on")
     return {**await _playit(ctx, principal), "internet_off": done["internet_off"]}
 
@@ -227,10 +224,7 @@ async def playit_bedrock_off(
     """Back to the server's own port and allow list; WaterdogPE's folder goes."""
     _owner(principal)
     ctx.require_free()
-    try:
-        await ctx.core.waterdog.stop_using(ctx, principal.user)
-    except waterdog.WaterdogError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await ctx.core.waterdog.stop_using(ctx, principal.user)
     audit(ctx, request, "waterdog_off")
     return await _playit(ctx, principal)
 
@@ -242,10 +236,7 @@ async def ddns_status(principal: Principal = Depends(require(SERVER_VIEW)), core
 
 
 async def _ddns_save(core, request: Request, action: str, save):
-    try:
-        found = await save()
-    except ddns.DdnsError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    found = await save()
     core.ddns.ensure_running()
     audit(core, request, action)
     return found
@@ -283,10 +274,8 @@ async def ddns_noip_confirmed(
 ):
     """The owner confirmed the name on noip.com: the 30 days start again."""
     _owner(principal)
-    try:
+    with respond_as(409):
         return core.ddns.noip_confirmed()
-    except ddns.DdnsError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @global_router.delete("/ddns/{kind}", response_model=DdnsState)

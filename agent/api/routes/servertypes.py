@@ -559,12 +559,9 @@ async def set_console_friends(
             status_code=403, detail="Only the owner can sign a Microsoft account in for friends."
         )
     ctx.require_free()
-    try:
-        if payload.enabled:
-            await consolefriends.turn_on(ctx, payload.accept_risks)
-        else:
-            await consolefriends.turn_off(ctx)
-    except consolefriends.ConsoleFriendsError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if payload.enabled:
+        await consolefriends.turn_on(ctx, payload.accept_risks)
+    else:
+        await consolefriends.turn_off(ctx)
     audit(ctx, request, "console_friends", detail="on" if payload.enabled else "off")
     return {"ok": True, **await _crossplay(ctx, principal)}

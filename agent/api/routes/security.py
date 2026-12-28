@@ -12,7 +12,7 @@ from ...databridge import FROM as RELAY_APP
 from ...security.auth import Principal
 from ...security.permissions import PC_SETTINGS, SECURITY_MANAGE, SECURITY_VIEW, require
 from ...tailscale import tailscale_status
-from ...tailscale_watch import TAILSCALE_RANGE, MoveRefused
+from ...tailscale_watch import TAILSCALE_RANGE
 from ..deps import audit, get_core
 from ..responses import (
     AppsReach,
@@ -105,10 +105,7 @@ async def tailscale_move(
     principal: Principal = Depends(require(PC_SETTINGS)),
     core=Depends(get_core),
 ):
-    try:
-        state = await core.tailscale.start_move()
-    except MoveRefused as exc:
-        raise HTTPException(409, str(exc)) from exc
+    state = await core.tailscale.start_move()
     audit(core, request, "tailscale_move", detail=state["address"] or "waiting")
     return state
 
@@ -185,10 +182,7 @@ async def set_apps_reach(
         word = "on" if payload.moderators_direct else "off"
         audit(core, request, "apps_reach", detail=f"moderators direct {word}")
     if payload.tailscale is True:
-        try:
-            await core.tailscale.start_move()
-        except MoveRefused as exc:
-            raise HTTPException(409, str(exc)) from exc
+        await core.tailscale.start_move()
         audit(core, request, "apps_reach", detail="tailscale on")
     elif payload.tailscale is False and (core.tailscale.moved or core.tailscale.moving):
         await core.tailscale.leave()
@@ -222,12 +216,9 @@ async def save_share_key(
 ):
     """Checked with Tailscale first: it must find this PC with the key."""
     address = await _tailscale_address(core)
-    try:
-        state = await tailscale_share.save(
-            core.config, address, payload.kind, payload.secret, payload.client_id
-        )
-    except tailscale_share.ShareError as exc:
-        raise HTTPException(400, str(exc)) from exc
+    state = await tailscale_share.save(
+        core.config, address, payload.kind, payload.secret, payload.client_id
+    )
     audit(core, request, "tailscale_key_saved", detail=payload.kind)
     return state
 
@@ -245,10 +236,7 @@ async def make_share_link(
     request: Request, principal: Principal = Depends(require(PC_SETTINGS)), core=Depends(get_core)
 ):
     address = await _tailscale_address(core)
-    try:
-        url = await tailscale_share.make_link(core.config, address)
-    except tailscale_share.ShareError as exc:
-        raise HTTPException(400, str(exc)) from exc
+    url = await tailscale_share.make_link(core.config, address)
     audit(core, request, "tailscale_share_link")
     return {"url": url}
 

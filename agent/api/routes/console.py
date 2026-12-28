@@ -13,9 +13,9 @@ from ...minecraft.analyzer import fix_for
 from ...minecraft.ask import command_list
 from ...minecraft.commands import CommandError, describe_danger, validate
 from ...security.auth import Principal
-from ...security.paths import PathSafetyError
 from ...security.permissions import CONSOLE_READ, CONSOLE_SEND, require
 from ..deps import audit, get_server
+from ..errors import respond_as
 from ..responses import (
     CommandButtons,
     ConsoleCommands,
@@ -83,10 +83,8 @@ async def log_file(
     """One of them, read-only (a .log.gz is unzipped here)."""
     import asyncio
 
-    try:
+    with respond_as(404):
         return await asyncio.to_thread(oldlogs.read, ctx, name)
-    except PathSafetyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from None
 
 
 @router.get("/console/commands", response_model=ConsoleCommands)

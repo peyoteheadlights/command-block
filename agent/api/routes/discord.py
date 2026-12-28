@@ -17,6 +17,7 @@ from ...security import permissions as P
 from ...security.auth import AuthError, Principal
 from ...security.permissions import DISCORD_MANAGE, SERVER_PERMISSIONS, require
 from ..deps import audit, get_core
+from ..errors import respond_as
 from ..responses import DiscordLevels, DiscordSetupDone, DiscordStatus
 from .models import (
     DiscordAddress,
@@ -92,12 +93,9 @@ async def run_bot_here(
 ):
     """ "Run the bot on this PC instead": the same token and settings; the
     old Bot PC stops its bot as soon as it hears."""
-    from ...yourpcs import PcError
 
-    try:
+    with respond_as(400):
         core.botpc.run_here()
-    except PcError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
     await core.botpc.update()
     audit(core, request, "discord_bot_pc", target=core.pcs.name())
     return status_of(core)

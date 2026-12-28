@@ -231,10 +231,7 @@ async def set_color(
     ctx=Depends(get_server),
 ):
     """Set this server's color: a palette color or the person's own hex."""
-    try:
-        color = colors.normalise(payload.color)
-    except colors.ColorError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    color = colors.normalise(payload.color)
     ctx.core.db.set_server_color(ctx.server_id, color)
     audit(ctx, request, "server_color", detail=color)
     await _announce_change(ctx, f"Changed {ctx.name}'s color")
@@ -282,10 +279,7 @@ async def set_memory(
 ):
     """Set the -Xmx limit, leaving every other launch flag as it is. Takes
     effect the next time the server starts."""
-    try:
-        mb = memory.check_limit(ctx, payload.memory_mb)
-    except memory.MemoryLimitError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    mb = memory.check_limit(ctx, payload.memory_mb)
     previous = list(ctx.config.server.jvm_args)
     ctx.config.set("server.jvm_args", memory.with_limit(previous, mb))
     try:

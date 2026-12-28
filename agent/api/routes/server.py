@@ -24,7 +24,6 @@ from ...security.permissions import (
     SETTINGS_SERVER,
     require,
 )
-from ...startrequests import StartRequestError
 from ..deps import audit, get_server
 from ..errors import audit_failure
 from ..responses import (
@@ -205,14 +204,7 @@ async def answer_start_request(
     ctx=Depends(get_server),
 ):
     """Start (the same start as the Start button) or Say no."""
-    try:
-        answer = await ctx.core.start_requests.answer(
-            ctx, payload.answer == "start", principal.user
-        )
-    except StartRequestError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from None
-    except ServerError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from None
+    answer = await ctx.core.start_requests.answer(ctx, payload.answer == "start", principal.user)
     audit(ctx, request, "start_request", detail=answer)
     return {"answer": answer}
 
