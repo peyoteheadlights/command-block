@@ -35,6 +35,7 @@ from typing import Any
 from ..events import Event, EventBus
 from ..minecraft.commands import CommandError, validate
 from ..minecraft.console import extract_signals
+from ..tasks import stop_tasks
 
 log = logging.getLogger("msc.tps")
 
@@ -147,12 +148,7 @@ class TpsMonitor:
         self._task = asyncio.create_task(self._run(), name="tps-monitor")
 
     async def halt(self) -> None:
-        if self._task and not self._task.done():
-            self._task.cancel()
-            try:
-                await self._task
-            except (asyncio.CancelledError, Exception):
-                pass
+        await stop_tasks(self._task)
         self._task = None
         self.reset_status()
 

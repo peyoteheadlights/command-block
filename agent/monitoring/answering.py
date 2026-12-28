@@ -34,6 +34,7 @@ from ..events import Event
 from ..minecraft import nethernet, raknet
 from ..minecraft.analyzer import analyze
 from ..minecraft.console import BEDROCK_LIST_RE, PLAYER_LIST_RE
+from ..tasks import stop_tasks
 
 if TYPE_CHECKING:
     from ..core import ServerContext
@@ -232,13 +233,8 @@ class AnswerWatch:
     async def stop(self) -> None:
         if self._fix_task:
             self._fix_task.cancel()
-        if self._task:
-            self._task.cancel()
-            try:
-                await self._task
-            except (asyncio.CancelledError, Exception):
-                pass
-            self._task = None
+        await stop_tasks(self._task)
+        self._task = None
 
     async def _run(self) -> None:
         while True:

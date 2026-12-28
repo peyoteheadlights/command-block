@@ -44,6 +44,7 @@ from .config import meeting_point_url
 from .databridge import Bridge
 from .events import Event
 from .security.auth import meeting_key
+from .tasks import stop_tasks
 
 log = logging.getLogger("msc.meetingpoint")
 # The WebSocket library writes every header (the PC secret) and every message
@@ -318,11 +319,7 @@ class MeetingPoint:
         ]
 
     async def stop(self) -> None:
-        for task in self._tasks:
-            task.cancel()
-        for task in self._tasks:
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await task
+        await stop_tasks(*self._tasks)
         self._tasks = []
         for session_id in list(self.sessions):
             await self._end(session_id, tell=False)

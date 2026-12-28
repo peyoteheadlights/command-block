@@ -37,6 +37,7 @@ import psutil
 from .. import serveruser
 from ..events import Event, EventBus
 from ..safechange import blocked_message, unfinished
+from ..tasks import stop_tasks
 from . import cpu
 from .console import ConsoleBuffer, ConsoleLine, extract_signals
 from .state import NORMAL_REASONS, ExitReason, ServerState
@@ -1445,8 +1446,4 @@ class MinecraftServer:
     async def shutdown(self) -> None:
         """Called when the agent itself stops, after agent/downtime.py has
         stopped Minecraft (a server it couldn't stop is left running)."""
-        for task in (self._reader_task, self._waiter_task, self._restart_task, self._slow_task):
-            if task and not task.done():
-                task.cancel()
-                with contextlib.suppress(asyncio.CancelledError, Exception):
-                    await task
+        await stop_tasks(self._reader_task, self._waiter_task, self._restart_task, self._slow_task)

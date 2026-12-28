@@ -35,6 +35,7 @@ from . import levels, roleplay_extras
 from .events import Event
 from .quests import QuestError, check_rewards, one_line, parse_id
 from .stats import earned_at
+from .tasks import stop_tasks
 
 if TYPE_CHECKING:
     from .core import AgentCore, ServerContext
@@ -154,13 +155,8 @@ class GameEvents:
             self._task = asyncio.create_task(self._loop(), name="game-events")
 
     async def stop(self) -> None:
-        if self._task:
-            self._task.cancel()
-            try:
-                await self._task
-            except (asyncio.CancelledError, Exception):
-                pass
-            self._task = None
+        await stop_tasks(self._task)
+        self._task = None
 
     async def _loop(self) -> None:
         while True:

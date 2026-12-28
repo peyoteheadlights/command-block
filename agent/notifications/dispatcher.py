@@ -25,6 +25,7 @@ from typing import Any
 import httpx
 
 from ..events import Event, EventBus
+from ..tasks import stop_tasks
 from . import apns, fcm
 
 log = logging.getLogger("msc.notify")
@@ -820,13 +821,8 @@ class Notifier:
                 await asyncio.wait_for(self.drain(), drain_timeout)
             except TimeoutError:
                 log.warning("stopping with %d alert(s) unsent", self._queue.qsize())
-        if self._worker:
-            self._worker.cancel()
-            try:
-                await self._worker
-            except asyncio.CancelledError:
-                pass
-            self._worker = None
+        await stop_tasks(self._worker)
+        self._worker = None
 
     async def test(self, channel: str) -> dict[str, Any]:
         event = Event(

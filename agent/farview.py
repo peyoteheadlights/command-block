@@ -46,6 +46,7 @@ from .mods import sides
 from .mods.manager import ModError
 from .mods.modrinth import ModrinthNotFound
 from .mods.sources import SourceError
+from .tasks import stop_tasks
 
 if TYPE_CHECKING:
     from .core import ServerContext
@@ -460,12 +461,7 @@ class NightLoad:
             self._task = asyncio.create_task(self._loop(), name=f"night-load-{self.ctx.server_id}")
 
     async def stop(self) -> None:
-        if self._task and not self._task.done():
-            self._task.cancel()
-            try:
-                await self._task
-            except asyncio.CancelledError:
-                pass
+        await stop_tasks(self._task)
         self._task = None
 
     async def _loop(self) -> None:

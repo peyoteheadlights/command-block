@@ -22,6 +22,7 @@ from .. import tailscale
 from ..events import Event, EventBus
 from ..playerhours import HourPeak
 from ..security.paths import directory_size
+from ..tasks import stop_tasks
 from . import health
 
 log = logging.getLogger("msc.metrics")
@@ -536,11 +537,5 @@ class MetricsMonitor:
             self._task = asyncio.create_task(self.run(player_source), name="metrics")
 
     async def stop(self) -> None:
-        for task in (self._task,):
-            if task:
-                task.cancel()
-                try:
-                    await task
-                except (asyncio.CancelledError, Exception):
-                    pass
+        await stop_tasks(self._task)
         self._task = None
