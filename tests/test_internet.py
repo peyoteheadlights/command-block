@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent import internet, protection, upnp, waysin
+from agent import internet, upnp, waysin
 
 from . import test_protection
 from .test_protection import BASE, ctx_of, start, wait_for
@@ -112,12 +112,7 @@ async def test_a_router_that_doesnt_keep_the_port_is_a_refusal(router):
     assert caught.value.reason == "refused"
 
 
-# ------------------------------------------------------------ the API and the hooks
-def test_the_protection_cards_router_hooks_are_upnps():
-    assert protection.ROUTER.open is internet.open_port
-    assert protection.ROUTER.close is internet.close_port
-
-
+# ------------------------------------------------------------ the API
 def test_off_by_default_and_never_claims_the_internet_works(agent):
     body = agent.get(f"{BASE}/internet").json()
     assert body["on"] is False and body["known"] is False and body["works"] is None

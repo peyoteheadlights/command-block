@@ -96,12 +96,10 @@ LONG_FILES = {
     "agent/config.py",
     "agent/core.py",
     "agent/database/db.py",
-    "agent/diagnostics.py",
     "agent/discord/bot.py",
     "agent/joinguard.py",
     "agent/minecraft/process.py",
     "agent/modpack.py",
-    "agent/mods/deepscan.py",
     "agent/mods/manager.py",
     "agent/quests.py",
     "agent/security/auth.py",
@@ -173,11 +171,8 @@ def test_only_known_files_open_connections():
 # ---------------------------------------------------------------- settings
 UNREAD_SETTINGS = {
     "BackupSettings.stop_server_for_backup",
-    "LoggingSettings.backup_count",
-    "ModSettings.auto_stop_for_install",
     "ModSettings.backup_before_install",
     "NotificationSettings.push_enabled",
-    "TlsSettings.expiry_critical_days",
 }
 
 

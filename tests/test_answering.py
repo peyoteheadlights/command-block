@@ -13,7 +13,7 @@ import pytest
 from agent import recommendations
 from agent.core import AgentCore
 from agent.monitoring import answering
-from agent.monitoring.answering import _varint, java_ping
+from agent.monitoring.answering import java_ping, varint
 
 from .conftest import build_multi_config
 
@@ -42,8 +42,8 @@ def serve_once(reply: bytes | None) -> tuple[int, threading.Thread]:
 
 def status_packet(status: dict) -> bytes:
     text = json.dumps(status).encode()
-    body = b"\x00" + _varint(len(text)) + text
-    return _varint(len(body)) + body
+    body = b"\x00" + varint(len(text)) + text
+    return varint(len(body)) + body
 
 
 def test_ping_reads_the_servers_own_answer():

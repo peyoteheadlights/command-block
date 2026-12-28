@@ -124,9 +124,6 @@ async def save_game_rules(
         wanted = {**gamerules.PRESETS[payload.preset], **wanted}
     if not wanted:
         raise HTTPException(status_code=400, detail="Pick a rule to change first.")
-    try:
-        result = await gamerules.change(ctx, wanted)
-    except gamerules.GameRuleError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from None
+    result = await gamerules.change(ctx, wanted)
     audit(ctx, request, "game_rules", detail=", ".join(result["before"])[:300] or "no change")
     return result

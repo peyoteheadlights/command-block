@@ -30,6 +30,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from . import downloads
+from .codesignin import CodeSignIn
 from .downloads import DownloadError, FileSpec
 
 log = logging.getLogger("msc.headlessmc")
@@ -46,8 +47,6 @@ NAME_FILE = "account.txt"
 # What HeadlessMC prints while signing in.
 VISIT = "To login visit "
 LOGGED_IN = re.compile(r"Logged in to account (\S+) successfully!")
-CODE_WAIT = 120.0  # the first sign-in downloads the launcher first
-SIGN_IN_TIME = 15 * 60.0
 # Its folders (XDG base directories), all inside ours.
 FOLDERS = ("config", "data", "state", "cache")
 
@@ -56,12 +55,14 @@ class HeadlessMcError(RuntimeError):
     """Written for people."""
 
 
-class HeadlessMc:
+class HeadlessMc(CodeSignIn):
+    code_wait = 120.0  # the first sign-in downloads the launcher first
+    no_answer = "HeadlessMC didn't answer. Check this PC's internet."
+    problems = (HeadlessMcError, OSError)
+
     def __init__(self, data_dir: Path) -> None:
+        super().__init__()
         self.folder = Path(data_dir) / "headlessmc"
-        # The sign-in being typed in: {"code", "url"} or {"error"}.
-        self.pending: dict[str, Any] | None = None
-        self._task: asyncio.Task | None = None
 
     @property
     def exe(self) -> Path:
@@ -146,57 +147,26 @@ class HeadlessMc:
             "error": pending.get("error"),
         }
 
-    async def sign_in(self) -> dict[str, Any]:
-        """Start HeadlessMC's sign-in and answer once it shows the page to
-        open (or failed). It keeps waiting for the owner in the background."""
-        if self._task and not self._task.done() and (self.pending or {}).get("code"):
-            return self.status()
-        self.cancel()
-        self.pending = {}
-        got_code = asyncio.Event()
-
+    async def _wait_for_owner(self, answered: Callable[[], None]) -> None:
         def line(text: str) -> None:
             if text.startswith(VISIT):
                 url = text[len(VISIT) :].strip()
                 code = parse_qs(urlparse(url).query).get("otc", [""])[0]
                 if url.startswith("https://"):
                     self.pending = {"code": code or None, "url": url}
-                    got_code.set()
+                    answered()
             elif found := LOGGED_IN.search(text):
                 (self.folder / NAME_FILE).write_text(found.group(1), encoding="utf-8")
                 self.pending = None
-                got_code.set()
+                answered()
 
-        async def go() -> None:
-            try:
-                await asyncio.wait_for(self._lines(("account", "login"), line), SIGN_IN_TIME)
-            except TimeoutError:
-                self.pending = {"error": "The code ran out before it was typed in. Try again."}
-            except (HeadlessMcError, OSError) as exc:
-                self.pending = {"error": str(exc)}
-            if self.pending == {} or (self.pending or {}).get("code"):
-                self.pending = {"error": "The sign-in stopped before it finished. Try again."}
-            got_code.set()
-
-        self._task = asyncio.create_task(go())
-        try:
-            await asyncio.wait_for(got_code.wait(), CODE_WAIT)
-        except TimeoutError:
-            self.cancel()
-            self.pending = {"error": "HeadlessMC didn't answer. Check this PC's internet."}
-        return self.status()
+        await self._lines(("account", "login"), line)
 
     async def _lines(self, command: tuple[str, ...], on_line: Callable[[str], None]) -> None:
         async with self.started(*command) as process:
             assert process.stdout is not None
             async for raw in process.stdout:
                 on_line(raw.decode("utf-8", "replace").strip())
-
-    def cancel(self) -> None:
-        if self._task and not self._task.done():
-            self._task.cancel()
-        self._task = None
-        self.pending = None
 
     def sign_out(self) -> None:
         """Delete HeadlessMC's settings and sign-in; the game files stay."""

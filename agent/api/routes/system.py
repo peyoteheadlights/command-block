@@ -169,10 +169,7 @@ async def add_server(
     changed and Minecraft is not started."""
     color = None
     if payload.color:
-        try:
-            color = colors.normalise(payload.color)
-        except colors.ColorError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        color = colors.normalise(payload.color)
     from pathlib import Path
 
     from ... import servertypes

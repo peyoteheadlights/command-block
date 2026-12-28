@@ -28,7 +28,8 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ..security.paths import PathSafetyError, assert_not_symlink, is_inside, system_folders
+from ..files import file_hash, read_json, write_file
+from ..security.paths import PathSafetyError, assert_not_symlink, assert_not_system, is_inside
 
 if TYPE_CHECKING:
     from ..jobs import JobHandle
@@ -68,9 +69,7 @@ def check_folder(value: str, protected: list[Path]) -> Path:
     if not path.is_dir():
         raise PathSafetyError(f"{path} is a file, not a folder.")
     resolved = path.resolve()
-    for system in system_folders():
-        if is_inside(system, resolved):
-            raise PathSafetyError(f"{path} is inside a system folder ({system}).")
+    assert_not_system(path, resolved)
     for folder in protected:
         folder = Path(folder)
         if is_inside(folder, resolved) or is_inside(resolved, folder):
@@ -104,14 +103,6 @@ def unavailable_reason(root: Path) -> str | None:
     return None
 
 
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with open(path, "rb") as fh:
-        while chunk := fh.read(CHUNK):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def copy_file(
     source: Path, destination: Path, expected_sha256: str, job: JobHandle | None = None
 ) -> None:
@@ -143,7 +134,7 @@ def copy_file(
         if job:
             job.step("Checking the copy")
         # Read back from the other drive: what was written is what counts.
-        if _sha256(part) != expected_sha256:
+        if file_hash(part) != expected_sha256:
             raise OffsiteError("the copy didn't match the backup when read back")
         os.replace(part, destination)
     except OffsiteError:
@@ -227,9 +218,7 @@ def write_about(root: Path, server_id: str, about: dict[str, Any]) -> None:
     try:
         old = read_about(path.parent)
         merged = {**old, **{k: v for k, v in about.items() if v}}
-        part = path.with_name(ABOUT + ".part")
-        part.write_text(json.dumps(merged, indent=1), encoding="utf-8")
-        os.replace(part, path)
+        write_file(path, json.dumps(merged, indent=1))
     except OSError:
         log.warning("could not write %s", path, exc_info=True)
 
@@ -241,11 +230,9 @@ def read_about(folder: Path) -> dict[str, Any]:
     try:
         if path.is_symlink() or path.stat().st_size > MAX_ABOUT:
             return {}
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except OSError:
         return {}
-    if not isinstance(data, dict):
-        return {}
+    data = read_json(path) or {}
     return {
         k: str(v)[:80]
         for k, v in data.items()

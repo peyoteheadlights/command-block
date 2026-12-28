@@ -44,8 +44,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import downtime
+from .files import write_file
 from .minecraft.properties import FILENAME, PropertiesFile, world_folder
-from .security.paths import PathSafetyError, check_archive_member, zip_member_is_symlink
+from .security.paths import (
+    PathSafetyError,
+    check_archive_member,
+    extract_member,
+    zip_member_is_symlink,
+)
 
 if TYPE_CHECKING:
     from .core import ServerContext
@@ -333,9 +339,7 @@ def _read_world_list(path: Path) -> list[dict[str, Any]]:
 
 
 def _write_json(path: Path, value: Any) -> None:
-    temp = path.with_name(f".{path.name}.part")
-    temp.write_text(json.dumps(value, indent=2), encoding="utf-8")
-    temp.replace(path)
+    write_file(path, json.dumps(value, indent=2))
 
 
 def enabled_ids(ctx: ServerContext) -> set[str]:
@@ -415,10 +419,7 @@ def _unpack(found: Found, target: Path) -> int:
             relative = name[len(found.prefix) :]
             if not relative:
                 continue
-            destination = check_archive_member(target, relative, zip_member_is_symlink(info))
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            with zf.open(info) as src, open(destination, "wb") as out:
-                shutil.copyfileobj(src, out, 1024 * 1024)
+            extract_member(zf, info, target, relative)
             written += 1
     return written
 

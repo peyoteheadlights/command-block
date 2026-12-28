@@ -503,14 +503,14 @@ def test_the_progress_bar_ends_full_when_a_file_cant_be_read(signed_in, ctx, mon
     with_key(ctx)
     bad = jar(ctx, "bad.jar")
     jar(ctx, "ok.jar")
-    read_sha = deepscan._sha256
+    read_sha = deepscan.file_hash
 
     def sha256(path):
         if path.name == bad.name:
             raise OSError("locked")
         return read_sha(path)
 
-    monkeypatch.setattr(deepscan, "_sha256", sha256)
+    monkeypatch.setattr(deepscan, "file_hash", sha256)
     Fake(monkeypatch)
     started = signed_in.post(
         f"{BASE}/mods/deepscan", json={"scope": "mods", "scanners": ["virustotal"]}

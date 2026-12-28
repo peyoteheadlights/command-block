@@ -31,9 +31,11 @@ from collections import deque
 from typing import TYPE_CHECKING, Any
 
 from ..events import Event
+from ..joinguard import varint
 from ..minecraft import nethernet, raknet
 from ..minecraft.analyzer import analyze
 from ..minecraft.console import BEDROCK_LIST_RE, PLAYER_LIST_RE
+from ..tasks import repeat, stop_tasks
 
 if TYPE_CHECKING:
     from ..core import ServerContext
@@ -49,19 +51,6 @@ CONSOLE_WAIT = 20.0  # seconds a "list" answer may take
 MAX_FIXES = 3
 FIX_WINDOW = 6 * 3600
 CANT_KEEP_UP_RE = re.compile(r"Can't keep up!")
-
-
-def _varint(value: int) -> bytes:
-    value &= 0xFFFFFFFF
-    out = bytearray()
-    while True:
-        byte = value & 0x7F
-        value >>= 7
-        if value:
-            out.append(byte | 0x80)
-        else:
-            out.append(byte)
-            return bytes(out)
 
 
 def _read_varint(stream: Any) -> int:
@@ -95,9 +84,9 @@ def java_ping(host: str, port: int, timeout: float = 3.0) -> dict[str, Any]:
             name = host.encode("utf-8")
             # Handshake (protocol -1: "just asking"), next state 1 (status),
             # then the status request.
-            body = b"\x00" + _varint(-1) + _varint(len(name)) + name
-            body += struct.pack(">H", port) + _varint(1)
-            sock.sendall(_varint(len(body)) + body + b"\x01\x00")
+            body = b"\x00" + varint(-1) + varint(len(name)) + name
+            body += struct.pack(">H", port) + varint(1)
+            sock.sendall(varint(len(body)) + body + b"\x01\x00")
             if not 0 < _read_varint(stream) <= 1 << 20 or _read_varint(stream) != 0:
                 return result
             size = _read_varint(stream)
@@ -227,28 +216,14 @@ class AnswerWatch:
         return {"ok": self.last_ok, "checked_at": self.checked_at, "problem": self.problem}
 
     def start(self) -> None:
-        self._task = asyncio.create_task(self._run(), name=f"answering-{self.ctx.server_id}")
+        name = f"answering-{self.ctx.server_id}"
+        self._task = asyncio.create_task(repeat(self.check, CHECK_EVERY, name), name=name)
 
     async def stop(self) -> None:
         if self._fix_task:
             self._fix_task.cancel()
-        if self._task:
-            self._task.cancel()
-            try:
-                await self._task
-            except (asyncio.CancelledError, Exception):
-                pass
-            self._task = None
-
-    async def _run(self) -> None:
-        while True:
-            await asyncio.sleep(CHECK_EVERY)
-            try:
-                await self.check()
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                log.exception("answer check failed")
+        await stop_tasks(self._task)
+        self._task = None
 
     def _skip(self) -> bool:
         """Not judged while it isn't meant to answer: not online, or a change

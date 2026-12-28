@@ -23,6 +23,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from agent import joinguard
+from agent.core import AgentCore
 from agent.joinguard import PRESETS, Listener, Rules, address_key, proxy_addon
 from agent.main import create_app
 from agent.minecraft.state import ServerState
@@ -931,3 +932,24 @@ def test_a_server_left_behind_the_guard_gets_its_public_port_back(agent):
         assert asyncio.run(ping(public))["description"]["text"] == "A fake server"
     finally:
         child.kill()
+
+
+async def test_a_check_that_fails_lets_the_player_in_and_says_so_once(tmp_path):
+    listener = Listener(Hub(), "s", free_port(), "127.0.0.1")  # type: ignore[arg-type]
+    listener.rules.refused = None  # type: ignore[assignment]  # calling it throws
+    assert listener._let_in("1.2.3.4", "1.2.3.4") is True
+    assert listener.hub.failed == ["check"]  # type: ignore[attr-defined]
+
+    core = AgentCore(build_multi_config(tmp_path))
+    try:
+        ctx = core.servers["survival"]
+        said = []
+        ctx.bus.subscribe(lambda event: said.append((event.type, event.message)))
+        core.guard.agent_loop = asyncio.get_running_loop()
+        core.guard.failed_open("survival", "check")
+        core.guard.failed_open("survival", "check")  # within ten minutes: no second alert
+        await asyncio.sleep(0.05)
+        message = f"A Join protection check failed, so players were let straight in on {ctx.name}."
+        assert said.count(("join_protection_off", message)) == 1
+    finally:
+        core.db.close()

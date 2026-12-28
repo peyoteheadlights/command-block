@@ -23,7 +23,6 @@ they meet is met.
 
 from __future__ import annotations
 
-import hashlib
 import io
 import json
 import logging
@@ -33,6 +32,8 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from ..files import file_hash
 
 log = logging.getLogger("msc.mods.jar")
 
@@ -116,18 +117,6 @@ class ModInfo:
             "problems": self.problems,
             "modrinth_project": self.modrinth_project,
         }
-
-
-def sha256_file(path: Path, chunk: int = 1024 * 1024) -> str:
-    digest = hashlib.sha256()
-    with open(path, "rb") as fh:
-        while block := fh.read(chunk):
-            digest.update(block)
-    return digest.hexdigest()
-
-
-def sha512_bytes(data: bytes) -> str:
-    return hashlib.sha512(data).hexdigest()
 
 
 def _as_list(value) -> list[str]:
@@ -347,7 +336,7 @@ def read_mod_jar(path: Path, compute_hash: bool = True) -> ModInfo:
         carried.enabled = enabled
     if compute_hash:
         try:
-            info.sha256 = sha256_file(path)
+            info.sha256 = file_hash(path)
         except OSError:  # pragma: no cover
             pass
     return info

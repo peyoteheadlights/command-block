@@ -33,7 +33,6 @@ import re
 import shutil
 import time
 import zipfile
-import zlib
 from pathlib import Path
 from typing import Any
 
@@ -77,15 +76,6 @@ STOP_WARNING = (
     "say [Command Block] A security check found a bad file on this server. "
     "The server stops in 1 minute."
 )
-# What reading a broken or unusual zip entry can raise.
-UNREADABLE = (
-    zipfile.BadZipFile,
-    NotImplementedError,
-    RuntimeError,
-    zlib.error,
-    EOFError,
-    ValueError,
-)
 
 
 # ---------------------------------------------------------------- log4j
@@ -112,7 +102,7 @@ def log4j_is_old(version: str) -> bool | None:
 def _pom_version(jar: zipfile.ZipFile) -> str | None:
     try:
         text = jar.read(POM).decode("utf-8", "replace")
-    except (KeyError, *UNREADABLE):
+    except (KeyError, *antivirus.UNREADABLE):
         return None
     for line in text.splitlines():
         key, _, value = line.partition("=")
@@ -142,7 +132,7 @@ def find_log4j(data: bytes, where: str = "", depth: int = 0) -> list[dict[str, s
                 continue
             try:
                 data = jar.read(entry)
-            except UNREADABLE:
+            except antivirus.UNREADABLE:
                 found.append({"where": entry.filename, "version": None, "unreadable": "yes"})
                 continue
             inner = find_log4j(data, entry.filename, depth + 1)

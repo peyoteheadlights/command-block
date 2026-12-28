@@ -27,11 +27,11 @@ from ... import (
     skillsmagic,
 )
 from ...jobs import JobConflict
-from ...quests import QuestError, allowed_kinds
+from ...quests import allowed_kinds
 from ...security.auth import AuthError, Principal
 from ...security.permissions import MODS_MANAGE, QUESTS_MANAGE, check, require
 from ..deps import audit, get_server
-from ..errors import DOMAIN_ERRORS
+from ..errors import DOMAIN_ERRORS, respond_as
 from ..responses import QuestScreenshot, QuestsPage
 from .models import (
     BoardSettings,
@@ -52,9 +52,6 @@ from .models import (
 )
 
 router = APIRouter(prefix="/quests")
-
-FEATURE_ERRORS: tuple[type[Exception], ...] = (roleplay.RoleplayError, *DOMAIN_ERRORS)
-SWAP_ERRORS: tuple[type[Exception], ...] = (modswap.SwapError, *FEATURE_ERRORS)
 
 
 def suggested_of(ctx) -> list[dict]:
@@ -171,13 +168,6 @@ async def checked_rewards(ctx, given) -> list[dict]:
     return rewards
 
 
-async def run(work):
-    try:
-        return await work
-    except QuestError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from None
-
-
 @router.get("", response_model=QuestsPage)
 async def list_quests(
     principal: Principal = Depends(require(QUESTS_MANAGE)), ctx=Depends(get_server)
@@ -195,8 +185,8 @@ async def make_quest(
 ):
     """Rewards only from the templates (ADR 0004)."""
     rewards = await checked_rewards(ctx, payload.rewards)
-    made = await run(
-        ctx.core.quests.make(ctx, {**payload.model_dump(), "rewards": rewards}, principal.user)
+    made = await ctx.core.quests.make(
+        ctx, {**payload.model_dump(), "rewards": rewards}, principal.user
     )
     audit(ctx, request, "quest_make", target=made["title"])
     return page_of(ctx, principal)
@@ -210,10 +200,8 @@ async def end_quest(
     ctx=Depends(get_server),
 ):
     """Ends it now; who finished it still counts for stacked roles."""
-    try:
+    with respond_as(404):
         quest = ctx.core.quests.end(ctx.server_id, quest_id)
-    except QuestError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from None
     audit(ctx, request, "quest_end", target=quest["title"])
     return page_of(ctx, principal)
 
@@ -225,9 +213,7 @@ async def answer_claim(
     principal: Principal = Depends(require(QUESTS_MANAGE)),
     ctx=Depends(get_server),
 ):
-    await run(
-        ctx.core.quests.answer_claim(ctx, claim_id, payload.answer == "approve", principal.user)
-    )
+    await ctx.core.quests.answer_claim(ctx, claim_id, payload.answer == "approve", principal.user)
     return page_of(ctx, principal)
 
 
@@ -237,10 +223,8 @@ async def claim_screenshot(
     principal: Principal = Depends(require(QUESTS_MANAGE)),
     ctx=Depends(get_server),
 ):
-    try:
+    with respond_as(404):
         path = ctx.core.quests.screenshot(ctx.server_id, claim_id)
-    except QuestError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from None
     if path is None:
         raise HTTPException(status_code=404, detail="That claim has no screenshot.")
     return {"type": path.suffix[1:], "image": base64.b64encode(path.read_bytes()).decode()}
@@ -253,10 +237,8 @@ async def turn_down(
     principal: Principal = Depends(require(QUESTS_MANAGE)),
     ctx=Depends(get_server),
 ):
-    try:
+    with respond_as(404):
         asked = ctx.core.quests.drop_suggestion(ctx.server_id, suggestion_id)
-    except QuestError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from None
     ctx.core.quests.tell(
         asked, f'thanks for the idea "{asked["title"]}". It isn\'t a quest this time.'
     )
@@ -321,10 +303,7 @@ async def player_guide_section(
     """Saves a section's text (empty: Command Block's text again), or with
     no text marks it read as it is. Either way it goes into the book, and
     players online with an old copy are told."""
-    try:
-        playerguide.edit(ctx, key, payload.text, principal.user)
-    except playerguide.GuideError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    playerguide.edit(ctx, key, payload.text, principal.user)
     audit(ctx, request, "player_guide_section", target=key)
     await playerguide.offer_online(ctx)
     return page_of(ctx, principal)
@@ -343,7 +322,7 @@ async def turn_feature(
     answers with a download card instead, and stays off until Install.
     ``mod`` picks one of the feature's options (like Origins for Races)."""
     check(principal, MODS_MANAGE, ctx.server_id)
-    try:
+    with respond_as(400):
         feature = roleplay.FEATURES.get(key)
         if feature is None:
             raise HTTPException(
@@ -375,10 +354,6 @@ async def turn_feature(
             )
         else:
             roleplay.turn(ctx, key, payload.on, principal.user)
-    except JobConflict:
-        raise
-    except FEATURE_ERRORS as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from None
     audit(
         ctx,
         request,
@@ -415,7 +390,7 @@ async def install_feature(
         )
     except JobConflict:
         raise
-    except FEATURE_ERRORS as exc:
+    except DOMAIN_ERRORS as exc:
         detail = f"{feature.name} wasn't turned on: {exc}"
         audit(
             ctx, request, "roleplay_feature_on", target=feature.name, result="failed", detail=detail
@@ -449,7 +424,7 @@ async def swap_feature(
         swapped = await modswap.swap(ctx, key, payload.mod, payload.card, principal.user)
     except JobConflict:
         raise
-    except SWAP_ERRORS as exc:
+    except DOMAIN_ERRORS as exc:
         if payload.confirm:
             audit(
                 ctx,
@@ -478,10 +453,7 @@ async def change_money(
 ):
     """A new name for the coins takes effect at the next payment (Java
     renames the scoreboard; Bedrock keeps the first name)."""
-    try:
-        now = coins.change(ctx, payload.model_dump(), principal.user)
-    except coins.CoinsError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from None
+    now = coins.change(ctx, payload.model_dump(), principal.user)
     audit(ctx, request, "money_settings", target=now["name"])
     return page_of(ctx, principal)
 
@@ -494,10 +466,7 @@ async def change_boards(
     ctx=Depends(get_server),
 ):
     """Show names on boards, the sidebar's board and when seasons end."""
-    try:
-        now = leaderboards.change(ctx, payload.model_dump(), principal.user)
-    except leaderboards.BoardError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from None
+    now = leaderboards.change(ctx, payload.model_dump(), principal.user)
     boards = ctx.core.quests.boards
     ctx.core.quests.spawn(boards.show(ctx))
     detail = f"names={now['names']}; sidebar={now['sidebar'] or 'off'}; seasons={now['seasons']}"
@@ -555,10 +524,7 @@ async def summon_boss(
 ):
     """Summons a boss from the fixed list next to an online player (Boss
     events roleplay feature, Java)."""
-    try:
-        said = await ctx.core.quests.extras.summon(ctx, payload.boss, payload.player)
-    except roleplay_extras.ExtrasError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from None
+    said = await ctx.core.quests.extras.summon(ctx, payload.boss, payload.player)
     audit(ctx, request, "boss_summoned", target=f"{payload.boss} next to {payload.player}")
     return {**page_of(ctx, principal), "said": said}
 
@@ -572,10 +538,7 @@ async def change_races(
 ):
     """Renames, adds or changes races (Races roleplay feature). Online
     players get their new stats right away."""
-    try:
-        now = characters.change(ctx, payload.model_dump(), principal.user)
-    except characters.CharactersError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from None
+    now = characters.change(ctx, payload.model_dump(), principal.user)
     audit(ctx, request, "race_settings", target=", ".join(r["name"] for r in now["races"]))
     ctx.core.quests.characters.sync_everyone(ctx)
     return page_of(ctx, principal)
@@ -589,10 +552,8 @@ async def reset_race(
     ctx=Depends(get_server),
 ):
     """Lets a player pick their race again; their stats go back to normal."""
-    try:
+    with respond_as(404):
         name = characters.reset(ctx, uuid)
-    except characters.CharactersError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from None
     audit(ctx, request, "race_reset", target=name)
     ctx.core.quests.spawn(ctx.core.quests.characters.sync(ctx, uuid))
     return page_of(ctx, principal)
@@ -634,10 +595,8 @@ async def apply_set(
     check(principal, MODS_MANAGE, ctx.server_id)
     starter = _starter(key)
     before = roleplay.turned_on(ctx)
-    try:
+    with respond_as(400):
         card, skipped = await roleplay_mods.set_card(ctx, key, principal.user)
-    except FEATURE_ERRORS as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from None
     if card is not None:
         return {**page_of(ctx, principal), "card": card}
     audit(ctx, request, "roleplay_set_on", target=starter.name)
@@ -666,7 +625,7 @@ async def install_set(
         )
     except JobConflict:
         raise
-    except FEATURE_ERRORS as exc:
+    except DOMAIN_ERRORS as exc:
         detail = f"The {starter.name} starter set wasn't fully turned on: {exc}"
         audit(ctx, request, "roleplay_set_on", target=starter.name, result="failed", detail=detail)
         _after_set(ctx, before)

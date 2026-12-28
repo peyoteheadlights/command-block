@@ -54,11 +54,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .. import downloads, serveruser
+from ..files import file_hash, read_json, write_file
 from ..minecraft.properties import FormError
 from ..security.auth import AuthError
 from ..security.paths import assert_not_symlink, is_inside, safe_filename, safe_join
 from .addfrom import known_source
-from .jarinfo import DISABLED_SUFFIX, ModInfo, read_mod_jar, sha256_file, wrong_loader_reason
+from .jarinfo import DISABLED_SUFFIX, ModInfo, read_mod_jar, wrong_loader_reason
 from .manager import MAX_FILE_BYTES, OWN_JAR_NEEDED, UNKNOWN_FILE, ModError, refuse_known_bad
 from .modrinth import ModrinthError
 
@@ -99,12 +100,7 @@ def _keys(mod: ModInfo) -> tuple[str, str]:
 def read_marks(config: Any) -> dict[str, str]:
     """The owner's marks. The file sits in the server folder, so it is read
     strictly: a key that isn't text or a value that isn't a side is left out."""
-    try:
-        data = json.loads((config.server_dir / MARKS_FILE).read_text("utf-8"))
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(data, dict):
-        return {}
+    data = read_json(config.server_dir / MARKS_FILE) or {}
     return {k: v for k, v in data.items() if isinstance(k, str) and len(k) <= 300 and v in SIDES}
 
 
@@ -116,10 +112,7 @@ def _save_mark(mods: ModManager, mod: ModInfo, side: str | None) -> None:
     if side:
         twins = [m for m in mods.scan() if m.mod_id == mod.mod_id and m.filename != mod.filename]
         marks[exact if mod.mod_id and twins else by_id] = side
-    path = mods.config.server_dir / MARKS_FILE
-    temp = path.with_name(f".{MARKS_FILE}.part")
-    temp.write_text(json.dumps(marks, indent=1, sort_keys=True), "utf-8")
-    temp.replace(path)
+    write_file(mods.config.server_dir / MARKS_FILE, json.dumps(marks, indent=1, sort_keys=True))
 
 
 def from_site(record: dict[str, Any]) -> str | None:
@@ -315,7 +308,7 @@ def _note(ctx: ServerContext, path: Path, site: str | None, sha512: str | None =
         sha512 = hashlib.sha512(path.read_bytes()).hexdigest()
     stat = path.stat()
     record[path.name] = {
-        "sha256": sha256_file(path),
+        "sha256": file_hash(path),
         "sha512": sha512,
         "site": site,
         "size": stat.st_size,
@@ -341,7 +334,7 @@ def _changed(ctx: ServerContext, path: Path, known: dict[str, Any] | None) -> bo
     stat = path.stat()
     if stat.st_size == known.get("size") and stat.st_mtime == known.get("mtime"):
         return False
-    if sha256_file(path) != known.get("sha256"):
+    if file_hash(path) != known.get("sha256"):
         return True
     _note(ctx, path, known.get("site"), known.get("sha512"))  # only touched
     return False
@@ -445,9 +438,7 @@ async def fetch_again(ctx: ServerContext, filename: str, user: str) -> dict[str,
     )
     where.mkdir(parents=True, exist_ok=True)
     lock(ctx.config)
-    temp = where / f".{target.name}.part"
-    temp.write_bytes(data)
-    temp.replace(target)
+    write_file(target, data)
     _note(ctx, target, "modrinth", known["sha512"])
     mods.record("players_add", user, mod_name=target.name, source=url, detail="Downloaded again")
     return {"added": target.name, "kind": "mod" if target.suffix == ".jar" else "pack"}

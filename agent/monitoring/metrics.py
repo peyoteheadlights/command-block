@@ -22,6 +22,7 @@ from .. import tailscale
 from ..events import Event, EventBus
 from ..playerhours import HourPeak
 from ..security.paths import directory_size
+from ..tasks import repeat, stop_tasks
 from . import health
 
 log = logging.getLogger("msc.metrics")
@@ -515,32 +516,23 @@ class MetricsMonitor:
     async def run(self, player_source=None) -> None:
         interval = self.config.monitor.sample_interval
         machine_cpu.percent()  # start the shared CPU window
-        while True:
-            try:
-                count = None
-                if player_source:
-                    # None: not measured yet (the server hasn't said who's on).
-                    found = player_source()
-                    count = None if found is None else len(found)
-                await self.sample_once(player_count=count)
-                if count is not None:
-                    self.hours.note(count)
-            except asyncio.CancelledError:
-                raise
-            except Exception:  # pragma: no cover
-                log.exception("metrics loop error")
-            await asyncio.sleep(interval)
+
+        async def sample() -> None:
+            count = None
+            if player_source:
+                # None: not measured yet (the server hasn't said who's on).
+                found = player_source()
+                count = None if found is None else len(found)
+            await self.sample_once(player_count=count)
+            if count is not None:
+                self.hours.note(count)
+
+        await repeat(sample, interval, "measuring this PC", first=0)
 
     def start(self, player_source=None) -> None:
         if not self._task:
             self._task = asyncio.create_task(self.run(player_source), name="metrics")
 
     async def stop(self) -> None:
-        for task in (self._task,):
-            if task:
-                task.cancel()
-                try:
-                    await task
-                except (asyncio.CancelledError, Exception):
-                    pass
+        await stop_tasks(self._task)
         self._task = None

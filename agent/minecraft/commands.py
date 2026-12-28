@@ -157,11 +157,6 @@ def validate(
     )
 
 
-def is_dangerous(command: str) -> bool:
-    name = command.strip().split(" ", 1)[0].lstrip("/").lower()
-    return name in DANGEROUS_COMMANDS
-
-
 def describe_danger(command: str) -> str | None:
     name = command.strip().split(" ", 1)[0].lstrip("/").lower()
     return DANGEROUS_COMMANDS.get(name)

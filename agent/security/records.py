@@ -32,6 +32,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from ..files import write_file
+
 log = logging.getLogger("msc.records")
 
 KEY_FILE = "account-keys.bin"
@@ -107,11 +109,8 @@ def write_keys(path: Path, keys: dict[str, bytes]) -> None:
     raw = json.dumps({k: base64.b64encode(v).decode() for k, v in keys.items()}).encode()
     if os.name == "nt":
         raw = _dpapi(raw, protect=True)
-    tmp = path.with_suffix(".tmp")
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp.write_bytes(raw)
-    _restrict_file(tmp)
-    tmp.replace(path)
+    write_file(path, raw, before_swap=_restrict_file)
 
 
 def read_secrets(path: Path) -> dict[str, str]:
@@ -136,11 +135,8 @@ def write_secrets(path: Path, secrets_: dict[str, str]) -> None:
     raw = json.dumps(secrets_).encode()
     if os.name == "nt":
         raw = _dpapi(raw, protect=True)
-    tmp = path.with_suffix(".tmp")
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp.write_bytes(raw)
-    _restrict_file(tmp)
-    tmp.replace(path)
+    write_file(path, raw, before_swap=_restrict_file)
 
 
 # ------------------------------------------------------------------ the clock

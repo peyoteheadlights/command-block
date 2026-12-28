@@ -39,8 +39,9 @@ from urllib.parse import urlparse
 import yaml
 
 from . import downloads
+from .files import read_json
 from .mods.updateall import folder_in_server
-from .safechange import SafeChange, run_safe_change
+from .safechange import SafeChange, safe_change_job
 from .security.records import read_secrets, write_secrets
 
 if TYPE_CHECKING:
@@ -185,11 +186,8 @@ def holders(ctx: ServerContext) -> dict[str, set[str]]:
     now = time.time()
     found: dict[str, set[str]] = {}
     for path in (luckperms_data(ctx) / "users").glob("*.json"):
-        try:
-            body = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        for parent in body.get("parents") or [] if isinstance(body, dict) else []:
+        body = read_json(path) or {}
+        for parent in body.get("parents") or []:
             if not isinstance(parent, dict) or parent.get("group") not in ours:
                 continue
             if parent.get("context") or float(parent.get("expiry") or now + 1) <= now:
@@ -358,12 +356,7 @@ async def connect(ctx: ServerContext, key: str, user: str) -> dict[str, Any]:
         backup_includes=folders,
     )
 
-    async def run(job: JobHandle | None) -> dict[str, Any]:
-        return await run_safe_change(ctx.server, ctx.backups, plan, job=job, user=user)
-
-    _, outcome = await ctx.core.jobs.run(
-        "store", f"{title} on {ctx.name}", run, server_id=ctx.server_id, risky=True, user=user
-    )
+    _, outcome = await safe_change_job(ctx, "store", plan, user)
     return {"outcome": outcome, "undo": has_files, **view(ctx)}
 
 

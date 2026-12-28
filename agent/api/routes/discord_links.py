@@ -6,7 +6,6 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from ...discord.links import LinkError
 from ...security.auth import Principal
 from ...security.permissions import PLAYERS_MANAGE, require
 from ..deps import audit, get_server
@@ -75,20 +74,17 @@ async def answer_request(
             raise HTTPException(
                 status_code=400, detail="Pick the player from this server's players."
             )
-    try:
-        asked = links.find_request(ctx.server_id, request_id)
-        if player is not None:
-            links.link(
-                player["uuid"],
-                player["username"],
-                player["edition"],
-                ctx.server_id,
-                asked["discord_id"],
-                asked["discord_name"],
-                principal.user,
-            )
-    except LinkError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from None
+    asked = links.find_request(ctx.server_id, request_id)
+    if player is not None:
+        links.link(
+            player["uuid"],
+            player["username"],
+            player["edition"],
+            ctx.server_id,
+            asked["discord_id"],
+            asked["discord_name"],
+            principal.user,
+        )
     links.drop_request(request_id)
     audit(
         ctx,

@@ -35,6 +35,7 @@ from . import levels, roleplay_extras
 from .events import Event
 from .quests import QuestError, check_rewards, one_line, parse_id
 from .stats import earned_at
+from .tasks import repeat, stop_tasks
 
 if TYPE_CHECKING:
     from .core import AgentCore, ServerContext
@@ -64,10 +65,6 @@ MIN_ANSWERS, MAX_ANSWERS = 2, 5
 POLL_SHORTEST = 10 * 60.0
 POLL_LONGEST = 7 * 86400.0
 MAX_OPEN_POLLS = 10  # per server
-# A tracking add-on (one that records who did what during an event) would
-# go here: add-on id -> a function giving the members who came. None is
-# supported yet; attendance works without one.
-TRACKING_ADDONS: dict[str, Any] = {}
 
 
 def parse_time(value: Any) -> float:
@@ -151,24 +148,13 @@ class GameEvents:
 
     def start(self) -> None:
         if self._task is None:
-            self._task = asyncio.create_task(self._loop(), name="game-events")
+            self._task = asyncio.create_task(
+                repeat(self.check, EVERY, "the events check", first=0), name="game-events"
+            )
 
     async def stop(self) -> None:
-        if self._task:
-            self._task.cancel()
-            try:
-                await self._task
-            except (asyncio.CancelledError, Exception):
-                pass
-            self._task = None
-
-    async def _loop(self) -> None:
-        while True:
-            try:
-                await self.check()
-            except Exception:
-                log.exception("events check failed")
-            await asyncio.sleep(EVERY)
+        await stop_tasks(self._task)
+        self._task = None
 
     # -- reading ----------------------------------------------------------------
     def recent(self, server_id: str | None = None) -> list[dict[str, Any]]:

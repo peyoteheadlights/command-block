@@ -279,7 +279,7 @@ class ScanPrograms:
             ) from exc
 
     def _unpack_clamav(self, archive: Path) -> None:
-        from ..security.paths import check_archive_member, zip_member_is_symlink
+        from ..security.paths import check_archive_member, extract_member, zip_member_is_symlink
 
         target = self.home(CLAMAV) / "program"
         shutil.rmtree(target, ignore_errors=True)
@@ -288,17 +288,13 @@ class ScanPrograms:
         found_bin = None
         with zipfile.ZipFile(archive) as zf:
             for info in zf.infolist():
-                destination = check_archive_member(
-                    target, info.filename, zip_member_is_symlink(info)
-                )
+                check_archive_member(target, info.filename, zip_member_is_symlink(info))
                 if info.is_dir():
                     continue
                 total += info.file_size
                 if total > MAX_UNPACKED:
                     raise ValueError("ClamAV's zip unpacks to more than 1 GB")
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                with zf.open(info) as src, open(destination, "wb") as out:
-                    shutil.copyfileobj(src, out, 1024 * 1024)
+                destination = extract_member(zf, info, target, info.filename)
                 if destination.name.lower() == "clamscan.exe":
                     found_bin = destination.parent
         if found_bin is None:

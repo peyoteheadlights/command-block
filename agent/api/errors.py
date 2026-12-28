@@ -22,15 +22,24 @@ from ..backups.hold import HoldError
 from ..backups.manager import BackupError
 from ..bringin import BringInError
 from ..changes import ChangeError
+from ..characters import CharactersError
 from ..cleanup import CleanupError
+from ..coins import CoinsError
+from ..colors import ColorError
 from ..config import ConfigError
 from ..configfiles import ConfigFileError, FileChanged
+from ..consolefriends import ConsoleFriendsError
 from ..core import UnknownServer
 from ..crossplay import CrossplayError
+from ..ddns import DdnsError
+from ..discord.links import LinkError
 from ..downloads import DownloadError
 from ..duplicate import DuplicateError
+from ..filebrowse import BrowseError
+from ..gamerules import GameRuleError
 from ..guides import GuideError
 from ..jobs import JobConflict, JobNotFound
+from ..leaderboards import BoardError
 from ..memory import MemoryLimitError
 from ..minecraft.chat import ChatError
 from ..minecraft.commands import CommandError
@@ -41,21 +50,33 @@ from ..modpack import ModpackError
 from ..mods.dependencies import DependencyError
 from ..mods.manager import ModError
 from ..mods.sources import SourceError
+from ..modswap import SwapError
+from ..playerguide import GuideError as PlayerGuideError
+from ..playit import PlayitError
 from ..protection import ProtectionError
+from ..quests import QuestError
+from ..rented import PanelError
+from ..roleplay import RoleplayError
+from ..roleplay_extras import ExtrasError
 from ..safechange import SafeChangeError
 from ..scheduler.scheduler import NeedsConfirmation, ScheduleError
 from ..seasons import SeasonError
-from ..security.auth import AuthError
+from ..security.auth import AccountError, AuthError
 from ..security.paths import PathSafetyError
 from ..servertypes import UnknownServerType
 from ..servertypes.bedrock import BedrockError
 from ..servertypes.install import InstallError
 from ..servertypes.versions import VersionError
+from ..startrequests import StartRequestError
 from ..store import StoreError
+from ..tailscale_share import ShareError
+from ..tailscale_watch import MoveRefused
 from ..transfer import TransferError
+from ..waterdog import WaterdogError
 from ..whitelist import WhitelistError
 from ..worldimport import WorldImportError
 from ..worldundo import WorldUndoError
+from ..yourpcs import PcError
 from .deps import audit
 
 # The default status for each domain error.
@@ -101,6 +122,28 @@ ERROR_STATUS: dict[type[Exception], int] = {
     FileChanged: 409,  # the file changed on the PC since it was opened
     ProtectionError: 400,
     StoreError: 400,
+    AccountError: 400,
+    PcError: 409,
+    BrowseError: 400,
+    ColorError: 400,
+    LinkError: 400,
+    StartRequestError: 404,  # nobody is asking for a start any more
+    ConsoleFriendsError: 409,
+    GameRuleError: 409,
+    PlayitError: 409,
+    WaterdogError: 409,
+    DdnsError: 400,
+    MoveRefused: 409,
+    ShareError: 400,
+    PanelError: 502,  # the host's panel failed, not the request
+    QuestError: 400,
+    CharactersError: 400,
+    CoinsError: 400,
+    BoardError: 400,
+    ExtrasError: 400,
+    PlayerGuideError: 400,
+    RoleplayError: 400,
+    SwapError: 400,
 }
 DOMAIN_ERRORS: tuple[type[Exception], ...] = tuple(ERROR_STATUS)
 

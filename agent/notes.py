@@ -53,7 +53,6 @@ import datetime as dt
 import hashlib
 import json
 import logging
-import os
 import re
 import time
 from dataclasses import dataclass, field
@@ -65,7 +64,9 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from . import __version__, downloads, savedlists
+from .files import file_hash, write_file
 from .servertypes import JAVA_TYPES, TYPES
+from .tasks import repeat
 
 log = logging.getLogger("msc.notes")
 
@@ -480,11 +481,6 @@ def check(
 
 
 # ---------------------------------------------------------------- the agent's side
-def sha512_of(path: Path) -> str:
-    with open(path, "rb") as fh:
-        return hashlib.file_digest(fh, "sha512").hexdigest()
-
-
 def known_bad(data: bytes) -> dict[str, Any] | None:
     """The known bad file entry these bytes match, or None."""
     if not BAD_FILES:
@@ -515,6 +511,10 @@ class SafetyNotes:
     def _keys(self) -> list[str]:
         return [DATA_PUBLIC_KEY, DATA_NEXT_KEY]
 
+    def _check(self, document: bytes, signature: str) -> Notes:
+        last = int(self.core.db.get_setting(SERIAL_KEY, 0) or 0)
+        return check(document, signature, self._keys(), last, time.time(), __version__)
+
     def _load_saved(self) -> None:
         try:
             document = (self.folder / "catalog.json").read_bytes()
@@ -523,14 +523,7 @@ class SafetyNotes:
         except (OSError, ValueError):
             return
         try:
-            notes = check(
-                document,
-                signature,
-                self._keys(),
-                int(self.core.db.get_setting(SERIAL_KEY, 0) or 0),
-                time.time(),
-                __version__,
-            )
+            notes = self._check(document, signature)
         except NotesRefused as exc:
             self.problem, self.refused = str(exc), True
             return
@@ -544,9 +537,7 @@ class SafetyNotes:
             ("catalog.json.sig", signature.encode("utf-8")),
             ("meta.json", json.dumps({"etag": etag, "fetched_at": self.fetched_at}).encode()),
         ):
-            temp = self.folder / f".{name}.part"
-            temp.write_bytes(data)
-            os.replace(temp, self.folder / name)
+            write_file(self.folder / name, data)
 
     def _etag(self) -> str | None:
         try:
@@ -565,14 +556,7 @@ class SafetyNotes:
                 self.problem = None
                 return self.status()
             signature = await downloads.fetch_text(SIGNATURE_URL, max_bytes=1024)
-            notes = check(
-                document,
-                signature,
-                self._keys(),
-                int(self.core.db.get_setting(SERIAL_KEY, 0) or 0),
-                time.time(),
-                __version__,
-            )
+            notes = self._check(document, signature)
         except (downloads.DownloadError, NotesRefused) as exc:
             self.problem, self.refused = str(exc), isinstance(exc, NotesRefused)
             log.info("safety notes not updated: %s", exc)
@@ -632,7 +616,7 @@ class SafetyNotes:
         hits = []
         for mod in ctx.mods.scan():
             try:
-                entry = BAD_FILES.get(sha512_of(mod.path))
+                entry = BAD_FILES.get(file_hash(mod.path, "sha512"))
             except OSError:
                 continue
             if entry:
@@ -641,15 +625,7 @@ class SafetyNotes:
 
     async def _loop(self) -> None:
         await self.scan_installed()
-        await asyncio.sleep(FIRST_CHECK_DELAY)
-        while True:
-            try:
-                await self.check_now()
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                log.debug("safety notes check failed", exc_info=True)
-            await asyncio.sleep(CHECK_EVERY)
+        await repeat(self.check_now, CHECK_EVERY, "the safety notes check", first=FIRST_CHECK_DELAY)
 
     def start(self) -> None:
         self._task = asyncio.create_task(self._loop(), name="safety-notes")

@@ -24,15 +24,17 @@ import pytest
 from agent import addons, downloads, servertypes, worldimport
 from agent.backups import hold
 from agent.core import AgentCore
-from agent.minecraft import nbt, playeractions, properties, raknet
+from agent.minecraft import playeractions, properties, raknet
 from agent.minecraft.console import ConsoleLine, extract_signals, parse_line
 from agent.minecraft.process import MinecraftServer
+from agent.minecraft.state import ServerState
 from agent.servertypes import bedrock
 from agent.servertypes import install as install_module
 from agent.servertypes import versions as versions_module
 from agent.servertypes.create import create_server, options
 from agent.servertypes.install import InstallError
 
+from . import nbt_files
 from .conftest import FAKE_BEDROCK, PASSWORD, build_bedrock_config, build_multi_config
 from .test_multi_server import wait_for
 
@@ -859,7 +861,7 @@ def test_the_ban_list_is_marked_not_applicable(bedrock_client):
 def mcworld(name: str, version: list[int]) -> bytes:
     return pack_zip(
         {
-            "level.dat": nbt.bedrock_level_for_tests(name, version),
+            "level.dat": nbt_files.bedrock_level(name, version),
             "levelname.txt": name,
             "db/CURRENT": "MANIFEST-000001\n",
             "db/000001.ldb": b"x" * 100,
@@ -1045,3 +1047,43 @@ async def test_a_running_bedrock_server_is_duplicated_under_save_hold(running, t
     assert "save hold" in sent and "save resume" in sent
     assert "save-off" not in sent
     assert (tmp_path / "Copy" / "worlds" / "Bedrock level" / "level.dat").is_file()
+
+
+async def test_a_bedrock_world_is_packed_as_a_mcworld(tmp_path, monkeypatch):
+    core = AgentCore(build_bedrock_config(tmp_path))
+    try:
+        ctx = core.servers["bedrock"]
+        world = ctx.config.server_dir / "worlds" / "Bedrock level"
+        stopped = await worldimport.prepare_download(ctx, user="admin")
+        path = worldimport.download_path(core, stopped["token"])
+        with zipfile.ZipFile(path) as zf:
+            assert "level.dat" in zf.namelist()  # at the top, where Bedrock looks
+        assert stopped["filename"].endswith(".mcworld")
+
+        # While it runs, the copy made under save hold is what gets packed.
+        async def held(server, worlds, staging):
+            (staging / world.name).mkdir()
+            (staging / world.name / "level.dat").write_bytes(b"held")
+
+        monkeypatch.setattr(hold, "copy_world", held)
+        monkeypatch.setattr(MinecraftServer, "running", property(lambda self: True))
+        monkeypatch.setattr(ctx.server, "state", ServerState.ONLINE)
+        running = await worldimport.prepare_download(ctx, user="admin")
+        path = worldimport.download_path(core, running["token"])
+        with zipfile.ZipFile(path) as zf:
+            assert zf.namelist() == ["level.dat"] and zf.read("level.dat") == b"held"
+
+        async def refused(*args):
+            raise hold.HoldError("The server didn't answer")
+
+        monkeypatch.setattr(hold, "copy_world", refused)
+        with pytest.raises(Exception, match="didn't answer"):
+            await worldimport.prepare_download(ctx, user="admin")
+        assert not list(path.parent.glob("mcsc-hold-*"))  # nothing left behind
+
+        (world / "level.dat").unlink()
+        with pytest.raises(worldimport.WorldImportError, match="no world yet"):
+            await worldimport.prepare_download(ctx, user="admin")
+    finally:
+        await core.jobs.stop()
+        core.db.close()

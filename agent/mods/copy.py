@@ -25,7 +25,7 @@ import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ..safechange import SafeChange, run_safe_change
+from ..safechange import SafeChange, safe_change_job
 from ..security.paths import is_inside
 from .manager import ModError
 from .sources import LABELS, SourceError, split
@@ -203,17 +203,13 @@ async def copy(
         backup_includes=[f for f in folders if f],
     )
 
-    async def run(job: JobHandle | None) -> dict[str, Any]:
-        target.mods.require_server_offline(f"copy {target.mods.word}s to it")
-        return await run_safe_change(target.server, target.backups, safe, job=job, user=user)
-
-    job, outcome = await target.core.jobs.run(
+    job, outcome = await safe_change_job(
+        target,
         "mods",
-        f"{TITLE} from {source.name} to {target.name}",
-        run,
-        server_id=target.server_id,
-        risky=True,
-        user=user,
+        safe,
+        user,
+        title=f"{TITLE} from {source.name} to {target.name}",
+        first=lambda: target.mods.require_server_offline(f"copy {target.mods.word}s to it"),
     )
     target.mods.record("copy_add_ons", user, detail=f"from {source.name}"[:500])
     return {

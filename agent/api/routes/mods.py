@@ -961,6 +961,6 @@ async def install_dependencies(
     return result
 
 
-@router.get("/mods/check")
+@router.get("/mods/check", deprecated=True)
 async def mod_check(principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)):
     return ctx.mods.check_all()

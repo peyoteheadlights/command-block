@@ -1,4 +1,5 @@
 import asyncio
+import smtplib
 
 import httpx
 import pytest
@@ -319,3 +320,111 @@ async def test_first_run_and_safety_events_reach_discord(parts, monkeypatch, eve
     await notifier.drain()
     assert len(posted) == 1
     assert notifier.history()[0]["status"] == "sent"
+
+
+# ---------------------------------------------------------------- email
+class FakeMail:
+    """Stands in for smtplib.SMTP: keeps what it was asked to do."""
+
+    made: list["FakeMail"] = []
+    refuse = False
+
+    def __init__(self, host, port, timeout):
+        self.did = [f"{type(self).__name__} {host}:{port}"]
+        self.message = None
+        FakeMail.made.append(self)
+
+    def ehlo(self):
+        pass
+
+    def starttls(self):
+        self.did.append("starttls")
+
+    def login(self, username, password):
+        self.did.append(f"login {username}")
+
+    def send_message(self, message):
+        if FakeMail.refuse:
+            raise smtplib.SMTPServerDisconnected("mail server closed")
+        self.message = message
+        self.did.append("send")
+
+    def quit(self):
+        self.did.append("quit")
+
+
+class FakeSecureMail(FakeMail):
+    pass
+
+
+@pytest.fixture
+def mail(parts, monkeypatch):
+    config, bus, db, server = parts
+    FakeMail.made, FakeMail.refuse = [], False
+    monkeypatch.setattr(smtplib, "SMTP", FakeMail)
+    monkeypatch.setattr(smtplib, "SMTP_SSL", FakeSecureMail)
+    monkeypatch.setenv("MCSC_SMTP_USERNAME", "alerts@example.com")
+    monkeypatch.setenv("MCSC_SMTP_PASSWORD", "secret")
+    config.set("notifications.email.host", "mail.example.com")
+    config.set("notifications.email.to_addresses", ["owner@example.com"])
+    return config, Notifier(config, bus, db, server)
+
+
+async def test_an_alert_email_says_what_happened_and_brings_the_files(mail, tmp_path):
+    config, notifier = mail
+    report = tmp_path / "crash.txt"
+    report.write_text("the crash report", encoding="utf-8")
+    event = Event(
+        type="server_crashed",
+        message="The server crashed",
+        level="error",
+        data={
+            "analysis": {
+                "confidence": "likely",
+                "category": "Out of memory",
+                "summary": "Not enough memory",
+                "evidence": ["java.lang.OutOfMemoryError"],
+            },
+            "exit_code": 1,
+            "console_tail": ["not in the email"],
+            "crash_report": str(report),
+        },
+    )
+    assert await notifier.send_email(event) is True
+    sent = FakeMail.made[0]
+    assert sent.did == [
+        "FakeMail mail.example.com:587",
+        "starttls",
+        "login alerts@example.com",
+        "send",
+        "quit",
+    ]
+    assert sent.message["To"] == "owner@example.com"
+    assert sent.message["From"] == "alerts@example.com"
+    text = sent.message.get_body().get_content()
+    for part in ("The server crashed", "Likely cause: Out of memory", "exit_code: 1"):
+        assert part in text
+    assert "not in the email" not in text
+    assert [a.get_filename() for a in sent.message.iter_attachments()] == ["crash.txt"]
+    assert notifier.history()[0]["status"] == "sent"
+
+
+async def test_email_over_ssl_never_asks_for_starttls(mail):
+    config, notifier = mail
+    config.set("notifications.email.use_ssl", True)
+    assert await notifier.send_email(Event(type="server_online", message="on")) is True
+    assert FakeMail.made[0].did[0].startswith("FakeSecureMail")
+    assert "starttls" not in FakeMail.made[0].did
+
+
+async def test_an_email_that_isnt_sent_says_why(mail):
+    config, notifier = mail
+    FakeMail.refuse = True
+    event = Event(type="server_online", message="on")
+    assert await notifier.send_email(event) is False
+    assert FakeMail.made[0].did[-1] == "quit"  # the connection is closed all the same
+    row = notifier.history()[0]
+    assert (row["status"], row["detail"]) == ("failed", "mail server closed")
+    config.set("notifications.email.host", "")
+    assert await notifier.send_email(event) is False
+    assert notifier.history()[0]["status"] == "skipped"

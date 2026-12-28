@@ -62,6 +62,37 @@ class CertificateError(RuntimeError):
 # ----------------------------------------------------------------------
 # helpers
 # ----------------------------------------------------------------------
+def _only_this_account(path: Path, access: str) -> str | None:
+    """Replace a path's Windows access list: only SYSTEM, Administrators and
+    this account get ``access``. Returns why that failed, or None."""
+    user = os.environ.get("USERNAME", "")
+    try:
+        done = subprocess.run(
+            [
+                "icacls",
+                str(path),
+                "/inheritance:r",
+                "/grant:r",
+                f"{SYSTEM_SID}:{access}",
+                "/grant:r",
+                f"{ADMINISTRATORS_SID}:{access}",
+                *(["/grant:r", f"{user}:{access}"] if user else []),
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=30,
+            creationflags=NO_WINDOW,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"icacls couldn't run: {exc}"
+    if done.returncode != 0:
+        said = (done.stderr or done.stdout or "").strip()
+        return f"icacls exit {done.returncode}" + (f": {said}" if said else "")
+    return None
+
+
 def secure_directory(path: Path) -> Path:
     """Create a directory that only the current user can read.
 
@@ -72,33 +103,8 @@ def secure_directory(path: Path) -> Path:
     """
     path.mkdir(parents=True, exist_ok=True)
     if os.name == "nt":
-        user = os.environ.get("USERNAME", "")
-        try:
-            done = subprocess.run(
-                [
-                    "icacls",
-                    str(path),
-                    "/inheritance:r",
-                    "/grant:r",
-                    f"{SYSTEM_SID}:(OI)(CI)F",
-                    "/grant:r",
-                    f"{ADMINISTRATORS_SID}:(OI)(CI)F",
-                    *(["/grant:r", f"{user}:(OI)(CI)F"] if user else []),
-                ],
-                check=False,
-                capture_output=True,
-                timeout=30,
-                creationflags=NO_WINDOW,
-            )
-            if done.returncode != 0:
-                log.warning(
-                    "could not make %s private (icacls exit %s): %s",
-                    path,
-                    done.returncode,
-                    (done.stderr or done.stdout or b"").decode(errors="replace").strip(),
-                )
-        except (OSError, subprocess.SubprocessError) as exc:
-            log.warning("could not make %s private: %s", path, exc)
+        if problem := _only_this_account(path, "(OI)(CI)F"):
+            log.warning("could not make %s private: %s", path, problem)
     else:
         try:
             path.chmod(0o700)
@@ -176,32 +182,7 @@ def _restrict_file(path: Path) -> str | None:
     """Make a secrets file readable only by SYSTEM, Administrators and this
     account. Returns why that failed, or None when it worked."""
     if os.name == "nt":
-        user = os.environ.get("USERNAME", "")
-        try:
-            done = subprocess.run(
-                [
-                    "icacls",
-                    str(path),
-                    "/inheritance:r",
-                    "/grant:r",
-                    f"{SYSTEM_SID}:F",
-                    "/grant:r",
-                    f"{ADMINISTRATORS_SID}:F",
-                    *(["/grant:r", f"{user}:F"] if user else []),
-                ],
-                check=False,
-                capture_output=True,
-                text=True,
-                errors="replace",
-                timeout=30,
-                creationflags=NO_WINDOW,
-            )
-        except (OSError, subprocess.SubprocessError) as exc:
-            return f"icacls couldn't run: {exc}"
-        if done.returncode != 0:
-            said = (done.stderr or done.stdout or "").strip()
-            return f"icacls exit {done.returncode}" + (f": {said}" if said else "")
-        return None
+        return _only_this_account(path, "F")
     try:
         path.chmod(0o600)
     except OSError as exc:

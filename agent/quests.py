@@ -37,7 +37,7 @@ import re
 import time
 from collections.abc import Collection
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal, get_args
 
 from . import (
     characters,
@@ -72,12 +72,13 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("msc.quests")
 
-KINDS = ("stat", "advancement", "playtime", "joins", "items", "approval")
-FROM_FILES = ("stat", "advancement")  # need the world's stats files
-CHECKED = (
-    *FROM_FILES,
+Kind = Literal[
+    "stat",
+    "advancement",
     "playtime",
     "joins",
+    "items",
+    "approval",
     "streak",
     "bounty",
     "boss",
@@ -91,7 +92,10 @@ CHECKED = (
     "spells",
     "npc",
     "dungeon",
-)  # progress checked every minute
+]
+KINDS = ("stat", "advancement", "playtime", "joins", "items", "approval")
+FROM_FILES = ("stat", "advancement")  # need the world's stats files
+CHECKED = tuple(k for k in get_args(Kind) if k not in ("items", "approval"))  # every minute
 REPEATS = ("once", "daily", "weekly", "monthly", "yearly")
 # What a server goal can count: numbers that add up across players.
 SHARED_KINDS = ("stat", "playtime", "joins", "bounty", "boss", "npc", "dungeon", "event")

@@ -6,6 +6,7 @@ Discord role grants, the commands and linking. No test touches the network.
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 
 import pytest
@@ -641,3 +642,18 @@ def test_set_up_clicked_twice_at_once_makes_each_channel_once(agent, fake):
     asyncio.run_coroutine_threadsafe(twice(), core.pcs._loop).result(20)
     names = [c["name"] for c in fake.channels]
     assert len(names) == len(set(names)), names
+
+
+def test_the_bots_name_and_picture(agent, fake):
+    def sent():
+        return [c for c in fake.calls if c[0] == "PATCH" and c[1].endswith("/users/@me")]
+
+    def put(avatar):
+        return agent.put("/api/discord/profile", json={"name": "Blocky", "avatar": avatar})
+
+    before = len(sent())
+    assert put("not base64!").json()["detail"] == "That picture couldn't be read."
+    assert put(base64.b64encode(b"GIF89a").decode()).json()["detail"].startswith("Use a PNG")
+    assert len(sent()) == before
+    assert put("logo").status_code == 200
+    assert len(sent()) == before + 1 and sent()[-1][2]["username"] == "Blocky"

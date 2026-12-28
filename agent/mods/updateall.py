@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..jobs import JobConflict
-from ..safechange import SafeChange, run_safe_change
+from ..safechange import SafeChange, safe_change_job
 from .jarinfo import ModInfo
 from .manager import ModError, ModManager
 
@@ -98,16 +98,16 @@ async def update_all(
         backup_includes=[folder],
     )
 
-    async def run(job: JobHandle | None) -> dict[str, Any]:
-        # Asked again just before: it may have been started while this waited
-        # its turn, and Update all never stops a running server.
-        mods.require_server_offline(f"update {mods.word}s")
-        return await run_safe_change(ctx.server, ctx.backups, plan, job=job, user=user)
-
     names = _names(mod for mod, _ in targets)
     try:
-        job, outcome = await ctx.core.jobs.run(
-            "mods", f"{TITLE} on {ctx.name}", run, server_id=ctx.server_id, risky=True, user=user
+        # Asked again just before: it may have been started while this waited
+        # its turn, and Update all never stops a running server.
+        job, outcome = await safe_change_job(
+            ctx,
+            "mods",
+            plan,
+            user,
+            first=lambda: mods.require_server_offline(f"update {mods.word}s"),
         )
     except JobConflict:
         raise

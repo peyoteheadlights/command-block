@@ -64,10 +64,7 @@ async def start_export(
         protected = [PROJECT_ROOT, core.config.data_dir]
         for ctx in core.servers.values():
             protected += [ctx.config.server_dir, ctx.config.backup_dir]
-        try:
-            save_in = await asyncio.to_thread(filebrowse.writable_folder, payload.folder, protected)
-        except filebrowse.BrowseError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        save_in = await asyncio.to_thread(filebrowse.writable_folder, payload.folder, protected)
     token = secrets.token_hex(16)
     filename = f"command-block-export-{time.strftime('%Y%m%d')}.zip"
     # Also deletes old exports there that were never downloaded.

@@ -653,3 +653,27 @@ async def test_an_update_job_cut_off_by_the_installer_ends_with_its_result(tmp_p
     finally:
         await core.jobs.stop()
         core.db.close()
+
+
+def test_removing_the_old_copy_says_what_happened(multi_client, monkeypatch):
+    def refused(config):
+        raise oldcopy.OldCopyError("There is no old copy to remove.")
+
+    monkeypatch.setattr(oldcopy, "remove", refused)
+    answer = multi_client.post("/api/updates/old-copy/remove")
+    assert answer.status_code == 400
+    assert answer.json()["detail"] == "There is no old copy to remove."
+    result = {
+        "ok": False,
+        "path": "C:/old",
+        "removed": ["agent"],
+        "kept": [],
+        "failed": ["x: busy"],
+        "folder_removed": False,
+    }
+    monkeypatch.setattr(oldcopy, "remove", lambda config: result)
+    assert multi_client.post("/api/updates/old-copy/remove").json()["failed"] == ["x: busy"]
+    rows = multi_client.app.state.core.db.query(
+        "SELECT result, detail FROM audit_log WHERE action = 'old_copy_remove' ORDER BY id"
+    )
+    assert [r["result"] for r in rows] == ["refused", "failed"]

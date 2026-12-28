@@ -9,7 +9,7 @@ from agent import downloads
 from agent.database.db import Database
 from agent.events import EventBus
 from agent.minecraft.process import MinecraftServer
-from agent.mods.jarinfo import read_mod_jar, version_satisfies
+from agent.mods.jarinfo import range_satisfies, read_mod_jar, version_satisfies
 from agent.mods.manager import ModError, ModManager
 from agent.mods.modrinth import ModrinthClient, ModrinthError
 from agent.security.paths import PathSafetyError
@@ -357,3 +357,91 @@ async def test_download_refuses_content_that_is_not_an_archive(config, monkeypat
     with pytest.raises(ModrinthError, match="isn't a mod"):
         await client.download(version)
     await client.close()
+
+
+def jar_of(path, members: dict[str, str]):
+    with zipfile.ZipFile(path, "w") as zf:
+        for name, text in members.items():
+            zf.writestr(name, text)
+    return path
+
+
+def test_a_quilt_mod_is_read(tmp_path):
+    meta = {
+        "quilt_loader": {
+            "id": "lamps",
+            "version": "2.1.0",
+            "metadata": {
+                "name": "Lamps",
+                "description": "More lamps",
+                "contributors": {"Sam": "Owner"},
+            },
+            "provides": ["lights", {"id": "glow", "version": "9"}],
+            "depends": [
+                "quilt_base",
+                {"id": "minecraft", "versions": ["1.20", "1.20.1"]},
+                {"id": "menu", "optional": True},
+                {"id": "api", "versions": {"any": [">=1"]}},
+                {"no": "id"},
+            ],
+            "breaks": [{"id": "oldlamps", "versions": "<2"}],
+        }
+    }
+    info = read_mod_jar(jar_of(tmp_path / "a.jar", {"quilt.mod.json": json.dumps(meta)}))
+    assert (info.mod_id, info.version, info.name) == ("lamps", "2.1.0", "Lamps")
+    assert info.description == "More lamps" and info.authors == ["Sam"]
+    assert info.minecraft_range == "1.20 || 1.20.1"
+    assert [(d.mod_id, d.version_range, d.kind, d.syntax) for d in info.dependencies] == [
+        ("quilt_base", "*", "depends", "fabric"),
+        ("minecraft", "1.20 || 1.20.1", "depends", "fabric"),
+        ("menu", "*", "recommends", "fabric"),
+        ("api", '{"any": [">=1"]}', "depends", "unknown"),
+    ]
+    assert [(d.mod_id, d.version_range) for d in info.breaks] == [("oldlamps", "<2")]
+
+
+def test_a_forge_version_left_to_the_manifest_is_read_there(tmp_path):
+    toml = 'modLoader="javafml"\n[[mods]]\nmodId="tools"\nversion="${file.jarVersion}"\n'
+    manifest = "Manifest-Version: 1.0\nImplementation-Version: 3.4.5\n"
+    jar = jar_of(tmp_path / "a.jar", {"META-INF/mods.toml": toml, "META-INF/MANIFEST.MF": manifest})
+    assert read_mod_jar(jar).version == "3.4.5"
+    # No manifest: the version stays empty, never "${file.jarVersion}".
+    assert read_mod_jar(jar_of(tmp_path / "b.jar", {"META-INF/mods.toml": toml})).version == ""
+
+
+@pytest.mark.parametrize(
+    ("version", "spec", "fits"),
+    [
+        ("1.20.1", "[1.20.1,1.21)", True),
+        ("1.21", "[1.20.1,1.21)", False),
+        ("1.20", "(1.20,1.21]", False),
+        ("1.21", "(1.20,1.21]", True),
+        ("47.2.0", "[47,)", True),
+        ("46", "[47,)", False),
+        ("1.20.1", "[1.20.1]", True),
+        ("1.20.2", "[1.20.1]", False),
+        ("1.20.2", "[1.19],[1.20.2]", True),
+        ("1.0", "2.0", True),  # a bare version is a preference, not a limit
+        ("1.0", "", True),
+        ("", "[47,)", None),
+        ("1.0", "[broken", None),
+        ("mc1.20", "[1.20,)", None),
+    ],
+)
+def test_forge_version_ranges(version, spec, fits):
+    assert range_satisfies(version, spec, "maven") is fits
+
+
+async def test_a_files_address_on_modrinth_is_found_by_its_hash(config):
+    def handler(request):
+        if request.url.path.endswith("/AA"):
+            files = [
+                {"url": "https://cdn.modrinth.com/b.jar", "hashes": {"sha512": "bb"}},
+                {"url": "https://cdn.modrinth.com/a.jar", "hashes": {"sha512": "aa"}},
+            ]
+            return httpx.Response(200, json={"files": files})
+        return httpx.Response(404)
+
+    client = modrinth_with_transport(config, handler)
+    assert await client.file_url("AA") == "https://cdn.modrinth.com/a.jar"
+    assert await client.file_url("CC") is None

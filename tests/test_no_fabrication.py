@@ -24,6 +24,9 @@ from agent.monitoring.players import PlayerTracker
 from .test_mods import make_jar
 from .test_suggestions import listed, make  # noqa: F401 (fixtures)
 
+# The real one: tests/conftest.py turns it off in every running agent.
+CERTIFICATE_WATCH = AgentCore._certificate_watch_loop
+
 
 @pytest.fixture
 def parts(config):
@@ -781,5 +784,32 @@ def test_the_update_check_counts_players_on_an_online_server(multi):
         found = core.updates.preflight()
         assert found["players_online"] == 3
         assert found["players"] == [{"server": ctx.name, "players": 3}]
+    finally:
+        core.db.close()
+
+
+async def test_the_certificate_watch_keeps_going_after_an_error(config, monkeypatch):
+    core = AgentCore(config)
+    waits, checks = [], []
+
+    async def sleep(seconds):
+        waits.append(seconds)
+
+    async def check():
+        checks.append(1)
+        if len(checks) == 1:
+            raise RuntimeError("unreadable")
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr("agent.core.asyncio.sleep", sleep)
+    monkeypatch.setattr(core, "check_certificate", check)
+    config.set("tls.check_interval_hours", 2)
+    try:
+        with pytest.raises(asyncio.CancelledError):
+            await CERTIFICATE_WATCH(core)
+        assert len(checks) == 2 and waits == [5, 7200]
+        config.set("tls.enabled", False)
+        await CERTIFICATE_WATCH(core)  # HTTPS off: nothing to watch
+        assert len(checks) == 2
     finally:
         core.db.close()

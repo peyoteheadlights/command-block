@@ -247,7 +247,7 @@ def _terms(core) -> dict:
     }
 
 
-@global_router.get("/bedrock/terms", response_model=BedrockTerms)
+@global_router.get("/bedrock/terms", deprecated=True, response_model=BedrockTerms)
 async def bedrock_terms(
     principal: Principal = Depends(require(SERVER_VIEW)), core=Depends(get_core)
 ):
@@ -256,7 +256,7 @@ async def bedrock_terms(
     return _terms(core)
 
 
-@global_router.post("/bedrock/terms", response_model=BedrockTerms)
+@global_router.post("/bedrock/terms", deprecated=True, response_model=BedrockTerms)
 async def accept_bedrock_terms(
     payload: BedrockTermsRequest,
     request: Request,
@@ -271,7 +271,7 @@ async def accept_bedrock_terms(
     return _terms(core)
 
 
-@global_router.get("/bedrock/versions", response_model=BedrockVersions)
+@global_router.get("/bedrock/versions", deprecated=True, response_model=BedrockVersions)
 async def bedrock_kept_versions(principal: Principal = Depends(require(SERVER_VIEW))):
     """The Bedrock versions this app downloaded and kept."""
     kept = await asyncio.to_thread(bedrock_module.kept_versions)
@@ -559,12 +559,9 @@ async def set_console_friends(
             status_code=403, detail="Only the owner can sign a Microsoft account in for friends."
         )
     ctx.require_free()
-    try:
-        if payload.enabled:
-            await consolefriends.turn_on(ctx, payload.accept_risks)
-        else:
-            await consolefriends.turn_off(ctx)
-    except consolefriends.ConsoleFriendsError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if payload.enabled:
+        await consolefriends.turn_on(ctx, payload.accept_risks)
+    else:
+        await consolefriends.turn_off(ctx)
     audit(ctx, request, "console_friends", detail="on" if payload.enabled else "off")
     return {"ok": True, **await _crossplay(ctx, principal)}

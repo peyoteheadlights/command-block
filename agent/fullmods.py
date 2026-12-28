@@ -65,6 +65,7 @@ FIRST_TRY = 10 * 60.0  # the first one downloads the game and its Java
 TRY = 4 * 60.0
 STAY = 10.0
 POLL = 1.0  # how often the server's console is read during a try
+LEFT_WAIT = 2.0  # so the "left the game" line arrives before the name counts again
 VERSIONS = 3  # other versions tried at most
 JOINED = re.compile(r"^(\S+) joined the game")
 LOST = re.compile(r"^(\S+?)(?: \(/[^)]*\))? lost connection: (.*)$")
@@ -175,7 +176,7 @@ async def attempt(ctx: ServerContext, jars: list[Path], timeout: float) -> Try:
                     await reader
     finally:
         if name:
-            await asyncio.sleep(2.0)  # its "left" line is skipped too
+            await asyncio.sleep(LEFT_WAIT)  # its "left" line is skipped too
             ctx.players.ignored.discard(name)
 
 

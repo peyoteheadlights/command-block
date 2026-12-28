@@ -34,6 +34,7 @@ import secrets
 import shutil
 import time
 import zipfile
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -48,6 +49,7 @@ from .security.paths import (
     assert_not_symlink,
     check_archive_member,
     directory_size,
+    extract_member,
     is_inside,
     zip_member_is_symlink,
 )
@@ -441,10 +443,7 @@ def _extract(
                 target = _target_for(relative, world, split)
                 if target is None:
                     continue
-                destination = check_archive_member(base, target, zip_member_is_symlink(info))
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                with zf.open(info) as src, open(destination, "wb") as out:
-                    shutil.copyfileobj(src, out, 1024 * 1024)
+                extract_member(zf, info, base, target)
                 written += 1
                 if job:
                     job.advance(1)
@@ -663,6 +662,17 @@ async def prepare_download(ctx: ServerContext, user: str = "system") -> dict[str
                 await resume_saving(server, "save-on", "packing the world to download")
         return {"token": token, "files": files, "size_bytes": target.stat().st_size}
 
+    return await _packed(ctx, run, user, ctx.name, " world.zip")
+
+
+async def _packed(
+    ctx: ServerContext,
+    run: Callable[[JobHandle], Awaitable[dict[str, Any]]],
+    user: str,
+    name: str,
+    ending: str,
+) -> dict[str, Any]:
+    """Run the packing job and name the file the owner downloads."""
     _, result = await ctx.core.jobs.run(
         "world_download",
         f"Packing {ctx.name}'s world",
@@ -671,8 +681,8 @@ async def prepare_download(ctx: ServerContext, user: str = "system") -> dict[str
         risky=True,
         user=user,
     )
-    safe = re.sub(r"[^A-Za-z0-9 ._-]+", "", ctx.name).strip() or "world"
-    return {**result, "filename": f"{safe} world.zip"}
+    safe = re.sub(r"[^A-Za-z0-9 ._-]+", "", name).strip() or "world"
+    return {**result, "filename": safe + ending}
 
 
 def _folder_members(folder: Path) -> list[tuple[Path, str]]:
@@ -731,16 +741,7 @@ async def _prepare_mcworld(ctx: ServerContext, user: str) -> dict[str, Any]:
                 shutil.rmtree(staging, ignore_errors=True)
         return {"token": token, "files": files, "size_bytes": target.stat().st_size}
 
-    _, result = await ctx.core.jobs.run(
-        "world_download",
-        f"Packing {ctx.name}'s world",
-        run,
-        server_id=ctx.server_id,
-        risky=True,
-        user=user,
-    )
-    safe = re.sub(r"[^A-Za-z0-9 ._-]+", "", world.name).strip() or "world"
-    return {**result, "filename": f"{safe}.mcworld"}
+    return await _packed(ctx, run, user, world.name, ".mcworld")
 
 
 def download_path(core: Any, token: str) -> Path:

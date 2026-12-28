@@ -10,6 +10,7 @@ notes file until the real one is made."""
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import hashlib
 import json
@@ -622,3 +623,35 @@ async def asyncio_settle() -> None:
 
     for _ in range(5):
         await asyncio.sleep(0)
+
+
+async def test_every_server_is_checked_even_when_one_check_fails(core, monkeypatch):
+    from agent import softwarecheck
+
+    monkeypatch.setattr(softwarecheck, "STAGGER", 0)
+    java_servers = [c for c in core.servers.values() if c.config.server_type.needs_java]
+    assert len(java_servers) > 1
+    asked, waiting = [], asyncio.Event()
+
+    async def check(ctx):
+        asked.append(ctx.server_id)
+        if len(asked) == 1:
+            raise RuntimeError("the site sent nonsense")
+
+    async def bedrock(ctx):
+        asked.append(ctx.server_id)
+        await waiting.wait()
+
+    monkeypatch.setattr(core.software, "check_server", check)
+    monkeypatch.setattr(core.software, "update_bedrock", bedrock)
+    last = java_servers[-1]
+    monkey_type(last, "bedrock")
+    await core.software.check_all()
+    await asyncio.sleep(0)
+    assert sorted(asked) == sorted(core.servers)
+    # One that still waits for players to leave isn't started twice.
+    await core.software.check_all()
+    await asyncio.sleep(0)
+    assert asked.count(last.server_id) == 1
+    waiting.set()
+    await core.software.stop()

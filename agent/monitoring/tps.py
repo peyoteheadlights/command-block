@@ -28,13 +28,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import re
 import time
 from typing import Any
 
 from ..events import Event, EventBus
 from ..minecraft.commands import CommandError, validate
 from ..minecraft.console import extract_signals
+from ..minecraft.java import parse_minecraft
+from ..tasks import stop_tasks
 
 log = logging.getLogger("msc.tps")
 
@@ -42,13 +43,6 @@ CANDIDATES = ("tick query", "tps", "spark tps")
 PROBE_TIMEOUT = 5.0
 PROBE_INTERVAL = 0.2
 SETTING_KEY = "tps_detected"
-
-
-def _version_tuple(version: str | None) -> tuple[int, ...] | None:
-    match = re.match(r"^(\d+(?:\.\d+)*)", str(version or ""))
-    if not match:
-        return None
-    return tuple(int(part) for part in match.group(1).split("."))
 
 
 def candidates_for(
@@ -64,7 +58,7 @@ def candidates_for(
     understand. When the version is unknown it is tried anyway: a rejected
     command costs one console line.
     """
-    version = _version_tuple(minecraft_version)
+    version = parse_minecraft(minecraft_version)
     ordered = []
     if remembered:
         ordered.append(remembered)
@@ -147,12 +141,7 @@ class TpsMonitor:
         self._task = asyncio.create_task(self._run(), name="tps-monitor")
 
     async def halt(self) -> None:
-        if self._task and not self._task.done():
-            self._task.cancel()
-            try:
-                await self._task
-            except (asyncio.CancelledError, Exception):
-                pass
+        await stop_tasks(self._task)
         self._task = None
         self.reset_status()
 
@@ -319,8 +308,6 @@ class TpsMonitor:
                     self.server.tps_asked_at = time.time()
                 except Exception:
                     log.debug("tps poll failed", exc_info=True)
-        except asyncio.CancelledError:
-            raise
         except Exception:
             log.exception("TPS monitor failed")
             self.status_data.update(

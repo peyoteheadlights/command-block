@@ -17,11 +17,12 @@ from __future__ import annotations
 
 import asyncio
 import datetime
-import json
 import re
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from .files import read_json
 
 if TYPE_CHECKING:
     from .core import ServerContext
@@ -51,10 +52,9 @@ def _load(path: Path) -> dict | None:
     try:
         if path.stat().st_size > MAX_BYTES:
             return None
-        found = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except OSError:
         return None
-    return found if isinstance(found, dict) else None
+    return read_json(path)
 
 
 def raw_files(world: Path, uuid: str) -> tuple[dict, dict, float | None]:

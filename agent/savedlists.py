@@ -17,7 +17,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import os
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -27,6 +26,7 @@ from typing import Any
 
 from . import downloads
 from .downloads import DownloadError
+from .files import read_json, write_file
 
 log = logging.getLogger("msc.savedlists")
 
@@ -70,27 +70,19 @@ def _path(key: str) -> Path:
 
 
 def save(key: str, data: Any) -> None:
-    """Keep ``data`` as the last good answer for ``key``. Written to a
-    temporary file first, so a crash never leaves half a copy."""
+    """Keep ``data`` as the last good answer for ``key``."""
     path = _path(key)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        temp = path.with_name(f".{path.name}.part")
-        temp.write_text(
-            json.dumps({"key": key, "saved_at": time.time(), "data": data}), encoding="utf-8"
-        )
-        os.replace(temp, path)
+        write_file(path, json.dumps({"key": key, "saved_at": time.time(), "data": data}))
     except OSError:
         log.warning("couldn't save a copy of %s", key, exc_info=True)
 
 
 def load(key: str) -> tuple[Any, float] | None:
     """The saved answer for ``key`` and when it was read, or None."""
-    try:
-        saved = json.loads(_path(key).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if not isinstance(saved, dict) or saved.get("key") != key:
+    saved = read_json(_path(key))
+    if saved is None or saved.get("key") != key:
         return None
     return saved.get("data"), float(saved.get("saved_at") or 0)
 

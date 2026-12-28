@@ -14,9 +14,9 @@ fix names. The card never gives a verdict: the words "safe" and "clean"
 never appear, and "protected" only in "Not protected"
 (tests/test_protection.py reads every line's words to check).
 
-Also here: the router port hooks (open the port while the server runs,
-which UPnP fills in later), "Stop and close the port", Mojang's
-Log4Shell fix and the "Check this PC for fractureiser" check.
+Also here: opening the router port while the server runs, "Stop and close
+the port", Mojang's Log4Shell fix and the "Check this PC for fractureiser"
+check.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import anticheat, downloads, gamesettings, notes
+from . import anticheat, downloads, gamesettings, internet, notes
 from .minecraft.properties import FILENAME, FormError, PropertiesFile
 from .security import antivirus
 from .security import permissions as P
@@ -88,9 +88,6 @@ LOG4J = (
     ((1, 17, 0), (1, 18, 0), None, None),
 )
 NO_LOOKUPS = "-Dlog4j2.formatMsgNoLookups=true"
-LOG4J_LINK = (
-    "https://www.minecraft.net/en-us/article/important-message--security-vulnerability-java-edition"
-)
 _MC = re.compile(r"^(\d+)\.(\d+)(?:\.(\d+))?$")
 
 
@@ -99,37 +96,12 @@ class ProtectionError(RuntimeError):
 
 
 # ---------------------------------------------------------------- the router port
-@dataclass
-class RouterHooks:
-    """The router port while the server runs, filled in by agent/internet.py
-    (UPnP). ``open`` decides itself whether "Let friends join from the
-    internet" is on."""
-
-    open: Callable[[ServerContext], Awaitable[bool]] | None = None
-    close: Callable[[ServerContext], Awaitable[None]] | None = None
-    outside_test: Callable[[ServerContext], Awaitable[Any]] | None = None
-    mapped: Callable[[ServerContext], bool | None] | None = None
-
-
-def _internet_hooks() -> RouterHooks:
-    from . import internet
-
-    return RouterHooks(
-        open=internet.open_port,
-        close=internet.close_port,
-        outside_test=internet.outside_test,
-        mapped=internet.mapped,
-    )
-
-
-ROUTER = _internet_hooks()
-
-
 async def router_open(ctx: ServerContext) -> None:
-    """On start: open the router port, then test it from outside."""
+    """On start: open the router port, then test it from outside. ``open_port``
+    decides itself whether "Let friends join from the internet" is on."""
     try:
-        if ROUTER.open and await ROUTER.open(ctx) and ROUTER.outside_test:
-            await ROUTER.outside_test(ctx)
+        if await internet.open_port(ctx):
+            await internet.outside_test(ctx)
     except Exception:  # a router that won't answer must never stop a start
         log.exception("could not open the router port for %s", ctx.server_id)
     try:
@@ -142,8 +114,7 @@ async def router_open(ctx: ServerContext) -> None:
 async def router_close(ctx: ServerContext) -> None:
     """On stop, and when "Let friends join from the internet" is turned off."""
     try:
-        if ROUTER.close:
-            await ROUTER.close(ctx)
+        await internet.close_port(ctx)
     except Exception:
         log.exception("could not close the router port for %s", ctx.server_id)
 
@@ -161,7 +132,7 @@ async def stop_and_close(ctx: ServerContext, user: str) -> dict[str, Any]:
             raise ProtectionError(str(exc)) from exc
     await router_close(ctx)
     ctx.db.audit("stop_and_close", user=user, target=ctx.server_id)
-    return {"stopped": stopped, "router": ROUTER.close is not None}
+    return {"stopped": stopped, "router": True}
 
 
 # ---------------------------------------------------------------- facts
@@ -258,7 +229,7 @@ def facts(ctx: ServerContext) -> Facts:
         addons=addons,
         home=bool(joininfo.local_addresses()),
         tailscale=bool(joininfo.tailscale_address().get("connected")),
-        router=ROUTER.mapped(ctx) if ROUTER.mapped else None,
+        router=internet.mapped(ctx),
         played_by=ctx.config.server.played_by,
         shared_address=layout.addresses(ctx.core.db).get(ctx.server_id) or "",
         minecraft=ctx.server.mc_version,

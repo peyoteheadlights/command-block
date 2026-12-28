@@ -43,13 +43,13 @@ import sys
 import threading
 import time
 import zipfile
-import zlib
 from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 from .. import downloads
 from ..events import Event
+from ..files import file_hash, read_json, write_file
 from ..security import antivirus
 from ..security.paths import is_inside
 from . import scanprograms, virustotal
@@ -87,7 +87,6 @@ SCANNERS = {
 }
 FILE_CHECK = "Command Block file check"
 SCOPES = ("jar", "mods", "folder")
-PLANS = ("off", "daily", "weekly")
 # Programs and scripts in the server folder are Worth a look.
 PROGRAMS = {".exe", ".dll", ".bat", ".cmd", ".ps1", ".vbs", ".sh", ".scr", ".com", ".msi"}
 # Forge and NeoForge's installer writes these two.
@@ -96,14 +95,6 @@ KNOWN_SCRIPTS = {"run.bat", "run.sh"}
 JAR_HOMES = {"mods", "plugins", "libraries", "versions", ".fabric", ".quilt", "cache", "bundler"}
 # World region files: only Windows antivirus reads them.
 REGIONS = {".mca", ".mcr", ".mcc"}
-UNREADABLE = (
-    zipfile.BadZipFile,
-    NotImplementedError,
-    RuntimeError,
-    zlib.error,
-    EOFError,
-    ValueError,
-)
 
 _forge_lock = asyncio.Lock()
 
@@ -177,7 +168,7 @@ def pieces(data: bytes, prefix: str = "", depth: int = 0, budget: list[int] | No
                 return
             try:
                 inner = archive.read(entry)
-            except UNREADABLE:
+            except antivirus.UNREADABLE:
                 continue
             budget[0] -= len(inner)
             where = prefix + entry.filename
@@ -260,14 +251,6 @@ def _same(a: Path, b: Path) -> bool:
         return False
 
 
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
 @contextlib.contextmanager
 def low_priority() -> Iterator[None]:
     """Run this thread below normal priority on Windows, so the server and
@@ -319,11 +302,8 @@ class DeepScanner:
         return Path(self.ctx.config.data_dir) / "deepscan"
 
     def forge_info(self) -> dict[str, Any] | None:
-        try:
-            info = json.loads((self.forge_dir / FORGE_INFO).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
-        if not isinstance(info, dict) or not isinstance(info.get("at"), (int, float)):
+        info = read_json(self.forge_dir / FORGE_INFO)
+        if info is None or not isinstance(info.get("at"), (int, float)):
             return None
         return info if (self.forge_dir / FORGE_FILE).is_file() else None
 
@@ -394,9 +374,7 @@ class DeepScanner:
             if entry.file_size > FORGE_MAX:
                 raise zipfile.BadZipFile("the rules file is too big")
             data = rules.read(entry)
-        part = self.forge_dir / (FORGE_FILE + ".part")
-        part.write_bytes(data)
-        os.replace(part, self.forge_dir / FORGE_FILE)
+        write_file(self.forge_dir / FORGE_FILE, data)
         (self.forge_dir / FORGE_INFO).write_text(json.dumps(info), encoding="utf-8")
 
     # ------------------------------------------------------------ targets
@@ -732,7 +710,7 @@ class DeepScanner:
         done = unknown = 0
         for _root, path, _rel in wanted:
             try:
-                sha256 = await asyncio.to_thread(_sha256, path)
+                sha256 = await asyncio.to_thread(file_hash, path)
             except OSError:
                 done += 1  # the YARA-X pass already said it couldn't be read
                 handle.advance(1)
@@ -793,7 +771,7 @@ class DeepScanner:
                 if len(result["found"]) >= MAX_FOUND:
                     continue
                 try:
-                    sha256 = _sha256(path)
+                    sha256 = file_hash(path)
                 except OSError:
                     continue
                 item = {
@@ -992,7 +970,7 @@ class DeepScanner:
             if item is None or item["state"] == "quarantined":
                 raise DeepScanError("That file isn't on the deep scan's list.")
             path = self.roots().get(root, Path("/nonexistent")) / rel
-            if path.is_file() and await asyncio.to_thread(_sha256, path) != item["sha256"]:
+            if path.is_file() and await asyncio.to_thread(file_hash, path) != item["sha256"]:
                 raise DeepScanError("That file changed since the scan. Scan it again first.")
             if not await self._move(item, user):
                 self.save(saved)

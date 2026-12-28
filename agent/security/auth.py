@@ -42,6 +42,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ..files import read_json
+
 log = logging.getLogger("msc.auth")
 
 # OWASP's Password Storage Cheat Sheet figure for PBKDF2-HMAC-SHA256, the
@@ -49,7 +51,6 @@ log = logging.getLogger("msc.auth")
 # keep working and are re-made with scrypt the next time that person signs in
 # (needs_rehash).
 OWASP_PBKDF2_SHA256_ROUNDS = 600_000
-PBKDF2_ROUNDS = OWASP_PBKDF2_SHA256_ROUNDS
 # scrypt with one of OWASP's listed settings (N=2^15, r=8, p=3): 32 MiB and
 # about 0.23 s on the 4-core test machine, so well under a second on a weak
 # mini PC (docs/security.md).
@@ -670,10 +671,7 @@ class AuthManager:
         checks the request came from this PC."""
         self.login_rate.check(f"login:{source_ip or 'unknown'}")
         path = self.config.data_dir / ONE_TIME_FILE
-        try:
-            saved = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            saved = {}
+        saved = read_json(path) or {}
         given = token_hash(code or "")
         if not hmac.compare_digest(str(saved.get("hash") or ""), given):
             self.db.audit("login_failed", user="one-time code", source_ip=source_ip)

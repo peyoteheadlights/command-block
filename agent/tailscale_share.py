@@ -21,13 +21,13 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import os
 import time
 from pathlib import Path
 from typing import Any
 
 import httpx
 
+from .files import read_json, write_file
 from .security.certs import secure_directory
 
 API = "https://api.tailscale.com/api/v2"
@@ -50,10 +50,7 @@ def key_path(config) -> Path:
 
 
 def load(config) -> dict[str, Any] | None:
-    try:
-        return json.loads(key_path(config).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    return read_json(key_path(config))
 
 
 def state(config) -> dict[str, Any]:
@@ -136,9 +133,7 @@ async def save(
             raise ShareError(f"Tailscale couldn't be reached: {type(exc).__name__}") from exc
     target = key_path(config)
     secure_directory(target.parent)
-    temporary = target.with_suffix(".part")
-    temporary.write_text(json.dumps(key), encoding="utf-8")
-    os.replace(temporary, target)
+    write_file(target, json.dumps(key))
     return state(config)
 
 

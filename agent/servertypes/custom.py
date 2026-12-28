@@ -22,7 +22,8 @@ from typing import TYPE_CHECKING, Any
 
 from .. import colors, notes, servertypes
 from ..config import PROJECT_ROOT
-from ..safechange import SafeChange, run_safe_change
+from ..files import file_hash
+from ..safechange import SafeChange, safe_change_job
 from ..security.paths import (
     PathSafetyError,
     assert_not_symlink,
@@ -62,7 +63,7 @@ def check_jar(value: str) -> Path:
         raise InstallError("That jar is bigger than 512 MB, so it isn't a server jar.")
     if not zipfile.is_zipfile(path):
         raise InstallError(f"{path.name} isn't a jar that can be opened.")
-    bad = notes.BAD_FILES.get(notes.sha512_of(path)) if notes.BAD_FILES else None
+    bad = notes.BAD_FILES.get(file_hash(path, "sha512")) if notes.BAD_FILES else None
     if bad:
         raise InstallError(f"{path.name} is on the safety notes' list of bad files: {bad['why']}")
     return path
@@ -215,17 +216,7 @@ async def replace_jar(ctx: ServerContext, jar: str, user: str = "system") -> dic
         undo_scope=[name],
     )
 
-    async def run(job: JobHandle | None) -> dict[str, Any]:
-        return await run_safe_change(ctx.server, ctx.backups, plan, job=job, user=user)
-
-    job, outcome = await ctx.core.jobs.run(
-        "custom_jar",
-        f"Replacing {name} on {ctx.name}",
-        run,
-        server_id=ctx.server_id,
-        risky=True,
-        user=user,
-    )
+    job, outcome = await safe_change_job(ctx, "custom_jar", plan, user)
     ctx.core.db.audit(
         "custom_jar", user=user, target=ctx.server_id, detail=name, server_id=ctx.server_id
     )

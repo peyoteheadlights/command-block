@@ -37,7 +37,6 @@ from __future__ import annotations
 import asyncio
 import collections
 import json
-import os
 import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -46,6 +45,7 @@ import yaml
 
 from . import downloads, serveruser
 from .events import Event
+from .files import write_file
 from .minecraft import properties
 
 if TYPE_CHECKING:
@@ -553,9 +553,7 @@ async def download(folder: Path, repo: str, tag: str | None, filename: str, name
 
 def _write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_name(f".{path.name}.part")
-    temp.write_text(text, encoding="utf-8")
-    os.replace(temp, path)
+    write_file(path, text)
 
 
 def _write_config(folder: Path, config: dict[str, Any]) -> None:

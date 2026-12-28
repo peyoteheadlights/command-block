@@ -35,6 +35,7 @@ from typing import Any
 
 from .. import notes, savedlists
 from ..events import Event, EventBus
+from ..files import file_hash, write_file
 from ..minecraft.properties import FILENAME, FormError, PropertiesFile, world_folder
 from ..security.paths import (
     PathSafetyError,
@@ -54,7 +55,6 @@ from .jarinfo import (
     range_satisfies,
     read_library_mods,
     read_mod_jar,
-    sha256_file,
     wrong_loader_reason,
 )
 from .modrinth import ModrinthClient
@@ -573,10 +573,6 @@ class ModManager:
             self.server.mc_version or (self.server.pending_version or {}).get("minecraft_version"),
         )
 
-    def missing_dependencies(self) -> list[dict[str, Any]]:
-        checks = self.check_all()
-        return [p for p in checks["problems"] if p["kind"] == "missing_dependency"]
-
     # ------------------------------------------------------------------
     # history
     # ------------------------------------------------------------------
@@ -709,7 +705,7 @@ class ModManager:
                 "version": mod.version,
                 "filename": base_name,
                 "archive_path": str(target),
-                "sha256": mod.sha256 or sha256_file(target),
+                "sha256": mod.sha256 or file_hash(target),
                 "source": source,
                 "created_at": time.time(),
             },
@@ -1135,9 +1131,7 @@ class ModManager:
         target = safe_join(folder, filename, allowed_extensions={".zip"})
         if target.exists() and not allow_replace:
             raise ModError(f"{filename} is already in the world's datapacks folder.")
-        temp = folder / f".{filename}.part"
-        temp.write_bytes(data)
-        temp.replace(target)
+        write_file(target, data)
         name = Path(filename).stem
         self.record(
             "install",
@@ -1395,9 +1389,7 @@ class ModManager:
         file = version.get("file") or {}
         for algorithm in ("sha512", "sha256", "sha1"):
             if file.get(algorithm):
-                with open(mod.path, "rb") as jar:
-                    digest = hashlib.file_digest(jar, algorithm).hexdigest()
-                return digest == file[algorithm].lower()
+                return file_hash(mod.path, algorithm) == file[algorithm].lower()
         return False
 
     async def update_plan(self) -> dict[str, Any]:
@@ -1529,7 +1521,7 @@ class ModManager:
         if not is_inside(self.backup_dir, source):
             raise PathSafetyError(f"That path is outside the saved {self.word} folder.")
         if row.get("sha256"):
-            actual = sha256_file(source)
+            actual = file_hash(source)
             if actual != row["sha256"]:
                 raise ModError("The saved copy has changed since it was saved, so it wasn't used.")
 

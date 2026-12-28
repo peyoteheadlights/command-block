@@ -55,7 +55,3 @@ def setup_logging(log_dir: Path, level: str = "INFO", console: bool = True) -> l
     logging.getLogger("httpx").setLevel(logging.WARNING)
     _CONFIGURED = True
     return logging.getLogger("msc")
-
-
-def get_logger(name: str) -> logging.Logger:
-    return logging.getLogger(f"msc.{name}")

@@ -34,7 +34,7 @@ import platform
 import secrets
 import ssl
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlparse
 
@@ -414,8 +414,6 @@ class YourPCs:
         while True:
             try:
                 await self._round()
-            except asyncio.CancelledError:
-                raise
             except Exception:
                 log.exception("sending account changes failed")
             wait = self._next_wait()
@@ -486,21 +484,28 @@ class YourPCs:
         self._save_state()
         return was_out
 
+    async def _ask(self, peer: dict[str, Any], *call: Any) -> httpx.Response | None:
+        """Call another PC. None when it didn't answer well, which is noted."""
+        pc = peer["key"]
+        try:
+            answer = await self._call(peer["body"], *call)
+        except (OSError, httpx.HTTPError) as exc:
+            self._failed(pc, str(exc))
+            return None
+        if answer.status_code == 410:
+            await self._split("another PC says this PC was removed")
+            return None
+        if answer.status_code != 200:
+            self._failed(pc, f"answered {answer.status_code}")
+            return None
+        return answer
+
     async def _push(self, peer: dict[str, Any]) -> None:
         pc = peer["key"]
         state = self._peer_state(pc)
         rows = [r for r in self.records.since(int(state["pushed"] or 0)) if r["pc"] != pc]
         last = self.records.last_seq()
-        try:
-            answer = await self._call(peer["body"], "POST", "/api/sync/changes", {"records": rows})
-        except (OSError, httpx.HTTPError) as exc:
-            self._failed(pc, str(exc))
-            return
-        if answer.status_code == 410:
-            await self._split("another PC says this PC was removed")
-            return
-        if answer.status_code != 200:
-            self._failed(pc, f"answered {answer.status_code}")
+        if await self._ask(peer, "POST", "/api/sync/changes", {"records": rows}) is None:
             return
         state["pushed"] = last
         if self._reached(pc):
@@ -509,18 +514,9 @@ class YourPCs:
     async def _pull(self, peer: dict[str, Any]) -> None:
         pc = peer["key"]
         state = self._peer_state(pc)
-        try:
-            answer = await self._call(
-                peer["body"], "GET", f"/api/sync/changes?since={int(state['pulled'] or 0)}"
-            )
-        except (OSError, httpx.HTTPError) as exc:
-            self._failed(pc, str(exc))
-            return
-        if answer.status_code == 410:
-            await self._split("another PC says this PC was removed")
-            return
-        if answer.status_code != 200:
-            self._failed(pc, f"answered {answer.status_code}")
+        since = int(state["pulled"] or 0)
+        answer = await self._ask(peer, "GET", f"/api/sync/changes?since={since}")
+        if answer is None:
             return
         try:
             found = answer.json()
@@ -840,10 +836,13 @@ class YourPCs:
             )
         )
         # Tell the removed PC too, so it stops at once when it's on.
-        task = asyncio.get_running_loop().create_task(self._tell_removed(found))
+        self._later(self._tell_removed(found))
+        return {"ok": True}
+
+    def _later(self, work: Coroutine[Any, Any, None]) -> None:
+        task = asyncio.get_running_loop().create_task(work)
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
-        return {"ok": True}
 
     async def _tell_removed(self, found: dict[str, Any]) -> None:
         rows = [r for r in self.records.since(0) if r["kind"] == "pc" and r["key"] == found["key"]]
@@ -854,9 +853,7 @@ class YourPCs:
 
     def _apply_pc(self, record: dict[str, Any], old: dict[str, Any] | None) -> None:
         if record["removed"] and record["key"] == self.pc:
-            task = asyncio.get_running_loop().create_task(self._split("it was removed"))
-            self._tasks.add(task)
-            task.add_done_callback(self._tasks.discard)
+            self._later(self._split("it was removed"))
         elif record["removed"]:
             self.core.botpc.remove_link(record["key"])
             self.state.pop(record["key"], None)

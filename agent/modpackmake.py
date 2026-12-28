@@ -38,7 +38,6 @@ Discord bot in the server's chat channels when it fits Discord's limit.
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 import logging
 import os
@@ -57,6 +56,7 @@ from .modpack import INDEX, MAX_PACK_BYTES, SERVER_NOTE, ModpackError
 from .mods import jarinfo, sides
 from .mods.curseforge import Blocked, file_prints
 from .mods.sources import LABELS, NotFound, SourceError
+from .mods.store import hashes_of
 from .security.paths import EXECUTABLE_EXTENSIONS, is_inside, safe_filename
 
 if TYPE_CHECKING:
@@ -256,15 +256,9 @@ def _items(ctx: ServerContext) -> list[Item]:
 
 
 def _hash(item: Item) -> None:
-    sha1, sha512, sha256 = hashlib.sha1(), hashlib.sha512(), hashlib.sha256()
-    with item.source.open("rb") as handle:
-        while chunk := handle.read(1024 * 1024):
-            sha1.update(chunk)
-            sha512.update(chunk)
-            sha256.update(chunk)
-    item.sha1, item.sha512 = sha1.hexdigest(), sha512.hexdigest()
-    item.sha256 = sha256.hexdigest()
-    item.size = item.source.stat().st_size
+    found = hashes_of(item.source)
+    item.sha1, item.sha512, item.sha256 = found["sha1"], found["sha512"], found["sha256"]
+    item.size = found["size"]
 
 
 def _site_link(url: Any) -> str | None:

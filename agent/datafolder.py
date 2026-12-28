@@ -42,7 +42,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import hashlib
 import json
 import logging
 import os
@@ -52,6 +51,8 @@ import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
+
+from .files import file_hash, read_json
 
 log = logging.getLogger("msc.datafolder")
 
@@ -150,11 +151,7 @@ def _free_bytes(path: Path) -> int | None:
 
 
 def _read_record(target: Path) -> dict[str, Any] | None:
-    try:
-        data = json.loads((target / RECORD_FILE).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    return data if isinstance(data, dict) else None
+    return read_json(target / RECORD_FILE)
 
 
 def plan_move(config) -> MovePlan:
@@ -216,18 +213,10 @@ def plan_move(config) -> MovePlan:
 
 
 # ----------------------------------------------------------------------
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with open(path, "rb") as fh:
-        while chunk := fh.read(1024 * 1024):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def _copy_verified(src: Path, dst: Path) -> int:
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(src, dst)
-    if _sha256(src) != _sha256(dst):
+    if file_hash(src) != file_hash(dst):
         raise MoveError(f"The copy of {src} does not match the original")
     return dst.stat().st_size
 
@@ -381,7 +370,7 @@ def _same_file(staged: Path, existing: Path) -> bool:
     earlier attempt that was cut off (a power cut, for example) had moved."""
     if existing.is_symlink() or not existing.is_file():
         return False
-    return _sha256(staged) == _sha256(existing)
+    return file_hash(staged) == file_hash(existing)
 
 
 def _switch(staging: Path, target: Path, database: str) -> None:

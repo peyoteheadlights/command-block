@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ...minecraft.commands import validate
-from ...rented import KILL_WARNING, PanelError, RentedServer
+from ...rented import KILL_WARNING, RentedServer
 from ...security.auth import Principal
 from ...security.permissions import (
     BACKUPS_CREATE,
@@ -110,8 +110,6 @@ class RentedBackups(Open):
 def panel_words():
     try:
         yield
-    except PanelError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from None
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
 

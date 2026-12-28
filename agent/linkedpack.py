@@ -39,7 +39,8 @@ from typing import TYPE_CHECKING, Any
 
 from . import modpack
 from .events import Event
-from .mods.jarinfo import DISABLED_SUFFIX, sha256_file
+from .files import file_hash, read_json, write_file
+from .mods.jarinfo import DISABLED_SUFFIX
 from .mods.sides import from_pack
 from .security.paths import EXECUTABLE_EXTENSIONS, PathSafetyError, check_archive_member
 
@@ -79,10 +80,7 @@ def origin(site: str, version: dict[str, Any]) -> dict[str, Any]:
 def read_link(ctx: ServerContext) -> dict[str, Any] | None:
     """The server's link, or None. The file sits in the server folder, so
     it is read strictly: anything odd counts as not linked."""
-    try:
-        data = json.loads((ctx.config.server_dir / LINK_FILE).read_text("utf-8"))
-    except (OSError, ValueError):
-        return None
+    data = read_json(ctx.config.server_dir / LINK_FILE)
     return data if _valid(data) else None
 
 
@@ -111,10 +109,7 @@ def _plain_path(path: Any) -> bool:
 
 
 def _save(ctx: ServerContext, link: dict[str, Any]) -> None:
-    path = ctx.config.server_dir / LINK_FILE
-    temp = path.with_name(f".{LINK_FILE}.part")
-    temp.write_text(json.dumps(link, indent=1), "utf-8")
-    temp.replace(path)
+    write_file(ctx.config.server_dir / LINK_FILE, json.dumps(link, indent=1))
 
 
 def _file_entry(folder: Path, item: modpack.PackFile) -> dict[str, Any] | None:
@@ -125,7 +120,7 @@ def _file_entry(folder: Path, item: modpack.PackFile) -> dict[str, Any] | None:
         "path": item.path.replace("\\", "/"),
         "key": item.key,
         "project": item.project,
-        "sha256": sha256_file(path),
+        "sha256": file_hash(path),
     }
     # The pack's own Server / Players / Both for it (agent/mods/sides.py).
     side = from_pack({"client": item.client, "server": item.server})
@@ -196,7 +191,7 @@ async def _look_up(core: AgentCore, pack: modpack.Pack, archive: Path) -> dict[s
     from .mods.modrinth import ModrinthClient
 
     if pack.site == "Modrinth":
-        sha512 = await asyncio.to_thread(_sha512, archive)
+        sha512 = await asyncio.to_thread(file_hash, archive, "sha512")
         client = ModrinthClient(core.config)
         try:
             version = await client.version_by_hash(sha512)
@@ -209,14 +204,6 @@ async def _look_up(core: AgentCore, pack: modpack.Pack, archive: Path) -> dict[s
     print_ = fingerprint(data)
     version = (await CurseForgeClient(core.config).by_fingerprint([print_])).get(print_)
     return origin("curseforge", version) if version else None
-
-
-def _sha512(path: Path) -> str:
-    digest = hashlib.sha512()
-    with path.open("rb") as source:
-        while chunk := source.read(1024 * 1024):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def unlink(ctx: ServerContext) -> bool:
@@ -381,7 +368,7 @@ def _changed_by_you(folder: Path, link: dict[str, Any], incoming: dict[str, str]
             path = check_archive_member(folder, relative)
         except PathSafetyError:
             continue
-        if path.is_file() and sha256_file(path) != before:
+        if path.is_file() and file_hash(path) != before:
             changed.append(relative)
     return changed
 
@@ -397,7 +384,7 @@ async def update(
     place of the one the server has, as one change with one Undo. Mods
     added by you are kept, and so are config files you changed unless
     ``use_pack_configs``. New or changed own jars need ``own_jars``."""
-    from .safechange import SafeChange, before, run_safe_change
+    from .safechange import SafeChange, before, safe_change_job
     from .servertypes.install import change_version
 
     link = _need_link(ctx)
@@ -462,12 +449,7 @@ async def update(
         backup_includes=list(dict.fromkeys(rel.split("/", 1)[0] for rel in targets)),
     )
 
-    async def run(job: JobHandle | None) -> dict[str, Any]:
-        return await run_safe_change(ctx.server, ctx.backups, plan_change, job=job, user=user)
-
-    job, outcome = await ctx.core.jobs.run(
-        "modpack", title, run, server_id=ctx.server_id, risky=True, user=user
-    )
+    job, outcome = await safe_change_job(ctx, "modpack", plan_change, user, title=title)
     modpack.forget(ctx.core, token)
     modpack._list_needs(ctx, adding)
     ctx.core.db.audit(
@@ -508,7 +490,7 @@ def _remove(folder: Path, dropping: list[dict[str, Any]]) -> list[str]:
             continue
         for candidate in (path, path.with_name(path.name + DISABLED_SUFFIX)):
             if candidate.is_file() and not candidate.is_symlink():
-                if sha256_file(candidate) == entry["sha256"]:
+                if file_hash(candidate) == entry["sha256"]:
                     candidate.unlink()
                     removed.append(candidate.name)
     return removed

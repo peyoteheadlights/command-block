@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import downloads
+from ..files import read_json, write_file
 from ..security.records import read_secrets, write_secrets
 
 NAME = "VirusTotal"
@@ -161,12 +162,7 @@ class VirusTotal:
         return self.data_dir / STATE_FILE
 
     def state(self) -> dict[str, Any]:
-        try:
-            saved = json.loads(self.state_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            saved = {}
-        if not isinstance(saved, dict):
-            saved = {}
+        saved = read_json(self.state_path) or {}
         today = time.strftime("%Y-%m-%d", time.gmtime())
         used = saved.get("used")
         if saved.get("day") != today or not isinstance(used, dict):
@@ -185,9 +181,7 @@ class VirusTotal:
             if now - seen.get("at", 0) < (KEEP if seen.get("known") else KEEP_UNKNOWN)
         }
         self.data_dir.mkdir(parents=True, exist_ok=True)
-        tmp = self.state_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(saved), encoding="utf-8")
-        tmp.replace(self.state_path)
+        write_file(self.state_path, json.dumps(saved))
 
     # ------------------------------------------------------------ lookups
     async def lookup(self, sha256: str, deadline: float | None = None) -> dict[str, Any]:

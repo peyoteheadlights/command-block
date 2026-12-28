@@ -97,7 +97,7 @@ def test_a_curseforge_mod_tagged_for_the_game_only_is_marked_players(ctx):
 
 def test_the_linked_modpacks_own_env_is_used_for_its_files(ctx):
     path = make_jar(ctx.mods.mods_dir / "sodium.jar", "sodium")
-    from agent.mods.jarinfo import sha256_file
+    from agent.files import file_hash
 
     link = {
         "site": "modrinth",
@@ -105,7 +105,7 @@ def test_the_linked_modpacks_own_env_is_used_for_its_files(ctx):
         "version_id": "v",
         "overrides": {},
         "files": [
-            {"path": "mods/sodium.jar", "key": "k", "sha256": sha256_file(path), "side": "players"}
+            {"path": "mods/sodium.jar", "key": "k", "sha256": file_hash(path), "side": "players"}
         ],
     }
     (ctx.config.server_dir / "command-block-modpack.json").write_text(json.dumps(link))

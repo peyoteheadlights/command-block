@@ -35,6 +35,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from .files import write_file
+
 ACCOUNT = "CommandBlockServer"
 SERVICE = "CommandBlockStarter"
 IS_WINDOWS = os.name == "nt"
@@ -70,10 +72,7 @@ def write_settings(path: Path, password: str, agent_user: str) -> None:
 
         secret = _dpapi(secret, protect=True, machine=True)
     text = json.dumps({"agent_user": agent_user, "password": base64.b64encode(secret).decode()})
-    tmp = path.with_suffix(".tmp")
-    tmp.unlink(missing_ok=True)  # made new, so it gets the folder's access list
-    tmp.write_text(text, encoding="utf-8")
-    tmp.replace(path)
+    write_file(path, text)
 
 
 def read_settings(path: Path) -> tuple[str, str]:

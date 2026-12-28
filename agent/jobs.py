@@ -30,6 +30,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from .events import Event, EventBus
+from .tasks import stop_tasks
 
 log = logging.getLogger("msc.jobs")
 
@@ -336,10 +337,4 @@ class JobTracker:
         return job
 
     async def stop(self) -> None:
-        for task in list(self._tasks):
-            task.cancel()
-        for task in list(self._tasks):
-            try:
-                await task
-            except (asyncio.CancelledError, Exception):
-                pass
+        await stop_tasks(*self._tasks)

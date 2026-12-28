@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from ... import waysin
 from ...discord.botpc import LINK_HEADER
 from ...monitoring import answering
-from ...security.auth import AccountError, AuthError, Principal
+from ...security.auth import AccountError, Principal
 from ...security.permissions import ACCOUNT, SECURITY_MANAGE, check_bot_link, require
 from ...yourpcs import KEY_HEADER, PC_HEADER, PcError, Refused
 from ..deps import audit, client_ip, get_core
@@ -192,19 +192,11 @@ async def bot_link_call(
     """What Discord asked about one of this PC's servers, passed on by the
     Bot PC over its Bot link: only what Discord can do (BOT_LINK_CALLS)."""
     core.auth.api_rate.check(f"api:{client_ip(request)}")
-    try:
-        core.botpc.check_link(
-            request.headers.get(PC_HEADER, ""), request.headers.get(LINK_HEADER, "")
-        )
-        if what == "interaction":
-            from ...discord.bot import on_the_list
+    core.botpc.check_link(request.headers.get(PC_HEADER, ""), request.headers.get(LINK_HEADER, ""))
+    if what == "interaction":
+        from ...discord.bot import on_the_list
 
-            check_bot_link(what, on_the_list(payload.interaction or {}))
-        else:
-            check_bot_link(what)
-    except AuthError as exc:
-        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
-    try:
-        return core.botpc.answer(what, payload.model_dump())
-    except PcError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+        check_bot_link(what, on_the_list(payload.interaction or {}))
+    else:
+        check_bot_link(what)
+    return core.botpc.answer(what, payload.model_dump())

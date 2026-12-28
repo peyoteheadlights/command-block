@@ -21,6 +21,7 @@ import pytest
 
 from agent import crossplay, downloads, servertypes
 from agent.core import AgentCore
+from agent.minecraft import java
 from agent.minecraft.console import extract_signals, parse_line
 from agent.servertypes import create as create_module
 from agent.servertypes import install as install_module
@@ -1173,3 +1174,24 @@ def test_an_existing_forge_folder_needs_its_start_file(multi_client, multi, tmp_
     )
     assert response.status_code == 200, response.text
     assert multi.for_server("modded").server.args_file.endswith(wanted)
+
+
+async def test_a_purpur_plan_names_the_newest_build_and_its_checksum(network):
+    plan = await versions_module.make_plan("purpur", MC)
+    assert plan.jar == "purpur.jar" and plan.verified
+    assert plan.downloads[0].spec.md5 == hashlib.md5(SERVER_JAR).hexdigest()
+    assert plan.downloads[0].spec.url.endswith(f"/{MC}/{plan.loader}/download")
+    network(purpur_md5="")
+    assert not (await versions_module.make_plan("purpur", MC)).verified  # said, not hidden
+
+
+@pytest.mark.parametrize(
+    ("major", "installed", "said"),
+    [(8, 8, "needs Java 21"), (None, None, "Java couldn't be found")],
+)
+def test_the_wrong_java_is_named_before_a_server_is_made(monkeypatch, major, installed, said):
+    monkeypatch.setattr(java, "detect_java", lambda exe: java.JavaInfo(version_major=major))
+    found = create_module.java_problem("1.21.1")
+    assert said in found["problem"] and found["installed"] == installed
+    monkeypatch.setattr(java, "detect_java", lambda exe: java.JavaInfo(version_major=21))
+    assert create_module.java_problem("1.21.1") is None

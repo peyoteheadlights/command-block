@@ -24,11 +24,11 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import re
 from pathlib import Path
 from typing import Any
 
+from .files import read_json, write_file
 from .security.paths import is_inside
 
 log = logging.getLogger("msc.companion")
@@ -136,9 +136,7 @@ def write(
         "check": CHECK,
     }
     target.parent.mkdir(parents=True, exist_ok=True)
-    temp = target.with_name(f".{target.name}.part")
-    temp.write_text(json.dumps(data, indent=1), encoding="utf-8")
-    os.replace(temp, target)
+    write_file(target, json.dumps(data, indent=1))
     return target
 
 
@@ -150,9 +148,8 @@ def relink(server_dir: Path, content: str | None, made: dict[str, Any], link: st
     target = server_dir / relative if relative else None
     if target is None or not target.is_file() or not is_inside(server_dir, target.parent):
         return
-    try:
-        data = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    data = read_json(target)
+    if data is None:
         return  # a file we can't read is left for the next make to replace
     chat_line = made.get("chat_line") or {"on": True, "text": CHAT_LINE_DEFAULT}
     data["download_link"] = link
@@ -160,9 +157,7 @@ def relink(server_dir: Path, content: str | None, made: dict[str, Any], link: st
         "on": bool(chat_line["on"]),
         "text": chat_text(chat_line["text"], made["name"], made["version"], link),
     }
-    temp = target.with_name(f".{target.name}.part")
-    temp.write_text(json.dumps(data, indent=1), encoding="utf-8")
-    os.replace(temp, target)
+    write_file(target, json.dumps(data, indent=1))
 
 
 def player_files(base: Path, items: list[Any]) -> list[dict[str, Any]]:

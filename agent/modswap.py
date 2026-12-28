@@ -50,7 +50,7 @@ from .minecraft import nbt
 from .minecraft.commands import CommandError
 from .minecraft.playeractions import DONE, Action, PlayerActionError, check_name
 from .minecraft.properties import world_folders
-from .safechange import SafeChange, SafeChangeError, before, run_safe_change
+from .safechange import SafeChange, SafeChangeError, before, safe_change_job
 
 if TYPE_CHECKING:
     from .core import ServerContext
@@ -534,18 +534,8 @@ async def swap(
         backup_includes=[*sorted(world_folders(directory, ctx.config.server_type)), mods_folder],
     )
 
-    async def run(job: JobHandle | None) -> dict[str, Any]:
-        return await run_safe_change(ctx.server, ctx.backups, plan, job=job, user=user)
-
     try:
-        _, outcome = await ctx.core.jobs.run(
-            "mod_swap",
-            f"{title} on {ctx.name}",
-            run,
-            server_id=ctx.server_id,
-            risky=True,
-            user=user,
-        )
+        _, outcome = await safe_change_job(ctx, "mod_swap", plan, user)
     except SafeChangeError as exc:
         raise SwapError(str(exc)) from exc
     return {

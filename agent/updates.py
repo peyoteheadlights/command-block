@@ -56,6 +56,8 @@ from typing import Any
 
 from . import __version__, appinfo, downloads, signing
 from .events import Event
+from .files import read_json
+from .tasks import repeat
 from .winproc import NO_WINDOW
 
 log = logging.getLogger("msc.updates")
@@ -110,7 +112,6 @@ class Release:
     page: str
     published: str | None
     setup_url: str
-    release_file_url: str
     signature_url: str
     size: int | None
 
@@ -149,7 +150,6 @@ def parse_release(data: Any) -> Release:
         page=str(data.get("html_url") or f"https://github.com/{REPO}/releases"),
         published=data.get("published_at"),
         setup_url=setup["browser_download_url"],
-        release_file_url=signed["browser_download_url"],
         signature_url=signature["browser_download_url"],
         size=int(size) if isinstance(size, int) else None,
     )
@@ -236,9 +236,8 @@ class Updater:
         return self.core.config
 
     def last_result(self) -> dict[str, Any] | None:
-        try:
-            data = json.loads((updates_dir(self.config) / RESULT_FILE).read_text("utf-8"))
-        except (OSError, ValueError):
+        data = read_json(updates_dir(self.config) / RESULT_FILE)
+        if data is None:
             return None
         keep = (
             "ok",
@@ -278,19 +277,16 @@ class Updater:
                 )
         return self.status()
 
-    async def _loop(self) -> None:
-        await asyncio.sleep(FIRST_CHECK_DELAY)
-        while True:
-            if self.config.updates.check:
-                try:
-                    await self.check()
-                except Exception:
-                    log.debug("update check failed", exc_info=True)
-            await asyncio.sleep(CHECK_EVERY)
+    async def _daily_check(self) -> None:
+        if self.config.updates.check:
+            await self.check()
 
     async def start(self) -> None:
         await self._announce_last_result()
-        self._task = asyncio.create_task(self._loop(), name="update-check")
+        self._task = asyncio.create_task(
+            repeat(self._daily_check, CHECK_EVERY, "the update check", first=FIRST_CHECK_DELAY),
+            name="update-check",
+        )
 
     async def stop(self) -> None:
         if self._task:

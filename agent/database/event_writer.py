@@ -13,6 +13,8 @@ import logging
 import time
 from typing import Any
 
+from ..tasks import stop_tasks
+
 log = logging.getLogger("msc.events")
 
 
@@ -71,11 +73,6 @@ class EventWriter:
             await self.flush()
 
     async def stop(self) -> None:
-        if self._task:
-            self._task.cancel()
-            try:
-                await self._task
-            except asyncio.CancelledError:
-                pass
-            self._task = None
+        await stop_tasks(self._task)
+        self._task = None
         await self.flush()

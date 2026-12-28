@@ -42,6 +42,7 @@ from ..security import permissions as P
 from ..security.auth import AuthError, Principal, RateLimiter
 from ..startrequests import STOPPED, TOLD, StartRequest, StartRequestError
 from ..stats import player_stats
+from ..tasks import stop_tasks
 from ..whitelist import WhitelistError, settled, settled_words
 from . import botpc, bridge, client, layout, live, progress
 from .botpc import LinkRefused
@@ -268,14 +269,10 @@ class Bot:
         if self.core.whitelist.on_answer == self.form_answered:
             self.core.whitelist.on_answer = None
         self.core.bus.unsubscribe(self.from_game)
-        for task in [self._task, self._live, *self._jobs]:
+        for task in [self._live, *self._jobs]:
             if task:
                 task.cancel()
-        if self._task:
-            try:
-                await self._task
-            except (asyncio.CancelledError, Exception):
-                pass
+        await stop_tasks(self._task)
         await self.rest.close()
 
     def spawn(self, work: Awaitable[Any]) -> None:
@@ -2506,6 +2503,13 @@ KIND_CHOICES = [
     {"name": "Bring items (goal: diamond)", "value": "items"},
     {"name": "Needs approval", "value": "approval"},
 ]
+TITLE_OPTION = {
+    "type": 3,
+    "name": "title",
+    "description": "The quest",
+    "required": True,
+    "max_length": 80,
+}
 QUEST_OPTION = {
     "type": 4,
     "name": "quest",
@@ -2677,13 +2681,7 @@ COMMANDS: dict[str, Command] = {
             P.SERVER_VIEW,
             quest_suggest,
             options=[
-                {
-                    "type": 3,
-                    "name": "title",
-                    "description": "The quest",
-                    "required": True,
-                    "max_length": 80,
-                },
+                TITLE_OPTION,
                 {"type": 3, "name": "details", "description": "More about it", "max_length": 300},
             ],
         ),
@@ -2694,13 +2692,7 @@ COMMANDS: dict[str, Command] = {
             quest_create,
             slow=True,
             options=[
-                {
-                    "type": 3,
-                    "name": "title",
-                    "description": "The quest",
-                    "required": True,
-                    "max_length": 80,
-                },
+                TITLE_OPTION,
                 {
                     "type": 3,
                     "name": "kind",

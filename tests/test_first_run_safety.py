@@ -19,11 +19,12 @@ from agent.keepawake import ES_CONTINUOUS, ES_SYSTEM_REQUIRED, KeepAwake
 from agent.minecraft import nbt
 from agent.minecraft.process import MinecraftServer
 
+from . import nbt_files
 from .conftest import PASSWORD
 
 
 def level_dat(name="My World", version="1.21.1") -> bytes:
-    return nbt.write_for_tests(
+    return nbt_files.java_level(
         {"LevelName": name, "Version": {"Name": version}, "LastPlayed": 1_750_000_000_000}
     )
 
@@ -634,3 +635,20 @@ def test_migration_adds_accounts_and_copy_columns(tmp_path):
     columns = {r["name"] for r in db.query("PRAGMA table_info(backups)")}
     assert {"copy_path", "copy_status", "copy_detail", "copy_checked_at"} <= columns
     assert db.query("PRAGMA table_info(accounts)")
+
+
+def test_a_failed_import_puts_the_old_world_back(tmp_path):
+    from agent.worldimport import _put_back
+
+    live, retired = tmp_path / "world", tmp_path / "world.replaced-20260101"
+    retired.mkdir()
+    (retired / "level.dat").write_text("the old world", encoding="utf-8")
+    live.mkdir()
+    (live / "half.dat").write_text("half written", encoding="utf-8")
+    gone = tmp_path / "world_nether.replaced-20260101"  # already back
+    (tmp_path / "world_the_end.replaced-20260101").mkdir()  # nothing was written yet
+    _put_back(
+        tmp_path, [str(retired), str(gone), str(tmp_path / "world_the_end.replaced-20260101")]
+    )
+    assert [p.name for p in live.iterdir()] == ["level.dat"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["world", "world_the_end"]

@@ -34,7 +34,8 @@ import yaml
 
 from . import downtime
 from .events import Event
-from .safechange import SafeChange, run_safe_change
+from .files import write_file
+from .safechange import SafeChange, safe_change_job
 from .security.paths import PathSafetyError, assert_not_symlink, safe_filename, safe_join
 
 if TYPE_CHECKING:
@@ -386,12 +387,7 @@ async def save(
         return {"nothing_changed": True, "path": rel, "running": ctx.server.running}
 
     async def change(job: JobHandle | None) -> dict[str, Any]:
-        def write() -> None:
-            temp = path.with_name(f".{path.name}.part")
-            temp.write_bytes(raw)
-            os.replace(temp, path)
-
-        await asyncio.to_thread(write)
+        await asyncio.to_thread(write_file, path, raw)
         return {"path": rel}
 
     async def check_written(result: dict[str, Any]) -> tuple[bool, str]:
@@ -407,17 +403,7 @@ async def save(
         backup_includes=[rel],
     )
 
-    async def run(job: JobHandle | None) -> dict[str, Any]:
-        return await run_safe_change(ctx.server, ctx.backups, plan, job=job, user=user)
-
-    _, outcome = await ctx.core.jobs.run(
-        "config_file",
-        f"Changing {rel} on {ctx.name}",
-        run,
-        server_id=ctx.server_id,
-        risky=True,
-        user=user,
-    )
+    _, outcome = await safe_change_job(ctx, "config_file", plan, user)
     downtime.mark(ctx, "files")
     await ctx.bus.publish(
         Event(

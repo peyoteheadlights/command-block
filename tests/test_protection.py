@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from agent import notes, ports, protection, watchers
+from agent import internet, notes, ports, protection, watchers
 from agent.main import create_app
 from agent.protection import Facts, flag_look_alikes, fractureiser_check, lines
 from agent.security import permissions as P
@@ -427,7 +427,9 @@ def test_new_names_saying_the_same_line_turn_the_whitelist_on(agent):
     assert found[0]["message"].startswith("5 new names")
 
 
-def test_the_router_hooks_run_on_start_and_stop_and_the_big_attack_button(agent, monkeypatch):
+def test_the_router_port_opens_and_closes_on_start_and_stop_and_the_big_attack_button(
+    agent, monkeypatch
+):
     calls = []
 
     async def opened(ctx):
@@ -440,9 +442,9 @@ def test_the_router_hooks_run_on_start_and_stop_and_the_big_attack_button(agent,
     async def closed(ctx):
         calls.append("close")
 
-    monkeypatch.setattr(
-        protection, "ROUTER", protection.RouterHooks(open=opened, close=closed, outside_test=tested)
-    )
+    monkeypatch.setattr(internet, "open_port", opened)
+    monkeypatch.setattr(internet, "close_port", closed)
+    monkeypatch.setattr(internet, "outside_test", tested)
     start(agent)
     wait_for(lambda: calls[:2] == ["open", "test"])
     response = fix(agent, "stop_and_close")

@@ -6,6 +6,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from ...quests import Kind
+
 
 class OneTimeSignInRequest(BaseModel):
     code: str = Field(max_length=128)
@@ -841,27 +843,7 @@ class QuestReward(BaseModel):
 class NewQuest(BaseModel):
     title: str = Field(max_length=200)
     details: str = Field("", max_length=600)
-    kind: Literal[
-        "stat",
-        "advancement",
-        "playtime",
-        "joins",
-        "items",
-        "approval",
-        "streak",
-        "bounty",
-        "boss",
-        "event",
-        "card",
-        "job",
-        "claims",
-        "sales",
-        "town",
-        "skill",
-        "spells",
-        "npc",
-        "dungeon",
-    ]
+    kind: Kind
     goal: str = Field("", max_length=100)
     count: int = Field(1, ge=1, le=100_000)
     repeat: Literal["once", "daily", "weekly", "monthly", "yearly"] = "once"

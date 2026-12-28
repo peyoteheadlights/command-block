@@ -46,6 +46,7 @@ from typing import TYPE_CHECKING, Any
 
 from .. import downloads
 from ..downloads import DownloadError, FileSpec
+from ..files import file_hash, read_json, write_file
 from ..security.paths import PathSafetyError, check_archive_member, zip_member_is_symlink
 
 if TYPE_CHECKING:
@@ -163,11 +164,7 @@ async def latest() -> tuple[str, str]:
 
 
 def _index(root: Path) -> dict[str, Any]:
-    try:
-        data = json.loads((root / INDEX).read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    return read_json(root / INDEX) or {}
 
 
 def kept_versions(root: Path | None = None) -> list[dict[str, Any]]:
@@ -187,9 +184,7 @@ def kept_versions(root: Path | None = None) -> list[dict[str, Any]]:
 def _record_kept(root: Path, version: str, entry: dict[str, Any]) -> None:
     index = _index(root)
     index[version] = entry
-    temp = root / f".{INDEX}.part"
-    temp.write_text(json.dumps(index, indent=2), encoding="utf-8")
-    os.replace(temp, root / INDEX)
+    write_file(root / INDEX, json.dumps(index, indent=2))
 
 
 async def versions() -> tuple[list[Version], str | None]:
@@ -282,7 +277,7 @@ async def fetch(plan: Plan, job: JobHandle | None = None) -> dict[str, Any]:
         entry = _index(root).get(plan.minecraft) or {}
         if not archive.is_file():
             raise BedrockError(f"The kept copy of Bedrock {plan.minecraft} is no longer there.")
-        sha256 = await asyncio.to_thread(_sha256, archive)
+        sha256 = await asyncio.to_thread(file_hash, archive)
         if entry.get("sha256") and entry["sha256"] != sha256:
             raise BedrockError(
                 f"The kept copy of Bedrock {plan.minecraft} has changed since it was "
@@ -318,16 +313,6 @@ async def fetch(plan: Plan, job: JobHandle | None = None) -> dict[str, Any]:
         # log and the result: Mojang changed the file, or it was damaged.
         "matches_earlier": None if not earlier else earlier == fetched.sha256,
     }
-
-
-def _sha256(path: Path) -> str:
-    import hashlib
-
-    digest = hashlib.sha256()
-    with open(path, "rb") as fh:
-        while chunk := fh.read(1024 * 1024):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 # ----------------------------------------------------------------------

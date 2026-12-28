@@ -27,6 +27,7 @@ from typing import Any
 import yaml
 
 from . import appinfo
+from .files import read_json
 
 # --------------------------------------------------------------------------
 # Typed sections. Each field's default here is the only default anywhere:
@@ -293,7 +294,6 @@ class TlsSettings(Section):
     hsts_max_age: int = 31536000
     hsts_include_subdomains: bool = False
     expiry_warn_days: float = 14
-    expiry_critical_days: float = 3
     check_interval_hours: float = 6
 
 
@@ -374,7 +374,6 @@ class ModSettings(Section):
     modrinth_sign_in: str = "https://europe-west1-command-block-d4526.cloudfunctions.net/modrinth"
     user_agent: str = "command-block (self-hosted)"
     backup_before_install: bool = True
-    auto_stop_for_install: bool = False
     update_check_hours: float = 12
     # Update hold: a version out for fewer days than this is left out of
     # Update all and the update notices (0 to 14, 0 is no hold).
@@ -479,8 +478,6 @@ class NotificationSettings(Section):
 class LoggingSettings(Section):
     directory: str = "logs"
     level: str = "INFO"
-    max_bytes: int = 5_000_000
-    backup_count: int = 7
 
 
 @dataclass(frozen=True)
@@ -1068,13 +1065,7 @@ class Config:
         does not exist yet.
         """
         if self._layout is None:
-            layout: dict[str, Any] | None = None
-            try:
-                loaded = json.loads(self.layout_path.read_text(encoding="utf-8"))
-                if isinstance(loaded, dict):
-                    layout = loaded
-            except (OSError, ValueError):
-                layout = None
+            layout = read_json(self.layout_path)
             if layout is None:
                 existing = (self.data_dir / self.paths.database).is_file()
                 layout = {

@@ -43,7 +43,12 @@ import yaml
 from . import __version__
 from .config import SECRET_ENV_KEYS
 from .minecraft.properties import FILENAME, PropertiesFile, world_folders
-from .security.paths import check_archive_member, directory_size, zip_member_is_symlink
+from .security.paths import (
+    check_archive_member,
+    directory_size,
+    extract_member,
+    zip_member_is_symlink,
+)
 
 FORMAT = 1
 FOLDER = "exports"
@@ -451,11 +456,7 @@ def _extract_prefix(zf: zipfile.ZipFile, prefix: str, target: Path) -> int:
         if not info.filename.startswith(prefix) or info.is_dir():
             continue
         relative = info.filename[len(prefix) :]
-        destination = check_archive_member(target, relative, zip_member_is_symlink(info))
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        with zf.open(info) as src, open(destination, "wb") as out:
-            while chunk := src.read(1024 * 1024):
-                out.write(chunk)
+        extract_member(zf, info, target, relative)
         written += 1
     return written
 
@@ -549,11 +550,7 @@ def import_all(  # noqa: C901
                 member = f"backups/{entry['id']}/{name}"
                 if member not in zf.namelist():
                     continue
-                destination = check_archive_member(folder, name)
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                with zf.open(member) as src, open(destination, "wb") as out:
-                    while chunk := src.read(1024 * 1024):
-                        out.write(chunk)
+                destination = extract_member(zf, zf.getinfo(member), folder, name)
                 _insert(db, "backups", {**row, "path": str(destination)})
                 backups += 1
         helpers = 0

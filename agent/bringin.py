@@ -42,6 +42,7 @@ from .security.paths import (
     assert_not_symlink,
     check_archive_member,
     check_new_server_folder,
+    extract_member,
     is_inside,
     zip_member_is_symlink,
 )
@@ -358,11 +359,7 @@ def _unzip(path: Path, target: Path, advance) -> list[tuple[Path, str, int]]:
     with zipfile.ZipFile(path) as zf:
         for info in files:
             relative = info.filename[len(prefix) :]
-            destination = check_archive_member(target, relative)
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            # zipfile never gives more than the size the entry declares.
-            with zf.open(info) as src, open(destination, "wb") as dst:
-                shutil.copyfileobj(src, dst, 1024 * 1024)
+            destination = extract_member(zf, info, target, relative)
             advance(info.file_size)
             written.append((destination, relative, info.file_size))
     return written

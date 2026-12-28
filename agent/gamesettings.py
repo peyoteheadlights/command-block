@@ -19,7 +19,6 @@ effect after a restart, and offers one.
 from __future__ import annotations
 
 import asyncio
-import os
 import struct
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -28,9 +27,10 @@ import yaml
 
 from . import downtime
 from .events import Event
+from .files import write_file
 from .minecraft import properties
 from .ports import is_free
-from .safechange import SafeChange, run_safe_change
+from .safechange import SafeChange, safe_change_job
 
 if TYPE_CHECKING:
     from .core import ServerContext
@@ -180,9 +180,7 @@ async def save_icon(ctx: ServerContext, data: bytes | None, user: str = "system"
             if data is None:
                 path.unlink(missing_ok=True)
                 return
-            temporary = path.with_name(ICON + ".tmp")
-            temporary.write_bytes(data)
-            os.replace(temporary, path)
+            write_file(path, data)
 
         await asyncio.to_thread(write)
         return {}
@@ -201,12 +199,7 @@ async def save_icon(ctx: ServerContext, data: bytes | None, user: str = "system"
         backup_includes=[ICON],
     )
 
-    async def run(job: JobHandle | None) -> dict[str, Any]:
-        return await run_safe_change(ctx.server, ctx.backups, plan, job=job, user=user)
-
-    _, outcome = await ctx.core.jobs.run(
-        "server_icon", f"{title} on {ctx.name}", run, server_id=ctx.server_id, risky=True, user=user
-    )
+    _, outcome = await safe_change_job(ctx, "server_icon", plan, user)
     downtime.mark(ctx, "icon")
     return {
         "ok": True,
@@ -368,17 +361,7 @@ async def write_properties(
         backup_includes=[properties.FILENAME],
     )
 
-    async def run(job: JobHandle | None) -> dict[str, Any]:
-        return await run_safe_change(ctx.server, ctx.backups, plan, job=job, user=user)
-
-    _, outcome = await ctx.core.jobs.run(
-        "game_settings",
-        f"{title} on {ctx.name}",
-        run,
-        server_id=ctx.server_id,
-        risky=True,
-        user=user,
-    )
+    _, outcome = await safe_change_job(ctx, "game_settings", plan, user)
     _follow(ctx, edited.values())
     await apply_live(ctx, changed)
     ctx.core.db.audit(
@@ -475,9 +458,7 @@ def write_yaml(path: Path, pairs: tuple[tuple[str, Any], ...]) -> None:
                 node[part] = {}
             node = node[part]
         node[last] = value
-    temp = path.with_name(f".{path.name}.part")
-    temp.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
-    os.replace(temp, path)
+    write_file(path, yaml.safe_dump(data, sort_keys=False))
 
 
 def read_yaml(path: Path, dotted: str) -> Any:
@@ -547,17 +528,7 @@ async def set_yaml(
         undo_scope=[name],
     )
 
-    async def run(job: JobHandle | None) -> dict[str, Any]:
-        return await run_safe_change(ctx.server, ctx.backups, plan, job=job, user=user)
-
-    _, outcome = await ctx.core.jobs.run(
-        "game_settings",
-        f"{title} on {ctx.name}",
-        run,
-        server_id=ctx.server_id,
-        risky=True,
-        user=user,
-    )
+    _, outcome = await safe_change_job(ctx, "game_settings", plan, user)
     return {
         "changed": {name: title},
         "keys": [dotted for dotted, _ in pairs],

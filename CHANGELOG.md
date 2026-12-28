@@ -156,6 +156,11 @@ at `/api/version` and only goes up for those changes.
 - `/api/updates` and its `check`, `preflight` and `install` actions.
 - `/api/push` and its routes (the old browser alerts) are
   deprecated and answer 410 Gone.
+- Deprecated, because neither app uses them: `GET /api/info`,
+  `GET /api/logs/download`, `GET /api/mods/check`,
+  `GET /api/players/sessions`, `GET /api/security/tls`,
+  `GET|POST /api/bedrock/terms` and `GET /api/bedrock/versions`. They still
+  answer as before.
 - The main phone routes now describe their answers in `/api/openapi.json`.
   A route or field is only removed after it has been marked deprecated for a
   release.
