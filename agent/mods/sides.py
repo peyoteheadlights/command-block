@@ -54,7 +54,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .. import downloads, serveruser
-from ..files import file_hash, write_file
+from ..files import file_hash, read_json, write_file
 from ..minecraft.properties import FormError
 from ..security.auth import AuthError
 from ..security.paths import assert_not_symlink, is_inside, safe_filename, safe_join
@@ -100,12 +100,7 @@ def _keys(mod: ModInfo) -> tuple[str, str]:
 def read_marks(config: Any) -> dict[str, str]:
     """The owner's marks. The file sits in the server folder, so it is read
     strictly: a key that isn't text or a value that isn't a side is left out."""
-    try:
-        data = json.loads((config.server_dir / MARKS_FILE).read_text("utf-8"))
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(data, dict):
-        return {}
+    data = read_json(config.server_dir / MARKS_FILE) or {}
     return {k: v for k, v in data.items() if isinstance(k, str) and len(k) <= 300 and v in SIDES}
 
 

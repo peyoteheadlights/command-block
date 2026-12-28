@@ -42,6 +42,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ..files import read_json
+
 log = logging.getLogger("msc.auth")
 
 # OWASP's Password Storage Cheat Sheet figure for PBKDF2-HMAC-SHA256, the
@@ -669,10 +671,7 @@ class AuthManager:
         checks the request came from this PC."""
         self.login_rate.check(f"login:{source_ip or 'unknown'}")
         path = self.config.data_dir / ONE_TIME_FILE
-        try:
-            saved = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            saved = {}
+        saved = read_json(path) or {}
         given = token_hash(code or "")
         if not hmac.compare_digest(str(saved.get("hash") or ""), given):
             self.db.audit("login_failed", user="one-time code", source_ip=source_ip)

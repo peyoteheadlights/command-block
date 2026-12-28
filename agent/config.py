@@ -27,6 +27,7 @@ from typing import Any
 import yaml
 
 from . import appinfo
+from .files import read_json
 
 # --------------------------------------------------------------------------
 # Typed sections. Each field's default here is the only default anywhere:
@@ -1064,13 +1065,7 @@ class Config:
         does not exist yet.
         """
         if self._layout is None:
-            layout: dict[str, Any] | None = None
-            try:
-                loaded = json.loads(self.layout_path.read_text(encoding="utf-8"))
-                if isinstance(loaded, dict):
-                    layout = loaded
-            except (OSError, ValueError):
-                layout = None
+            layout = read_json(self.layout_path)
             if layout is None:
                 existing = (self.data_dir / self.paths.database).is_file()
                 layout = {

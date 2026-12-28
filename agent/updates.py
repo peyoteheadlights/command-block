@@ -56,6 +56,7 @@ from typing import Any
 
 from . import __version__, appinfo, downloads, signing
 from .events import Event
+from .files import read_json
 from .tasks import repeat
 from .winproc import NO_WINDOW
 
@@ -235,9 +236,8 @@ class Updater:
         return self.core.config
 
     def last_result(self) -> dict[str, Any] | None:
-        try:
-            data = json.loads((updates_dir(self.config) / RESULT_FILE).read_text("utf-8"))
-        except (OSError, ValueError):
+        data = read_json(updates_dir(self.config) / RESULT_FILE)
+        if data is None:
             return None
         keep = (
             "ok",

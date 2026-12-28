@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import modpack
 from .events import Event
-from .files import file_hash, write_file
+from .files import file_hash, read_json, write_file
 from .mods.jarinfo import DISABLED_SUFFIX
 from .mods.sides import from_pack
 from .security.paths import EXECUTABLE_EXTENSIONS, PathSafetyError, check_archive_member
@@ -80,10 +80,7 @@ def origin(site: str, version: dict[str, Any]) -> dict[str, Any]:
 def read_link(ctx: ServerContext) -> dict[str, Any] | None:
     """The server's link, or None. The file sits in the server folder, so
     it is read strictly: anything odd counts as not linked."""
-    try:
-        data = json.loads((ctx.config.server_dir / LINK_FILE).read_text("utf-8"))
-    except (OSError, ValueError):
-        return None
+    data = read_json(ctx.config.server_dir / LINK_FILE)
     return data if _valid(data) else None
 
 

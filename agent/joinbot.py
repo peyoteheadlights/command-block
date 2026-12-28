@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Any
 
 from .downloads import DownloadError, FileSpec, download
+from .files import read_json
 from .security.paths import check_archive_member
 
 log = logging.getLogger("msc.joinbot")
@@ -157,10 +158,7 @@ def node_path(folder: Path) -> Path | None:
 
 def ready(folder: Path) -> bool:
     """Everything is there, for this Node.js and this lock file."""
-    try:
-        stamp = json.loads((folder / "ready.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return False
+    stamp = read_json(folder / "ready.json")
     return stamp == {"node": NODE_VERSION, "lock": _lock_hash()} and (folder / "node.exe").is_file()
 
 

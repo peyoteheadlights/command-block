@@ -46,7 +46,7 @@ from typing import TYPE_CHECKING, Any
 
 from .. import downloads
 from ..downloads import DownloadError, FileSpec
-from ..files import file_hash, write_file
+from ..files import file_hash, read_json, write_file
 from ..security.paths import PathSafetyError, check_archive_member, zip_member_is_symlink
 
 if TYPE_CHECKING:
@@ -164,11 +164,7 @@ async def latest() -> tuple[str, str]:
 
 
 def _index(root: Path) -> dict[str, Any]:
-    try:
-        data = json.loads((root / INDEX).read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    return read_json(root / INDEX) or {}
 
 
 def kept_versions(root: Path | None = None) -> list[dict[str, Any]]:

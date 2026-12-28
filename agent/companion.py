@@ -28,7 +28,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .files import write_file
+from .files import read_json, write_file
 from .security.paths import is_inside
 
 log = logging.getLogger("msc.companion")
@@ -148,9 +148,8 @@ def relink(server_dir: Path, content: str | None, made: dict[str, Any], link: st
     target = server_dir / relative if relative else None
     if target is None or not target.is_file() or not is_inside(server_dir, target.parent):
         return
-    try:
-        data = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    data = read_json(target)
+    if data is None:
         return  # a file we can't read is left for the next make to replace
     chat_line = made.get("chat_line") or {"on": True, "text": CHAT_LINE_DEFAULT}
     data["download_link"] = link

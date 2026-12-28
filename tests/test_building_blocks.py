@@ -9,7 +9,7 @@ import pytest
 from agent.core import AgentCore
 from agent.database.db import Database
 from agent.events import Event, EventBus
-from agent.files import write_file
+from agent.files import read_json, write_file
 from agent.jobs import JobConflict, JobTracker
 from agent.notifications.dispatcher import Notifier
 from agent.ports import game_port, read_properties_port
@@ -403,3 +403,13 @@ def test_a_save_that_fails_keeps_the_old_file_and_leaves_nothing_behind(tmp_path
         write_file(target, "new")
     assert [p.name for p in tmp_path.iterdir()] == ["list.json"]
     assert target.read_text("utf-8") == "old"
+
+
+def test_a_json_file_that_is_missing_cut_off_or_not_an_object_reads_as_nothing(tmp_path):
+    target = tmp_path / "list.json"
+    assert read_json(target) is None
+    for broken in (b'{"a": 1', b"[1, 2]", b"\xff\xfe"):
+        target.write_bytes(broken)
+        assert read_json(target) is None
+    target.write_bytes(b'{"a": 1}')
+    assert read_json(target) == {"a": 1}

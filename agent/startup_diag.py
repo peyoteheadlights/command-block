@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from . import appinfo
+from .files import read_json
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 # MCSC_STARTUP_LOG_DIR exists so the test suite can write somewhere disposable
@@ -217,10 +218,7 @@ def install_excepthook() -> None:
 
 
 def read_last() -> dict[str, Any] | None:
-    try:
-        return json.loads(LAST_STARTUP.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    return read_json(LAST_STARTUP)
 
 
 def tail(lines: int = 40) -> list[dict[str, Any]]:

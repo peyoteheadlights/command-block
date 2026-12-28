@@ -52,7 +52,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .files import file_hash
+from .files import file_hash, read_json
 
 log = logging.getLogger("msc.datafolder")
 
@@ -151,11 +151,7 @@ def _free_bytes(path: Path) -> int | None:
 
 
 def _read_record(target: Path) -> dict[str, Any] | None:
-    try:
-        data = json.loads((target / RECORD_FILE).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    return data if isinstance(data, dict) else None
+    return read_json(target / RECORD_FILE)
 
 
 def plan_move(config) -> MovePlan:

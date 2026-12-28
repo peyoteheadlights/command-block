@@ -26,7 +26,7 @@ from typing import Any
 
 from . import downloads
 from .downloads import DownloadError
-from .files import write_file
+from .files import read_json, write_file
 
 log = logging.getLogger("msc.savedlists")
 
@@ -81,11 +81,8 @@ def save(key: str, data: Any) -> None:
 
 def load(key: str) -> tuple[Any, float] | None:
     """The saved answer for ``key`` and when it was read, or None."""
-    try:
-        saved = json.loads(_path(key).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if not isinstance(saved, dict) or saved.get("key") != key:
+    saved = read_json(_path(key))
+    if saved is None or saved.get("key") != key:
         return None
     return saved.get("data"), float(saved.get("saved_at") or 0)
 

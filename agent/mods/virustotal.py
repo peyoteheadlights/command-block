@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import downloads
-from ..files import write_file
+from ..files import read_json, write_file
 from ..security.records import read_secrets, write_secrets
 
 NAME = "VirusTotal"
@@ -162,12 +162,7 @@ class VirusTotal:
         return self.data_dir / STATE_FILE
 
     def state(self) -> dict[str, Any]:
-        try:
-            saved = json.loads(self.state_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            saved = {}
-        if not isinstance(saved, dict):
-            saved = {}
+        saved = read_json(self.state_path) or {}
         today = time.strftime("%Y-%m-%d", time.gmtime())
         used = saved.get("used")
         if saved.get("day") != today or not isinstance(used, dict):

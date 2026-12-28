@@ -27,6 +27,7 @@ import zipfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from .files import read_json
 from .minecraft.properties import world_folders
 from .security.paths import directory_size, safe_join
 
@@ -199,10 +200,7 @@ def remove(ctx: ServerContext, paths: list[str], user: str = "system") -> dict[s
 
 
 def _manifest(batch: Path) -> dict[str, Any]:
-    try:
-        return json.loads((batch / MANIFEST).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    return read_json(batch / MANIFEST) or {}
 
 
 def batches(ctx: ServerContext) -> list[dict[str, Any]]:

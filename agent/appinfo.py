@@ -17,11 +17,12 @@ it before anything else is imported.
 
 from __future__ import annotations
 
-import json
 import os
 import sys
 from pathlib import Path
 from typing import Any
+
+from .files import read_json
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 INSTALL_RECORD = "install.json"
@@ -55,12 +56,8 @@ def program_dir() -> Path:
 def install_record(folder: Path | None = None) -> dict[str, Any] | None:
     """What the installer recorded about this copy, or None for a project
     folder. Never raises: a broken record reads as no record."""
-    path = (folder or program_dir()) / INSTALL_RECORD
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    return data if isinstance(data, dict) and data.get("data_root") else None
+    data = read_json((folder or program_dir()) / INSTALL_RECORD)
+    return data if data and data.get("data_root") else None
 
 
 def installed() -> bool:

@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from . import appinfo
+from .files import read_json
 
 RECORD = "old-copy.json"
 OFFER_AFTER_DAYS = 7
@@ -80,11 +81,8 @@ def _record_path(config) -> Path:
 
 
 def read(config) -> dict[str, Any] | None:
-    try:
-        data = json.loads(_record_path(config).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if not isinstance(data, dict) or not data.get("path") or data.get("removed_at"):
+    data = read_json(_record_path(config))
+    if data is None or not data.get("path") or data.get("removed_at"):
         return None
     return data
 

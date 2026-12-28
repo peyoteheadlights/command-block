@@ -28,7 +28,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ..files import file_hash, write_file
+from ..files import file_hash, read_json, write_file
 from ..security.paths import PathSafetyError, assert_not_symlink, assert_not_system, is_inside
 
 if TYPE_CHECKING:
@@ -230,11 +230,9 @@ def read_about(folder: Path) -> dict[str, Any]:
     try:
         if path.is_symlink() or path.stat().st_size > MAX_ABOUT:
             return {}
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except OSError:
         return {}
-    if not isinstance(data, dict):
-        return {}
+    data = read_json(path) or {}
     return {
         k: str(v)[:80]
         for k, v in data.items()

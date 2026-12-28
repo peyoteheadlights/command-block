@@ -49,7 +49,7 @@ from typing import Any
 
 from .. import downloads
 from ..events import Event
-from ..files import file_hash, write_file
+from ..files import file_hash, read_json, write_file
 from ..security import antivirus
 from ..security.paths import is_inside
 from . import scanprograms, virustotal
@@ -302,11 +302,8 @@ class DeepScanner:
         return Path(self.ctx.config.data_dir) / "deepscan"
 
     def forge_info(self) -> dict[str, Any] | None:
-        try:
-            info = json.loads((self.forge_dir / FORGE_INFO).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
-        if not isinstance(info, dict) or not isinstance(info.get("at"), (int, float)):
+        info = read_json(self.forge_dir / FORGE_INFO)
+        if info is None or not isinstance(info.get("at"), (int, float)):
             return None
         return info if (self.forge_dir / FORGE_FILE).is_file() else None
 

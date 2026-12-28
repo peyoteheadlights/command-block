@@ -27,7 +27,7 @@ from typing import Any
 
 import httpx
 
-from .files import write_file
+from .files import read_json, write_file
 from .security.certs import secure_directory
 
 API = "https://api.tailscale.com/api/v2"
@@ -50,10 +50,7 @@ def key_path(config) -> Path:
 
 
 def load(config) -> dict[str, Any] | None:
-    try:
-        return json.loads(key_path(config).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    return read_json(key_path(config))
 
 
 def state(config) -> dict[str, Any]:
