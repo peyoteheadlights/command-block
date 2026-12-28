@@ -7,12 +7,10 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 
-from ...security.auth import Principal
-from ...security.permissions import AGENT_START, PC_SETTINGS, require
 from ...wake import WakeRefused
-from ..deps import audit, get_core
+from ..deps import CanChangePcSettings, CanStartAgent, Core, audit
 from ..responses import WakeDevice, WakeKey, WakeKeys, WakeSetup
 from .models import WakeHelperRequest, WakeSetupRequest
 
@@ -24,15 +22,13 @@ def _refused(exc: WakeRefused) -> HTTPException:
 
 
 @router.get("/wake", response_model=WakeDevice)
-async def wake_info(principal: Principal = Depends(require(AGENT_START)), core=Depends(get_core)):
+async def wake_info(principal: CanStartAgent, core: Core):
     """What this device keeps to wake the PC once it sleeps."""
     return core.wake.for_device(principal.token_hash)
 
 
 @router.post("/wake/key", response_model=WakeKey)
-async def wake_key(
-    request: Request, principal: Principal = Depends(require(AGENT_START)), core=Depends(get_core)
-):
+async def wake_key(request: Request, principal: CanStartAgent, core: Core):
     """A new wake key for this device (the old one stops working). Shown
     once: only its hash is kept."""
     try:
@@ -44,16 +40,13 @@ async def wake_key(
 
 
 @router.get("/wake/setup", response_model=WakeSetup)
-async def wake_setup(principal: Principal = Depends(require(PC_SETTINGS)), core=Depends(get_core)):
+async def wake_setup(principal: CanChangePcSettings, core: Core):
     return await asyncio.to_thread(core.wake.setup)
 
 
 @router.put("/wake/setup", response_model=WakeSetup)
 async def change_wake_setup(
-    payload: WakeSetupRequest,
-    request: Request,
-    principal: Principal = Depends(require(PC_SETTINGS)),
-    core=Depends(get_core),
+    payload: WakeSetupRequest, request: Request, principal: CanChangePcSettings, core: Core
 ):
     """Turn it on (after the cable check) or off, or save the router's wake page."""
     try:
@@ -72,7 +65,7 @@ async def change_wake_setup(
 
 
 @router.post("/wake/try", response_model=WakeSetup)
-async def wake_try(principal: Principal = Depends(require(PC_SETTINGS)), core=Depends(get_core)):
+async def wake_try(principal: CanChangePcSettings, core: Core):
     """Ends the setup: the agent marks "Tested, worked" once it wakes."""
     try:
         return core.wake.try_it()
@@ -82,10 +75,7 @@ async def wake_try(principal: Principal = Depends(require(PC_SETTINGS)), core=De
 
 @router.put("/wake/helper", response_model=WakeSetup)
 async def wake_helper(
-    payload: WakeHelperRequest,
-    request: Request,
-    principal: Principal = Depends(require(PC_SETTINGS)),
-    core=Depends(get_core),
+    payload: WakeHelperRequest, request: Request, principal: CanChangePcSettings, core: Core
 ):
     """This sign-in's PC becomes the helping PC ("Help wake <PC>")."""
     try:
@@ -98,10 +88,7 @@ async def wake_helper(
 
 @router.delete("/wake/helper", response_model=WakeSetup)
 async def wake_helper_off(
-    request: Request,
-    mine: bool = False,
-    principal: Principal = Depends(require(PC_SETTINGS)),
-    core=Depends(get_core),
+    request: Request, principal: CanChangePcSettings, core: Core, mine: bool = False
 ):
     """Nobody helps wake the PC any more. ``mine``: only if the PC asking is
     the one helping now."""
@@ -110,7 +97,7 @@ async def wake_helper_off(
 
 
 @router.get("/wake/keys", response_model=WakeKeys)
-async def wake_keys(principal: Principal = Depends(require(PC_SETTINGS)), core=Depends(get_core)):
+async def wake_keys(principal: CanChangePcSettings, core: Core):
     """The helping PC's list: the recorded PC and the valid key hashes. Only
     the helping PC's own sign-in gets it."""
     helper = core.wake.helper()

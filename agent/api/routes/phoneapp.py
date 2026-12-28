@@ -13,12 +13,12 @@ from __future__ import annotations
 import asyncio
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 
 from ...notifications import apns, fcm
 from ...security.auth import Principal
-from ...security.permissions import ACCOUNT, SERVER_VIEW, can_see_server, may_get_alert, require
-from ..deps import audit, get_core
+from ...security.permissions import can_see_server, may_get_alert
+from ..deps import CanUseAccount, CanViewServer, Core, audit
 from ..responses import AlertsRead, AppAlerts, AppPhone, DeviceAlerts
 from .models import AlertsReadRequest, AppPhoneRequest, DeviceAlertsRequest
 
@@ -27,10 +27,10 @@ router = APIRouter()
 
 @router.get("/alerts", response_model=AppAlerts)
 async def alerts(
+    principal: CanViewServer,
+    core: Core,
     after: int | None = Query(None, ge=0, description="Only alerts newer than this id"),
     limit: int = Query(50, ge=1, le=200),
-    principal: Principal = Depends(require(SERVER_VIEW)),
-    core=Depends(get_core),
 ):
     """Alerts newer than ``after``, oldest first.
 
@@ -70,11 +70,7 @@ async def alerts(
 
 
 @router.post("/alerts/read", response_model=AlertsRead)
-async def mark_alerts_read(
-    payload: AlertsReadRequest,
-    principal: Principal = Depends(require(ACCOUNT)),
-    core=Depends(get_core),
-):
+async def mark_alerts_read(payload: AlertsReadRequest, principal: CanUseAccount, core: Core):
     """This account has read every alert up to ``up_to`` (never past the newest)."""
     newest = core.notifier.newest_alert()
     return {"read_up_to": core.auth.mark_alerts_read(principal.user, min(payload.up_to, newest))}
@@ -92,9 +88,9 @@ async def _phone_state(core, principal: Principal, platform: str = "android") ->
 
 @router.get("/app/phone", response_model=AppPhone)
 async def phone(
+    principal: CanUseAccount,
+    core: Core,
     platform: Literal["android", "ios"] = Query("android", description="Which push service"),
-    principal: Principal = Depends(require(ACCOUNT)),
-    core=Depends(get_core),
 ):
     """Whether this PC can send lock-screen alerts to this kind of phone,
     and whether this phone's sign-in has a push address registered."""
@@ -103,10 +99,7 @@ async def phone(
 
 @router.put("/app/phone", response_model=AppPhone)
 async def register_phone(
-    payload: AppPhoneRequest,
-    request: Request,
-    principal: Principal = Depends(require(ACCOUNT)),
-    core=Depends(get_core),
+    payload: AppPhoneRequest, request: Request, principal: CanUseAccount, core: Core
 ):
     """Remember this phone's push address for this sign-in. It is forgotten
     when the sign-in ends, however it ends."""
@@ -131,9 +124,7 @@ async def register_phone(
 
 
 @router.delete("/app/phone", response_model=AppPhone)
-async def forget_phone(
-    request: Request, principal: Principal = Depends(require(ACCOUNT)), core=Depends(get_core)
-):
+async def forget_phone(request: Request, principal: CanUseAccount, core: Core):
     """Stop lock-screen alerts to this phone (the app's switch turned off)."""
     if principal.token_hash and fcm.forget_session(core.db, principal.token_hash):
         audit(core, request, "app_phone_forgotten")
@@ -152,17 +143,13 @@ def _device_alerts(core, principal: Principal) -> dict:
 
 
 @router.get("/account/alerts", response_model=DeviceAlerts)
-async def device_alerts(principal: Principal = Depends(require(ACCOUNT)), core=Depends(get_core)):
+async def device_alerts(principal: CanUseAccount, core: Core):
     """The alerts this device gets: the shared list, or its own choice."""
     return _device_alerts(core, principal)
 
 
 @router.put("/account/alerts", response_model=DeviceAlerts)
-async def choose_device_alerts(
-    payload: DeviceAlertsRequest,
-    principal: Principal = Depends(require(ACCOUNT)),
-    core=Depends(get_core),
-):
+async def choose_device_alerts(payload: DeviceAlertsRequest, principal: CanUseAccount, core: Core):
     """Follow the shared list again (own false), or pick this device's own."""
     if not principal.token_hash:
         raise HTTPException(status_code=400, detail="Sign in on the device to choose its alerts.")

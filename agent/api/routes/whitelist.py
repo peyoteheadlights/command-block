@@ -5,12 +5,10 @@ permission (players.manage), like Linked accounts."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Request
 
 from ... import whitelist
-from ...security.auth import Principal
-from ...security.permissions import PLAYERS_MANAGE, require
-from ..deps import audit, get_server
+from ..deps import CanManagePlayers, Server, audit
 from ..responses import WhitelistHelp
 from .models import AddressAnswer, WhitelistAnswer
 
@@ -27,9 +25,7 @@ def help_of(ctx, action=None) -> dict:
 
 
 @router.get("", response_model=WhitelistHelp)
-async def whitelist_help(
-    principal: Principal = Depends(require(PLAYERS_MANAGE)), ctx=Depends(get_server)
-):
+async def whitelist_help(principal: CanManagePlayers, ctx: Server):
     return help_of(ctx)
 
 
@@ -38,8 +34,8 @@ async def answer_form(
     form_id: int,
     payload: WhitelistAnswer,
     request: Request,
-    principal: Principal = Depends(require(PLAYERS_MANAGE)),
-    ctx=Depends(get_server),
+    principal: CanManagePlayers,
+    ctx: Server,
 ):
     """Approve sends the whitelist command ("Sent" until the console says so)."""
     form, pending = await ctx.core.whitelist.answer(ctx, form_id, payload.answer == "approve")
@@ -52,8 +48,8 @@ async def answer_address(
     address_id: int,
     payload: AddressAnswer,
     request: Request,
-    principal: Principal = Depends(require(PLAYERS_MANAGE)),
-    ctx=Depends(get_server),
+    principal: CanManagePlayers,
+    ctx: Server,
 ):
     """Allow adds the address to the IP whitelist add-on; Ignore stops asking."""
     found = ctx.core.whitelist
@@ -68,10 +64,7 @@ async def answer_address(
 
 @router.delete("/addresses/{address_id}", response_model=WhitelistHelp)
 async def remove_address(
-    address_id: int,
-    request: Request,
-    principal: Principal = Depends(require(PLAYERS_MANAGE)),
-    ctx=Depends(get_server),
+    address_id: int, request: Request, principal: CanManagePlayers, ctx: Server
 ):
     """Off the add-on's list (if it was allowed) and deleted."""
     await ctx.core.whitelist.drop(ctx, address_id)

@@ -7,30 +7,22 @@ is here too: same rules."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Request
 
-from ...security.auth import Principal
-from ...security.permissions import MICROSOFT_ACCOUNT, require
-from ..deps import audit, get_core
+from ..deps import CanUseMicrosoft, Core, audit
 from ..responses import HeadlessMcStatus, MicrosoftStatus
 
 router = APIRouter()
 
 
 @router.get("/microsoft", response_model=MicrosoftStatus)
-async def microsoft_status(
-    principal: Principal = Depends(require(MICROSOFT_ACCOUNT)), core=Depends(get_core)
-):
+async def microsoft_status(principal: CanUseMicrosoft, core: Core):
     """Signed in or not, the names, and the code while a sign-in waits for it."""
     return core.microsoft.status()
 
 
 @router.post("/microsoft/sign-in", response_model=MicrosoftStatus)
-async def microsoft_sign_in(
-    request: Request,
-    principal: Principal = Depends(require(MICROSOFT_ACCOUNT)),
-    core=Depends(get_core),
-):
+async def microsoft_sign_in(request: Request, principal: CanUseMicrosoft, core: Core):
     """Start a sign-in: answers with the code to type on Microsoft's page.
     Ask GET /microsoft until signed_in (or error)."""
     status = await core.microsoft.sign_in()
@@ -39,11 +31,7 @@ async def microsoft_sign_in(
 
 
 @router.post("/microsoft/sign-out", response_model=MicrosoftStatus)
-async def microsoft_sign_out(
-    request: Request,
-    principal: Principal = Depends(require(MICROSOFT_ACCOUNT)),
-    core=Depends(get_core),
-):
+async def microsoft_sign_out(request: Request, principal: CanUseMicrosoft, core: Core):
     """Forget the sign-in on this PC."""
     core.microsoft.sign_out()
     audit(core, request, "microsoft_sign_out")
@@ -51,19 +39,13 @@ async def microsoft_sign_out(
 
 
 @router.get("/headlessmc", response_model=HeadlessMcStatus)
-async def headlessmc_status(
-    principal: Principal = Depends(require(MICROSOFT_ACCOUNT)), core=Depends(get_core)
-):
+async def headlessmc_status(principal: CanUseMicrosoft, core: Core):
     """HeadlessMC signed in or not, its name, and the page while a sign-in waits."""
     return core.headlessmc.status()
 
 
 @router.post("/headlessmc/sign-in", response_model=HeadlessMcStatus)
-async def headlessmc_sign_in(
-    request: Request,
-    principal: Principal = Depends(require(MICROSOFT_ACCOUNT)),
-    core=Depends(get_core),
-):
+async def headlessmc_sign_in(request: Request, principal: CanUseMicrosoft, core: Core):
     """Start HeadlessMC's sign-in (it is downloaded first, the first time):
     answers with the page to open. Ask GET /headlessmc until signed_in."""
     status = await core.headlessmc.sign_in()
@@ -72,11 +54,7 @@ async def headlessmc_sign_in(
 
 
 @router.post("/headlessmc/sign-out", response_model=HeadlessMcStatus)
-async def headlessmc_sign_out(
-    request: Request,
-    principal: Principal = Depends(require(MICROSOFT_ACCOUNT)),
-    core=Depends(get_core),
-):
+async def headlessmc_sign_out(request: Request, principal: CanUseMicrosoft, core: Core):
     """Forget HeadlessMC's sign-in on this PC."""
     core.headlessmc.sign_out()
     audit(core, request, "headlessmc_sign_out")

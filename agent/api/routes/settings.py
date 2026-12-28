@@ -5,16 +5,14 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 
 from ... import serveruser
 from ...config import ConfigError
 from ...events import Event
 from ...minecraft.java import jvm_args_problem
 from ...mods import store
-from ...security.auth import Principal
-from ...security.permissions import PC_SETTINGS, require
-from ..deps import audit, get_core
+from ..deps import CanChangePcSettings, Core, audit
 from ..responses import (
     AlertHistory,
     MaintenanceSet,
@@ -58,9 +56,7 @@ SETTABLE_PREFIXES = (
 
 
 @router.get("/settings", response_model=SettingsView)
-async def get_settings(
-    principal: Principal = Depends(require(PC_SETTINGS)), core=Depends(get_core)
-):
+async def get_settings(principal: CanChangePcSettings, core: Core):
     """The PC's own settings, the owner's alone. A moderator's screens read
     each server's settings (/api/servers/{id}/settings) instead."""
     usage = await asyncio.to_thread(store.for_config(core.db, core.config).usage)
@@ -78,10 +74,7 @@ async def get_settings(
 
 @router.put("/settings", response_model=SettingsSaved)
 async def update_settings(
-    payload: SettingsRequest,
-    request: Request,
-    principal: Principal = Depends(require(PC_SETTINGS)),
-    core=Depends(get_core),
+    payload: SettingsRequest, request: Request, principal: CanChangePcSettings, core: Core
 ):
     applied, rejected = {}, {}
     for key, value in payload.updates.items():
@@ -126,9 +119,7 @@ _restarts: set[asyncio.Future] = set()
 
 
 @router.get("/settings/separate-windows-user", response_model=SeparateWindowsUser)
-async def separate_windows_user(
-    principal: Principal = Depends(require(PC_SETTINGS)), core=Depends(get_core)
-):
+async def separate_windows_user(principal: CanChangePcSettings, core: Core):
     return await asyncio.to_thread(serveruser.status, core.config)
 
 
@@ -136,8 +127,8 @@ async def separate_windows_user(
 async def set_separate_windows_user(
     payload: SeparateWindowsUserRequest,
     request: Request,
-    principal: Principal = Depends(require(PC_SETTINGS)),
-    core=Depends(get_core),
+    principal: CanChangePcSettings,
+    core: Core,
 ):
     """Called by the desktop app after the installer made (Turn on, Repair)
     the account, and before it removes it (Turn off). Running servers
@@ -216,10 +207,7 @@ def _log_failures(servers, results) -> list[str]:
 
 @router.post("/maintenance", response_model=MaintenanceSet)
 async def set_maintenance(
-    payload: MaintenanceRequest,
-    request: Request,
-    principal: Principal = Depends(require(PC_SETTINGS)),
-    core=Depends(get_core),
+    payload: MaintenanceRequest, request: Request, principal: CanChangePcSettings, core: Core
 ):
     result = core.set_maintenance(payload.enabled, user=principal.user)
     audit(core, request, "maintenance_mode", detail="on" if payload.enabled else "off")
@@ -228,10 +216,7 @@ async def set_maintenance(
 
 @router.post("/notifications/test", response_model=TestAlert)
 async def test_notification(
-    channel: str,
-    request: Request,
-    principal: Principal = Depends(require(PC_SETTINGS)),
-    core=Depends(get_core),
+    channel: str, request: Request, principal: CanChangePcSettings, core: Core
 ):
     try:
         result = await core.notifier.test(channel)
@@ -242,7 +227,5 @@ async def test_notification(
 
 
 @router.get("/notifications/history", response_model=AlertHistory)
-async def notification_history(
-    limit: int = 50, principal: Principal = Depends(require(PC_SETTINGS)), core=Depends(get_core)
-):
+async def notification_history(principal: CanChangePcSettings, core: Core, limit: int = 50):
     return {"history": core.notifier.history(max(1, min(limit, 200)))}

@@ -3,13 +3,11 @@ do with money stay away from moderators. No answer ever holds the key."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
 from ... import store
-from ...security.auth import Principal
-from ...security.permissions import SERVERS_MANAGE, require
-from ..deps import audit, get_server
+from ..deps import CanManageServers, Server, audit
 from ..responses import StoreChecked, StoreView
 
 router = APIRouter()
@@ -20,18 +18,13 @@ class StoreKey(BaseModel):
 
 
 @router.get("/store", response_model=StoreView)
-async def store_tab(
-    principal: Principal = Depends(require(SERVERS_MANAGE)), ctx=Depends(get_server)
-):
+async def store_tab(principal: CanManageServers, ctx: Server):
     return store.view(ctx)
 
 
 @router.post("/store/connect", response_model=StoreView)
 async def connect_store(
-    payload: StoreKey,
-    request: Request,
-    principal: Principal = Depends(require(SERVERS_MANAGE)),
-    ctx=Depends(get_server),
+    payload: StoreKey, request: Request, principal: CanManageServers, ctx: Server
 ):
     """Check the secret key with Tebex, then install the plugin and
     LuckPerms and make the Store ranks (backup first, one Undo)."""
@@ -41,11 +34,7 @@ async def connect_store(
 
 
 @router.post("/store/check", response_model=StoreChecked)
-async def check_store(
-    request: Request,
-    principal: Principal = Depends(require(SERVERS_MANAGE)),
-    ctx=Depends(get_server),
-):
+async def check_store(request: Request, principal: CanManageServers, ctx: Server):
     result = await store.check_store(ctx)
     audit(ctx, request, "store_check")
     return result

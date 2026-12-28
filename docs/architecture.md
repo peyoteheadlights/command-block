@@ -121,8 +121,8 @@ apps filter by the server being looked at.
   start refusals on a port or folder another running server uses, and free
   port suggestions.
 - **Permissions** (`agent/security/permissions.py`): every route declares the
-  permission it needs with `Depends(require(...))`, and a test checks none is
-  missing. Today every signed-in user has every permission; helper accounts
+  permission it needs through the type of its `principal` parameter, such as
+  `CanViewServer` (`agent/api/deps.py`), and a test checks none is missing. Today every signed-in user has every permission; helper accounts
   later only change `permissions_for`.
 - **Downloader** (`agent/downloads.py`): the one way anything is fetched.
   HTTPS only, an allow-list of official hosts re-checked on every redirect,

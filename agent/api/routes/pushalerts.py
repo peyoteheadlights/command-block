@@ -6,7 +6,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from ...security.permissions import PC_SETTINGS, SETTINGS_VIEW, require
+from ...security.permissions import PC_SETTINGS, SETTINGS_VIEW
+from ..deps import require
 
 router = APIRouter()
 

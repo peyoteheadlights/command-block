@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import time
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 
 from ... import API_VERSION
 from ...events import Event
@@ -17,16 +17,13 @@ from ...security.auth import (
     token_hash,
 )
 from ...security.permissions import (
-    ACCOUNT,
-    PC_SETTINGS,
     SERVER_PERMISSIONS,
     can_see_server,
     held_anywhere,
     legacy_names,
     on_server,
-    require,
 )
-from ..deps import audit, client_ip, get_core
+from ..deps import CanChangePcSettings, CanUseAccount, Core, audit, client_ip
 from ..responses import (
     DeviceList,
     Health,
@@ -54,7 +51,7 @@ router = APIRouter()
 
 
 @router.get("/health", response_model=Health)
-async def health(core=Depends(get_core)):
+async def health(core: Core):
     """Unauthenticated liveness probe. Deliberately reveals nothing."""
     return {
         "ok": True,
@@ -66,7 +63,7 @@ async def health(core=Depends(get_core)):
 
 
 @router.post("/auth/login", response_model=LoginResult)
-async def login(payload: LoginRequest, request: Request, core=Depends(get_core)):
+async def login(payload: LoginRequest, request: Request, core: Core):
     return core.auth.login(
         payload.username,
         payload.password,
@@ -80,7 +77,7 @@ async def login(payload: LoginRequest, request: Request, core=Depends(get_core))
 
 
 @router.post("/auth/once", response_model=LoginResult)
-async def sign_in_once(payload: OneTimeSignInRequest, request: Request, core=Depends(get_core)):
+async def sign_in_once(payload: OneTimeSignInRequest, request: Request, core: Core):
     """The installer's one-time sign-in for the desktop app on this PC. The
     address the connection really came from is checked, never a header."""
     here = request.client.host if request.client else ""
@@ -90,7 +87,7 @@ async def sign_in_once(payload: OneTimeSignInRequest, request: Request, core=Dep
 
 
 @router.post("/invite/check", response_model=InviteCheck)
-async def check_invite(payload: InviteCheckRequest, request: Request, core=Depends(get_core)):
+async def check_invite(payload: InviteCheckRequest, request: Request, core: Core):
     """Who an invite is for, before they choose a password. No sign-in: the
     invite is what lets them in. A wrong one counts as a failed sign-in."""
     try:
@@ -100,7 +97,7 @@ async def check_invite(payload: InviteCheckRequest, request: Request, core=Depen
 
 
 @router.post("/invite/accept", response_model=LoginResult)
-async def accept_invite(payload: InviteAcceptRequest, request: Request, core=Depends(get_core)):
+async def accept_invite(payload: InviteAcceptRequest, request: Request, core: Core):
     """Choose the password an invite is for, and sign this phone in."""
     ip = client_ip(request)
     try:
@@ -128,22 +125,20 @@ def _invite_problem(exc: InviteError) -> HTTPException:
 
 
 @router.post("/auth/logout", response_model=Ok)
-async def logout(principal: Principal = Depends(require(ACCOUNT)), core=Depends(get_core)):
+async def logout(principal: CanUseAccount, core: Core):
     core.auth.logout(principal)
     return {"ok": True}
 
 
 @router.post("/auth/rotate", response_model=Rotated)
-async def rotate(
-    request: Request, principal: Principal = Depends(require(ACCOUNT)), core=Depends(get_core)
-):
+async def rotate(request: Request, principal: CanUseAccount, core: Core):
     result = core.auth.rotate(principal, source_ip=client_ip(request))
     core.wake.session_moved(principal.token_hash, token_hash(result["token"]))
     return result
 
 
 @router.get("/sessions", response_model=DeviceList)
-async def devices(principal: Principal = Depends(require(ACCOUNT)), core=Depends(get_core)):
+async def devices(principal: CanUseAccount, core: Core):
     """Signed-in devices: the owner sees every account's, a helper their own."""
     return {
         "sessions": core.auth.devices(principal),
@@ -152,12 +147,7 @@ async def devices(principal: Principal = Depends(require(ACCOUNT)), core=Depends
 
 
 @router.delete("/sessions/{session_id}", response_model=Ok)
-async def sign_out_device(
-    session_id: str,
-    request: Request,
-    principal: Principal = Depends(require(ACCOUNT)),
-    core=Depends(get_core),
-):
+async def sign_out_device(session_id: str, request: Request, principal: CanUseAccount, core: Core):
     """Sign one device out. Its next request is refused."""
     result = core.auth.sign_out_device(principal, session_id)
     audit(core, request, "device_signed_out", target=result["user"], detail=result["label"])
@@ -165,7 +155,7 @@ async def sign_out_device(
 
 
 @router.get("/auth/me", response_model=Me)
-async def me(principal: Principal = Depends(require(ACCOUNT)), core=Depends(get_core)):
+async def me(principal: CanUseAccount, core: Core):
     held = held_anywhere(principal)
     seen = [sid for sid in core.servers if can_see_server(principal, sid)]
     access = principal.access
@@ -191,10 +181,7 @@ async def me(principal: Principal = Depends(require(ACCOUNT)), core=Depends(get_
 
 @router.post("/account/password", response_model=Ok)
 async def change_password(
-    payload: PasswordChangeRequest,
-    request: Request,
-    principal: Principal = Depends(require(ACCOUNT)),
-    core=Depends(get_core),
+    payload: PasswordChangeRequest, request: Request, principal: CanUseAccount, core: Core
 ):
     """A helper changes their own password. The owner's is reset on the PC."""
     core.auth.change_own_password(principal, payload.current, payload.new)
@@ -203,16 +190,12 @@ async def change_password(
 
 
 @router.get("/account/preferences", response_model=Preferences)
-async def get_preferences(principal: Principal = Depends(require(ACCOUNT)), core=Depends(get_core)):
+async def get_preferences(principal: CanUseAccount, core: Core):
     return core.auth.preferences(principal.user)
 
 
 @router.put("/account/preferences", response_model=Preferences)
-async def set_preferences(
-    payload: PreferencesRequest,
-    principal: Principal = Depends(require(ACCOUNT)),
-    core=Depends(get_core),
-):
+async def set_preferences(payload: PreferencesRequest, principal: CanUseAccount, core: Core):
     updates = {k: v for k, v in payload.model_dump().items() if v is not None}
     return core.auth.set_preferences(principal.user, updates)
 
@@ -234,16 +217,13 @@ def _welcome(core, user: str) -> dict:
 
 
 @router.get("/account/welcome", response_model=Welcome)
-async def get_welcome(principal: Principal = Depends(require(ACCOUNT)), core=Depends(get_core)):
+async def get_welcome(principal: CanUseAccount, core: Core):
     return _welcome(core, _account(core, principal))
 
 
 @router.put("/account/welcome", response_model=Welcome)
 async def set_welcome(
-    payload: WelcomeRequest,
-    request: Request,
-    principal: Principal = Depends(require(PC_SETTINGS)),
-    core=Depends(get_core),
+    payload: WelcomeRequest, request: Request, principal: CanChangePcSettings, core: Core
 ):
     """Saves the answers. First run (``set_defaults``) also picks the mode
     and tips from them; PC settings changes only the answers."""
@@ -260,15 +240,11 @@ async def set_welcome(
 
 
 @router.post("/account/hidden", response_model=Hidden)
-async def hide(
-    payload: HideRequest,
-    principal: Principal = Depends(require(ACCOUNT)),
-    core=Depends(get_core),
-):
+async def hide(payload: HideRequest, principal: CanUseAccount, core: Core):
     return {"hidden": core.auth.hide(principal.user, payload.key)}
 
 
 @router.delete("/account/hidden", response_model=Hidden)
-async def show_all_again(principal: Principal = Depends(require(ACCOUNT)), core=Depends(get_core)):
+async def show_all_again(principal: CanUseAccount, core: Core):
     core.auth.show_all_again(principal.user)
     return {"hidden": []}

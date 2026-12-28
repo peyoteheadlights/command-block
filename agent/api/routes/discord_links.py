@@ -4,11 +4,9 @@ takes the Players permission (players.manage)."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 
-from ...security.auth import Principal
-from ...security.permissions import PLAYERS_MANAGE, require
-from ..deps import audit, get_server
+from ..deps import CanManagePlayers, Server, audit
 from ..responses import DiscordLinks
 from .models import DiscordLinkAnswer
 
@@ -37,19 +35,12 @@ def links_of(ctx) -> dict:
 
 
 @router.get("", response_model=DiscordLinks)
-async def list_links(
-    principal: Principal = Depends(require(PLAYERS_MANAGE)), ctx=Depends(get_server)
-):
+async def list_links(principal: CanManagePlayers, ctx: Server):
     return links_of(ctx)
 
 
 @router.delete("/{uuid}", response_model=DiscordLinks)
-async def remove_link(
-    uuid: str,
-    request: Request,
-    principal: Principal = Depends(require(PLAYERS_MANAGE)),
-    ctx=Depends(get_server),
-):
+async def remove_link(uuid: str, request: Request, principal: CanManagePlayers, ctx: Server):
     found = next((r for r in ctx.core.links.of_server(ctx.server_id) if r["uuid"] == uuid), None)
     if found is None:
         raise HTTPException(status_code=404, detail="That account isn't linked here.")
@@ -63,8 +54,8 @@ async def answer_request(
     request_id: int,
     payload: DiscordLinkAnswer,
     request: Request,
-    principal: Principal = Depends(require(PLAYERS_MANAGE)),
-    ctx=Depends(get_server),
+    principal: CanManagePlayers,
+    ctx: Server,
 ):
     links = ctx.core.links
     player = None

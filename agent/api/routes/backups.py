@@ -4,23 +4,22 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
 from ...backups import offsite
 from ...config import PROJECT_ROOT
-from ...security.auth import Principal
 from ...security.paths import PathSafetyError
-from ...security.permissions import (
-    BACKUPS_CREATE,
-    BACKUPS_DELETE,
-    BACKUPS_DOWNLOAD,
-    BACKUPS_RESTORE,
-    PC_SETTINGS,
-    SERVER_VIEW,
-    require,
+from ..deps import (
+    CanChangePcSettings,
+    CanCreateBackups,
+    CanDeleteBackups,
+    CanDownloadBackups,
+    CanRestoreBackups,
+    CanViewServer,
+    Server,
+    audit,
 )
-from ..deps import audit, get_server
 from ..errors import audit_failure, respond_as
 from ..responses import (
     BackupCheck,
@@ -40,9 +39,7 @@ router = APIRouter()
 
 
 @router.get("/backups", response_model=BackupList)
-async def list_backups(
-    principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)
-):
+async def list_backups(principal: CanViewServer, ctx: Server):
     return {
         "backups": ctx.backups.list_backups(),
         "directory": str(ctx.config.backup_dir),
@@ -56,10 +53,7 @@ async def list_backups(
 
 @router.post("/backups", response_model=BackupMade)
 async def create_backup(
-    payload: BackupRequest,
-    request: Request,
-    principal: Principal = Depends(require(BACKUPS_CREATE)),
-    ctx=Depends(get_server),
+    payload: BackupRequest, request: Request, principal: CanCreateBackups, ctx: Server
 ):
     with audit_failure(ctx, request, "backup_create"):
         result = await ctx.backups.create(
@@ -69,9 +63,7 @@ async def create_backup(
 
 
 @router.get("/backups/size", response_model=BackupSize)
-async def backup_size(
-    principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)
-):
+async def backup_size(principal: CanViewServer, ctx: Server):
     """How big a backup would be now, folder by folder, with what is left
     out and the map tile folders that could be. Walks the world, so it runs
     in a worker thread."""
@@ -81,11 +73,7 @@ async def backup_size(
 
 @router.post("/backups/{backup_id}/keep", response_model=BackupKept)
 async def keep_backup(
-    backup_id: int,
-    payload: KeepRequest,
-    request: Request,
-    principal: Principal = Depends(require(BACKUPS_DELETE)),
-    ctx=Depends(get_server),
+    backup_id: int, payload: KeepRequest, request: Request, principal: CanDeleteBackups, ctx: Server
 ):
     """Keep this backup (or stop keeping it): the clean-up never deletes a
     kept one. Needs the right to delete backups, as it decides what goes."""
@@ -96,19 +84,13 @@ async def keep_backup(
 
 
 @router.get("/backups/{backup_id}/verify", response_model=BackupCheck)
-async def verify_backup(
-    backup_id: int, principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)
-):
+async def verify_backup(backup_id: int, principal: CanViewServer, ctx: Server):
     with respond_as(404):
         return ctx.backups.verify(backup_id)
 
 
 @router.get("/backups/{backup_id}/download")
-async def download_backup(
-    backup_id: int,
-    principal: Principal = Depends(require(BACKUPS_DOWNLOAD)),
-    ctx=Depends(get_server),
-):
+async def download_backup(backup_id: int, principal: CanDownloadBackups, ctx: Server):
     with respond_as(404):
         path = ctx.backups.path_for_download(backup_id)
     return FileResponse(path, media_type="application/zip", filename=path.name)
@@ -119,8 +101,8 @@ async def restore_backup(
     backup_id: int,
     payload: RestoreRequest,
     request: Request,
-    principal: Principal = Depends(require(BACKUPS_RESTORE)),
-    ctx=Depends(get_server),
+    principal: CanRestoreBackups,
+    ctx: Server,
 ):
     if not payload.confirm:
         with respond_as(404):
@@ -148,21 +130,14 @@ async def restore_backup(
 
 
 @router.delete("/backups/{backup_id}", response_model=BackupDeleted)
-async def delete_backup(
-    backup_id: int,
-    request: Request,
-    principal: Principal = Depends(require(BACKUPS_DELETE)),
-    ctx=Depends(get_server),
-):
+async def delete_backup(backup_id: int, request: Request, principal: CanDeleteBackups, ctx: Server):
     with respond_as(404):
         result = await ctx.backups.delete(backup_id, user=principal.user)
     return {"ok": True, **result}
 
 
 @router.get("/backups/offsite", response_model=Offsite)
-async def offsite_status(
-    principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)
-):
+async def offsite_status(principal: CanViewServer, ctx: Server):
     """Where second copies go, and whether that folder can be reached now."""
     root = ctx.backups.offsite_root
     return {
@@ -174,10 +149,7 @@ async def offsite_status(
 
 @router.put("/backups/offsite", response_model=OffsiteSaved)
 async def set_offsite(
-    payload: OffsiteRequest,
-    request: Request,
-    principal: Principal = Depends(require(PC_SETTINGS)),
-    ctx=Depends(get_server),
+    payload: OffsiteRequest, request: Request, principal: CanChangePcSettings, ctx: Server
 ):
     """Choose (or clear) the folder for second copies. Existing backups are
     not copied by this; new ones are, and any one can be copied from the list."""
@@ -204,12 +176,7 @@ async def set_offsite(
 
 
 @router.post("/backups/{backup_id}/copy", response_model=BackupCopied)
-async def copy_backup(
-    backup_id: int,
-    request: Request,
-    principal: Principal = Depends(require(BACKUPS_CREATE)),
-    ctx=Depends(get_server),
-):
+async def copy_backup(backup_id: int, request: Request, principal: CanCreateBackups, ctx: Server):
     """Copy one backup off the PC now (again, if the last try failed)."""
     with audit_failure(ctx, request, "backup_copy", target=str(backup_id)):
         result = await ctx.backups.copy_again(backup_id, user=principal.user)

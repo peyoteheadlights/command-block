@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 from functools import partial
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 
 from ... import downloadlink, linkedpack, modpack, modpackmake, modrinthshare, titlescreen
@@ -15,15 +15,18 @@ from ...mods.curseforge import MODPACKS, CurseForgeClient
 from ...mods.modrinth import ModrinthClient
 from ...security.auth import AuthError, Principal
 from ...security.permissions import (
-    MODS_MANAGE,
-    PC_SETTINGS,
-    SERVERS_MANAGE,
-    SETTINGS_GAME,
-    SETTINGS_SERVER,
     may_add_own_jar,
-    require,
 )
-from ..deps import audit, get_core, get_server
+from ..deps import (
+    CanChangeGameSettings,
+    CanChangePcSettings,
+    CanChangeServerSettings,
+    CanManageMods,
+    CanManageServers,
+    Core,
+    Server,
+    audit,
+)
 from ..errors import respond_as
 from ..responses import (
     DownloadLinkState,
@@ -79,10 +82,10 @@ def _own_jars_allowed(principal: Principal, server_id: str | None, said_yes: boo
 @global_router.post("/modpacks/inspect", response_model=ModpackInspected)
 async def inspect_modpack(
     request: Request,
+    principal: CanManageMods,
+    core: Core,
     file: UploadFile = File(...),
     server_id: str = "",
-    principal: Principal = Depends(require(MODS_MANAGE)),
-    core=Depends(get_core),
 ):
     """Upload a .mrpack or a CurseForge pack's .zip and say what it holds,
     before anything changes. With ``server_id``, also what importing it into
@@ -119,11 +122,7 @@ def _inspected(core, token: str, pack: modpack.Pack, server_id: str) -> dict:
 
 @global_router.get("/modpacks/search", response_model=ModSearch)
 async def search_modpacks(
-    q: str = "",
-    limit: int = 20,
-    offset: int = 0,
-    principal: Principal = Depends(require(MODS_MANAGE)),
-    core=Depends(get_core),
+    principal: CanManageMods, core: Core, q: str = "", limit: int = 20, offset: int = 0
 ):
     """Modrinth's and CurseForge's modpacks side by side, each named. Picking
     one reads it (``POST /modpacks/modrinth`` or ``/modpacks/curseforge``)."""
@@ -143,10 +142,7 @@ async def search_modpacks(
 
 @global_router.post("/modpacks/modrinth", response_model=ModpackInspected)
 async def fetch_modrinth_modpack(
-    payload: ModrinthModpackRequest,
-    request: Request,
-    principal: Principal = Depends(require(MODS_MANAGE)),
-    core=Depends(get_core),
+    payload: ModrinthModpackRequest, request: Request, principal: CanManageMods, core: Core
 ):
     """Download a Modrinth modpack's newest release and say what it holds,
     as for an uploaded pack. Nothing on a server changes yet."""
@@ -157,10 +153,7 @@ async def fetch_modrinth_modpack(
 
 @global_router.post("/modpacks/curseforge", response_model=ModpackInspected)
 async def fetch_curseforge_modpack(
-    payload: CurseForgeModpackRequest,
-    request: Request,
-    principal: Principal = Depends(require(MODS_MANAGE)),
-    core=Depends(get_core),
+    payload: CurseForgeModpackRequest, request: Request, principal: CanManageMods, core: Core
 ):
     """Download a CurseForge modpack's newest release and say what it holds,
     as for an uploaded pack. Nothing on a server changes yet."""
@@ -170,9 +163,7 @@ async def fetch_curseforge_modpack(
 
 
 @global_router.delete("/modpacks/{token}", response_model=Ok)
-async def forget_modpack(
-    token: str, principal: Principal = Depends(require(MODS_MANAGE)), core=Depends(get_core)
-):
+async def forget_modpack(token: str, principal: CanManageMods, core: Core):
     """Throw an uploaded pack away without importing it."""
     modpack.forget(core, token)
     return {"ok": True}
@@ -183,8 +174,8 @@ async def modpack_new_server(
     token: str,
     payload: ModpackNewRequest,
     request: Request,
-    principal: Principal = Depends(require(SERVERS_MANAGE)),
-    core=Depends(get_core),
+    principal: CanManageServers,
+    core: Core,
 ):
     """Make a new server from an uploaded pack. Minecraft is not started."""
     result = await modpack.import_new(
@@ -204,10 +195,7 @@ async def modpack_new_server(
 
 @router.post("/modpack", response_model=ModpackImported)
 async def modpack_into_server(
-    payload: ModpackIntoRequest,
-    request: Request,
-    principal: Principal = Depends(require(SETTINGS_SERVER)),
-    ctx=Depends(get_server),
+    payload: ModpackIntoRequest, request: Request, principal: CanChangeServerSettings, ctx: Server
 ):
     """Import an uploaded pack into this server: stopped, backed up, its old
     add-ons moved aside, then the pack's files put in place and checked."""
@@ -228,9 +216,7 @@ async def modpack_into_server(
 
 @router.post("/modpack/update/preview", response_model=ModpackUpdatePreview)
 async def preview_modpack_update(
-    payload: ModpackPreviewRequest,
-    principal: Principal = Depends(require(MODS_MANAGE)),
-    ctx=Depends(get_server),
+    payload: ModpackPreviewRequest, principal: CanManageMods, ctx: Server
 ):
     """Download the linked modpack's newest version (or ``version_id``) and
     say what Modpack update would change. Nothing changes yet."""
@@ -239,10 +225,7 @@ async def preview_modpack_update(
 
 @router.post("/modpack/update", response_model=ModpackUpdated)
 async def update_modpack(
-    payload: ModpackUpdateRequest,
-    request: Request,
-    principal: Principal = Depends(require(SETTINGS_SERVER)),
-    ctx=Depends(get_server),
+    payload: ModpackUpdateRequest, request: Request, principal: CanChangeServerSettings, ctx: Server
 ):
     """Modpack update: stopped, one backup, all or nothing, one Undo. Mods
     added by you are kept, and config files you changed unless
@@ -264,11 +247,7 @@ async def update_modpack(
 
 
 @router.delete("/modpack/link", response_model=Ok)
-async def unlink_modpack(
-    request: Request,
-    principal: Principal = Depends(require(MODS_MANAGE)),
-    ctx=Depends(get_server),
-):
+async def unlink_modpack(request: Request, principal: CanManageMods, ctx: Server):
     """Unlink: the server keeps its mods and stops following the modpack."""
     if not linkedpack.unlink(ctx):
         raise HTTPException(status_code=404, detail="This server isn't linked to a modpack.")
@@ -278,9 +257,7 @@ async def unlink_modpack(
 
 # ---------------------------------------------------------------- making one
 @router.get("/modpack/make", response_model=ModpackMakeOptions)
-async def make_modpack_options(
-    principal: Principal = Depends(require(MODS_MANAGE)), ctx=Depends(get_server)
-):
+async def make_modpack_options(principal: CanManageMods, ctx: Server):
     """What Make a modpack offers: the name and next version, the config
     files that can be ticked, the players' loaders on a plugin server."""
     return await asyncio.to_thread(modpackmake.options, ctx)
@@ -288,10 +265,7 @@ async def make_modpack_options(
 
 @router.post("/modpack/make", response_model=ModpackMade)
 async def make_modpack(
-    payload: ModpackMakeRequest,
-    request: Request,
-    principal: Principal = Depends(require(MODS_MANAGE)),
-    ctx=Depends(get_server),
+    payload: ModpackMakeRequest, request: Request, principal: CanManageMods, ctx: Server
 ):
     """Make a modpack from this server, as a job. On the server only the
     Companion's settings file changes. Save it with GET /modpack/made/{token}."""
@@ -313,9 +287,7 @@ async def make_modpack(
 
 @router.post("/modpack/title-background", response_model=ModpackMakeOptions)
 async def title_background_upload(
-    file: UploadFile = File(...),
-    principal: Principal = Depends(require(MODS_MANAGE)),
-    ctx=Depends(get_server),
+    principal: CanManageMods, ctx: Server, file: UploadFile = File(...)
 ):
     """The picture behind the title screen of the next modpacks (PNG, up to 4 MB)."""
     data = await file.read(titlescreen.MAX_BACKGROUND_BYTES + 1)
@@ -323,11 +295,7 @@ async def title_background_upload(
 
 
 @router.get("/modpack/made/{token}")
-async def download_modpack(
-    token: str,
-    principal: Principal = Depends(require(MODS_MANAGE)),
-    ctx=Depends(get_server),
-):
+async def download_modpack(token: str, principal: CanManageMods, ctx: Server):
     """The newest modpack's .mrpack file (a zip, so no JSON answer)."""
     with respond_as(404):
         path = modpackmake.file_path(ctx, token)
@@ -342,10 +310,7 @@ async def download_modpack(
 
 @router.post("/modpack/made/discord", response_model=ModpackPosted)
 async def post_modpack_to_discord(
-    payload: ModpackPostRequest,
-    request: Request,
-    principal: Principal = Depends(require(MODS_MANAGE)),
-    ctx=Depends(get_server),
+    payload: ModpackPostRequest, request: Request, principal: CanManageMods, ctx: Server
 ):
     """The Discord bot posts the newest modpack in this server's chat
     channels, when it fits Discord's 10 MB limit."""
@@ -358,19 +323,14 @@ async def post_modpack_to_discord(
 # Turning it on opens a port on this PC, so it is the owner's alone: PC
 # settings, which no moderator holds (agent/security/permissions.py).
 @router.get("/download-link", response_model=DownloadLinkState)
-async def download_link_state(
-    principal: Principal = Depends(require(MODS_MANAGE)), ctx=Depends(get_server)
-):
+async def download_link_state(principal: CanManageMods, ctx: Server):
     """The Download link card: on or off, the modpack's link, the resource pack."""
     return downloadlink.state(ctx)
 
 
 @router.post("/download-link", response_model=DownloadLinkState)
 async def download_link_switch(
-    payload: DownloadLinkRequest,
-    request: Request,
-    principal: Principal = Depends(require(PC_SETTINGS)),
-    ctx=Depends(get_server),
+    payload: DownloadLinkRequest, request: Request, principal: CanChangePcSettings, ctx: Server
 ):
     """Turn the link on (a new hard-to-guess link) or off (it stops working)."""
     request.state.audited = True
@@ -378,11 +338,7 @@ async def download_link_switch(
 
 
 @router.post("/download-link/new", response_model=DownloadLinkState)
-async def download_link_new(
-    request: Request,
-    principal: Principal = Depends(require(PC_SETTINGS)),
-    ctx=Depends(get_server),
-):
+async def download_link_new(request: Request, principal: CanChangePcSettings, ctx: Server):
     """A new link: the old one stops working at once."""
     request.state.audited = True
     return await downloadlink.new_link(ctx, user=principal.user)
@@ -391,10 +347,10 @@ async def download_link_new(
 @router.post("/resource-pack/upload", response_model=DownloadLinkState)
 async def resource_pack_upload(
     request: Request,
+    principal: CanChangeGameSettings,
+    ctx: Server,
     file: UploadFile = File(...),
     required: bool = False,
-    principal: Principal = Depends(require(SETTINGS_GAME)),
-    ctx=Depends(get_server),
 ):
     """Use this zip as the server resource pack, served by the download link."""
     if not (file.filename or "").lower().endswith(".zip"):
@@ -423,10 +379,7 @@ async def resource_pack_upload(
 
 @router.post("/resource-pack", response_model=DownloadLinkState)
 async def resource_pack_set(
-    payload: ResourcePackRequest,
-    request: Request,
-    principal: Principal = Depends(require(SETTINGS_GAME)),
-    ctx=Depends(get_server),
+    payload: ResourcePackRequest, request: Request, principal: CanChangeGameSettings, ctx: Server
 ):
     """An outside link for the resource pack, or only change "Players must
     accept the resource pack" (no ``url``)."""
@@ -439,11 +392,7 @@ async def resource_pack_set(
 
 
 @router.delete("/resource-pack", response_model=DownloadLinkState)
-async def resource_pack_remove(
-    request: Request,
-    principal: Principal = Depends(require(SETTINGS_GAME)),
-    ctx=Depends(get_server),
-):
+async def resource_pack_remove(request: Request, principal: CanChangeGameSettings, ctx: Server):
     """No server resource pack any more."""
     request.state.audited = True
     return await downloadlink.remove_pack(ctx, user=principal.user)
@@ -455,10 +404,7 @@ async def resource_pack_remove(
 # only the owner can submit for review on Modrinth's site.
 @global_router.post("/modrinth/sign-in", response_model=ModrinthSignInStarted)
 async def modrinth_sign_in(
-    payload: ModrinthSignInRequest,
-    request: Request,
-    principal: Principal = Depends(require(PC_SETTINGS)),
-    core=Depends(get_core),
+    payload: ModrinthSignInRequest, request: Request, principal: CanChangePcSettings, core: Core
 ):
     """Modrinth's page to open. It sends the browser back to ``return_to``
     with a code, which goes to ``POST /modrinth/sign-in/finish``."""
@@ -469,10 +415,7 @@ async def modrinth_sign_in(
 
 @global_router.post("/modrinth/sign-in/finish", response_model=ModrinthAccount)
 async def modrinth_sign_in_finish(
-    payload: ModrinthFinishRequest,
-    request: Request,
-    principal: Principal = Depends(require(PC_SETTINGS)),
-    core=Depends(get_core),
+    payload: ModrinthFinishRequest, request: Request, principal: CanChangePcSettings, core: Core
 ):
     """Swap the code for the token and keep it on this PC."""
     request.state.audited = True
@@ -486,11 +429,7 @@ async def modrinth_sign_in_finish(
 
 
 @global_router.post("/modrinth/sign-out", response_model=ModrinthAccount)
-async def modrinth_sign_out(
-    request: Request,
-    principal: Principal = Depends(require(PC_SETTINGS)),
-    core=Depends(get_core),
-):
+async def modrinth_sign_out(request: Request, principal: CanChangePcSettings, core: Core):
     """Forget the Modrinth sign-in on this PC."""
     core.modrinth.sign_out()
     audit(core, request, "modrinth_sign_out")
@@ -498,9 +437,7 @@ async def modrinth_sign_out(
 
 
 @router.get("/modrinth", response_model=ModrinthShare)
-async def modrinth_share_state(
-    principal: Principal = Depends(require(MODS_MANAGE)), ctx=Depends(get_server)
-):
+async def modrinth_share_state(principal: CanManageMods, ctx: Server):
     """The "Put it on Modrinth" card."""
     await modrinthshare.refresh(ctx)
     return modrinthshare.state(ctx)
@@ -508,10 +445,7 @@ async def modrinth_share_state(
 
 @router.post("/modrinth/upload", response_model=ModrinthShare)
 async def modrinth_upload(
-    payload: ModrinthUploadRequest,
-    request: Request,
-    principal: Principal = Depends(require(MODS_MANAGE)),
-    ctx=Depends(get_server),
+    payload: ModrinthUploadRequest, request: Request, principal: CanManageMods, ctx: Server
 ):
     """The newest made modpack as a new version (the project, a draft, is
     made the first time with ``slug`` and ``summary``)."""
@@ -523,10 +457,7 @@ async def modrinth_upload(
 
 @router.post("/modrinth/own-jar", response_model=ModrinthShare)
 async def modrinth_own_jar(
-    payload: ModrinthJarRequest,
-    request: Request,
-    principal: Principal = Depends(require(MODS_MANAGE)),
-    ctx=Depends(get_server),
+    payload: ModrinthJarRequest, request: Request, principal: CanManageMods, ctx: Server
 ):
     """One own jar from the newest modpack as its own Modrinth mod (a draft).
     Needs "Add own .jar" too: it is a file no site checked."""
@@ -539,10 +470,7 @@ async def modrinth_own_jar(
 
 @router.post("/modrinth/server-project", response_model=ModrinthShare)
 async def modrinth_server_project(
-    payload: ModrinthServerProjectRequest,
-    request: Request,
-    principal: Principal = Depends(require(MODS_MANAGE)),
-    ctx=Depends(get_server),
+    payload: ModrinthServerProjectRequest, request: Request, principal: CanManageMods, ctx: Server
 ):
     """Remember (or, empty, forget) this server's Modrinth Server Project."""
     request.state.audited = True

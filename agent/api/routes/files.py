@@ -4,16 +4,15 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 
 from ... import filebrowse
-from ...security.auth import Principal
-from ...security.permissions import FILES_BROWSE, require
+from ..deps import CanBrowseFiles
 from ..responses import FolderListing
 
 router = APIRouter()
 
 
 @router.get("/folders", response_model=FolderListing)
-async def browse_folders(path: str = "", principal: Principal = Depends(require(FILES_BROWSE))):
+async def browse_folders(principal: CanBrowseFiles, path: str = ""):
     return await asyncio.to_thread(filebrowse.listing, path or None)

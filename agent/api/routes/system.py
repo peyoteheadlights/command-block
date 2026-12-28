@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 import re
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 
 from ... import colors
 from ...config import PROJECT_ROOT, ConfigError
@@ -16,14 +16,10 @@ from ...security.auth import Principal
 from ...security.paths import PathSafetyError, check_server_folder
 from ...security.permissions import (
     SERVER_CONTROL,
-    SERVER_VIEW,
-    SERVERS_MANAGE,
-    SYSTEM_VIEW,
     can_see_server,
     on_server,
-    require,
 )
-from ..deps import audit, get_core
+from ..deps import CanManageServers, CanViewServer, CanViewSystem, Core, audit
 from ..errors import DOMAIN_ERRORS
 from ..responses import (
     AllServersAction,
@@ -44,7 +40,7 @@ DEFAULT_JARS = ("fabric-server-launch.jar", "server.jar")
 
 
 @router.get("/servers", response_model=ServerList)
-async def servers(principal: Principal = Depends(require(SERVER_VIEW)), core=Depends(get_core)):
+async def servers(principal: CanViewServer, core: Core):
     """Every registered server with its measured state, players and uptime."""
     rows = []
     for row in _ordered(core):
@@ -69,10 +65,7 @@ def _ordered(core) -> list[dict]:
 
 @router.put("/servers/order", response_model=Ok)
 async def set_order(
-    payload: ServerOrderRequest,
-    request: Request,
-    principal: Principal = Depends(require(SERVERS_MANAGE)),
-    core=Depends(get_core),
+    payload: ServerOrderRequest, request: Request, principal: CanManageServers, core: Core
 ):
     """The order of All servers, dragged by the owner. The same on every app."""
     ids = list(dict.fromkeys(payload.ids))
@@ -97,10 +90,7 @@ def _controlled(principal: Principal, core, ids: list[str] | None) -> list:
 
 @router.post("/servers/start-all", response_model=AllServersAction)
 async def start_all(
-    payload: ServerIdsRequest,
-    request: Request,
-    principal: Principal = Depends(require(SERVER_VIEW)),
-    core=Depends(get_core),
+    payload: ServerIdsRequest, request: Request, principal: CanViewServer, core: Core
 ):
     """Start every stopped server the account may start, one after another
     (each is only launched here; "Online" comes on the live feed later)."""
@@ -123,10 +113,7 @@ async def start_all(
 
 @router.post("/servers/stop-all", response_model=AllServersAction)
 async def stop_all(
-    payload: ServerIdsRequest,
-    request: Request,
-    principal: Principal = Depends(require(SERVER_VIEW)),
-    core=Depends(get_core),
+    payload: ServerIdsRequest, request: Request, principal: CanViewServer, core: Core
 ):
     """Stop every running server the account may stop, all at once, and
     wait for each to save and exit."""
@@ -160,10 +147,7 @@ def _new_id(name: str, taken: list[str]) -> str:
 
 @router.post("/servers", response_model=ServerAdded)
 async def add_server(
-    payload: ServerAddRequest,
-    request: Request,
-    principal: Principal = Depends(require(SERVERS_MANAGE)),
-    core=Depends(get_core),
+    payload: ServerAddRequest, request: Request, principal: CanManageServers, core: Core
 ):
     """Register an existing Minecraft server folder. Nothing in the folder is
     changed and Minecraft is not started."""
@@ -244,23 +228,14 @@ async def add_server(
 
 
 @router.delete("/servers/{server_id}", response_model=ServerRemoved)
-async def remove_server(
-    server_id: str,
-    request: Request,
-    principal: Principal = Depends(require(SERVERS_MANAGE)),
-    core=Depends(get_core),
-):
+async def remove_server(server_id: str, request: Request, principal: CanManageServers, core: Core):
     """Take a server off the list. Its folder, world and backups stay."""
     result = await core.remove_server(server_id, user=principal.user)
     return {"ok": True, **result}
 
 
 @router.get("/ports/suggest", response_model=PortSuggestion)
-async def suggest_port(
-    protocol: str = "tcp",
-    principal: Principal = Depends(require(SERVER_VIEW)),
-    core=Depends(get_core),
-):
+async def suggest_port(principal: CanViewServer, core: Core, protocol: str = "tcp"):
     if protocol not in ("tcp", "udp"):
         raise HTTPException(status_code=400, detail="Pick tcp or udp.")
     port = core.ports.suggest(protocol)
@@ -272,7 +247,7 @@ async def suggest_port(
 
 
 @router.get("/system/startup", response_model=StartupReport)
-async def windows_startup_test(principal: Principal = Depends(require(SYSTEM_VIEW))):
+async def windows_startup_test(principal: CanViewSystem):
     """Test Windows Startup.
 
     Reads the registered scheduled task back from Windows, compares it with
@@ -291,7 +266,7 @@ async def windows_startup_test(principal: Principal = Depends(require(SYSTEM_VIE
 
 
 @router.get("/power", response_model=PowerStatus)
-async def power(principal: Principal = Depends(require(SYSTEM_VIEW)), core=Depends(get_core)):
+async def power(principal: CanViewSystem, core: Core):
     """Whether the PC is being kept awake, and what can still make it sleep."""
     import asyncio
 

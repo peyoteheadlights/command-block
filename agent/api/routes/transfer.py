@@ -12,14 +12,12 @@ import secrets
 import time
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
 from ... import filebrowse, transfer
 from ...config import PROJECT_ROOT
-from ...security.auth import Principal
-from ...security.permissions import DATA_EXPORT, require
-from ..deps import audit, get_core
+from ..deps import CanExportData, Core, audit
 from ..responses import ExportSizes, ExportStarted
 from .models import ExportRequest
 
@@ -28,19 +26,14 @@ TOKEN_RE = re.compile(transfer.TOKEN_RE_TEXT)
 
 
 @router.get("/export", response_model=ExportSizes)
-async def export_sizes(
-    principal: Principal = Depends(require(DATA_EXPORT)), core=Depends(get_core)
-):
+async def export_sizes(principal: CanExportData, core: Core):
     """How big each part would be, measured from disk, before choosing."""
     return await asyncio.to_thread(transfer.estimate, core)
 
 
 @router.post("/export", response_model=ExportStarted)
 async def start_export(
-    payload: ExportRequest,
-    request: Request,
-    principal: Principal = Depends(require(DATA_EXPORT)),
-    core=Depends(get_core),
+    payload: ExportRequest, request: Request, principal: CanExportData, core: Core
 ):
     """Start writing the export file as a job. Its result has the token to
     download it with, or, with ``folder`` (picked with the PC folder picker),
@@ -115,10 +108,7 @@ async def start_export(
 
 @router.get("/export/{token}")
 async def download_export(
-    token: str,
-    filename: str = "export.zip",
-    principal: Principal = Depends(require(DATA_EXPORT)),
-    core=Depends(get_core),
+    token: str, principal: CanExportData, core: Core, filename: str = "export.zip"
 ):
     path = transfer.folder(core.config) / f"{token}.zip"
     if not TOKEN_RE.match(token) or not path.is_file():

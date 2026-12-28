@@ -25,10 +25,6 @@ hiding a button is only a convenience.
 
 from __future__ import annotations
 
-from functools import cache
-
-from fastapi import Depends, Request
-
 from .auth import AuthError, Principal
 
 ACCOUNT = "account.self"  # sign out, rotate or read one's own session
@@ -343,25 +339,3 @@ def check(principal: Principal, permission: str, server_id: str | None = None) -
         if permission in held:
             return
     raise AuthError("Your account isn't allowed to do that.", status=403)
-
-
-@cache
-def require(permission: str):
-    """A route dependency: sign-in, then the named permission.
-
-    The same function object is returned for the same permission, and it
-    carries ``.permission`` so the test can read what each route declared.
-    """
-    if permission not in ALL:
-        raise ValueError(f"{permission!r} isn't a permission this app has.")
-    from ..api.deps import require_auth
-
-    async def dependency(request: Request, principal: Principal = Depends(require_auth)):
-        # A per-server route's server, set by deps.server_access, which runs
-        # first: the permission is checked on that server.
-        check(principal, permission, getattr(request.state, "server_id", None))
-        return principal
-
-    dependency.permission = permission  # type: ignore[attr-defined]
-    dependency.__name__ = f"require_{permission.replace('.', '_')}"
-    return dependency

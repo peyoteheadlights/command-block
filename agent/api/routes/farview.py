@@ -6,12 +6,11 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Request
 
 from ... import farview
-from ...security.auth import Principal
-from ...security.permissions import MODS_MANAGE, SERVER_VIEW, SETTINGS_SERVER, on_server, require
-from ..deps import audit, get_server
+from ...security.permissions import MODS_MANAGE, on_server
+from ..deps import CanChangeServerSettings, CanManageMods, CanViewServer, Server, audit
 from ..responses import FarView, FarViewChanged, FarViewRebuilt
 from .models import FarViewChoiceRequest, FarViewOptionsRequest
 
@@ -19,17 +18,14 @@ router = APIRouter()
 
 
 @router.get("/far-view", response_model=FarView)
-async def far_view(principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)):
+async def far_view(principal: CanViewServer, ctx: Server):
     """Each choice with what it adds here, or why it can't."""
     return await farview.card(ctx, MODS_MANAGE in on_server(principal, ctx.server_id))
 
 
 @router.post("/far-view", response_model=FarViewChanged)
 async def far_view_choose(
-    payload: FarViewChoiceRequest,
-    request: Request,
-    principal: Principal = Depends(require(MODS_MANAGE)),
-    ctx=Depends(get_server),
+    payload: FarViewChoiceRequest, request: Request, principal: CanManageMods, ctx: Server
 ):
     """Turn far view off or to a choice: the mods it needs on the server
     and in Players only. The server has to be stopped."""
@@ -46,8 +42,8 @@ async def far_view_choose(
 async def far_view_options(
     payload: FarViewOptionsRequest,
     request: Request,
-    principal: Principal = Depends(require(SETTINGS_SERVER)),
-    ctx=Depends(get_server),
+    principal: CanChangeServerSettings,
+    ctx: Server,
 ):
     await asyncio.to_thread(
         farview.set_options,
@@ -62,11 +58,7 @@ async def far_view_options(
 
 
 @router.post("/far-view/rebuild", response_model=FarViewRebuilt)
-async def far_view_rebuild(
-    request: Request,
-    principal: Principal = Depends(require(SETTINGS_SERVER)),
-    ctx=Depends(get_server),
-):
+async def far_view_rebuild(request: Request, principal: CanChangeServerSettings, ctx: Server):
     """Delete the far-view data (it is built again from the world). The
     server has to be stopped."""
     result = await asyncio.to_thread(farview.rebuild, ctx, principal.user)

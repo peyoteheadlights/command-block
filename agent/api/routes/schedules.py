@@ -2,19 +2,16 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Request
 
 from ...scheduler.scheduler import steps_of
 from ...security.auth import Principal
 from ...security.permissions import (
     CHAT_SEND,
     CONSOLE_SEND,
-    SCHEDULES_MANAGE,
-    SERVER_VIEW,
     check,
-    require,
 )
-from ..deps import audit, get_server
+from ..deps import CanManageSchedules, CanViewServer, Server, audit
 from ..errors import respond_as
 from ..responses import Ok, ScheduleList, ScheduleRan, ScheduleSaved
 from .models import ScheduleRequest
@@ -33,18 +30,13 @@ def may_save(principal: Principal, ctx, payload: ScheduleRequest) -> None:
 
 
 @router.get("/schedules", response_model=ScheduleList)
-async def list_schedules(
-    principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)
-):
+async def list_schedules(principal: CanViewServer, ctx: Server):
     return {"schedules": ctx.scheduler.list_schedules(), "tasks": list(ctx.scheduler.handlers)}
 
 
 @router.post("/schedules", response_model=ScheduleSaved)
 async def create_schedule(
-    payload: ScheduleRequest,
-    request: Request,
-    principal: Principal = Depends(require(SCHEDULES_MANAGE)),
-    ctx=Depends(get_server),
+    payload: ScheduleRequest, request: Request, principal: CanManageSchedules, ctx: Server
 ):
     may_save(principal, ctx, payload)
     row = ctx.scheduler.add(
@@ -59,8 +51,8 @@ async def update_schedule(
     schedule_id: int,
     payload: ScheduleRequest,
     request: Request,
-    principal: Principal = Depends(require(SCHEDULES_MANAGE)),
-    ctx=Depends(get_server),
+    principal: CanManageSchedules,
+    ctx: Server,
 ):
     may_save(principal, ctx, payload)
     row = ctx.scheduler.update(
@@ -78,10 +70,7 @@ async def update_schedule(
 
 @router.delete("/schedules/{schedule_id}", response_model=Ok)
 async def delete_schedule(
-    schedule_id: int,
-    request: Request,
-    principal: Principal = Depends(require(SCHEDULES_MANAGE)),
-    ctx=Depends(get_server),
+    schedule_id: int, request: Request, principal: CanManageSchedules, ctx: Server
 ):
     with respond_as(404):
         ctx.scheduler.delete(schedule_id)
@@ -91,10 +80,7 @@ async def delete_schedule(
 
 @router.post("/schedules/{schedule_id}/run", response_model=ScheduleRan)
 async def run_schedule(
-    schedule_id: int,
-    request: Request,
-    principal: Principal = Depends(require(SCHEDULES_MANAGE)),
-    ctx=Depends(get_server),
+    schedule_id: int, request: Request, principal: CanManageSchedules, ctx: Server
 ):
     with respond_as(404):
         row = ctx.scheduler.get(schedule_id)

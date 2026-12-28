@@ -5,12 +5,10 @@ because /events is the Activity feed. All of it takes "Manage quests"
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Request
 
 from ...game_events import allowed_kinds
-from ...security.auth import Principal
-from ...security.permissions import QUESTS_MANAGE, require
-from ..deps import audit, get_server
+from ..deps import CanManageQuests, Server, audit
 from ..responses import EventsPage
 from .models import EventFix, NewEvent, NewPoll
 from .quests import checked_rewards
@@ -31,19 +29,12 @@ def page_of(ctx, changed: bool = True) -> dict:
 
 
 @router.get("/events", response_model=EventsPage)
-async def list_events(
-    principal: Principal = Depends(require(QUESTS_MANAGE)), ctx=Depends(get_server)
-):
+async def list_events(principal: CanManageQuests, ctx: Server):
     return page_of(ctx, changed=False)
 
 
 @router.post("/events", response_model=EventsPage)
-async def make_event(
-    payload: NewEvent,
-    request: Request,
-    principal: Principal = Depends(require(QUESTS_MANAGE)),
-    ctx=Depends(get_server),
-):
+async def make_event(payload: NewEvent, request: Request, principal: CanManageQuests, ctx: Server):
     """Rewards only from the templates (ADR 0004)."""
     rewards = await checked_rewards(ctx, payload.rewards)
     made = await ctx.core.game_events.make(
@@ -54,23 +45,14 @@ async def make_event(
 
 
 @router.delete("/events/{event_id}", response_model=EventsPage)
-async def call_off(
-    event_id: int,
-    request: Request,
-    principal: Principal = Depends(require(QUESTS_MANAGE)),
-    ctx=Depends(get_server),
-):
+async def call_off(event_id: int, request: Request, principal: CanManageQuests, ctx: Server):
     event = ctx.core.game_events.cancel(ctx.server_id, event_id)
     audit(ctx, request, "event_cancel", target=event["title"])
     return page_of(ctx)
 
 
 @router.post("/events/{event_id}/approve", response_model=EventsPage)
-async def approve(
-    event_id: int,
-    principal: Principal = Depends(require(QUESTS_MANAGE)),
-    ctx=Depends(get_server),
-):
+async def approve(event_id: int, principal: CanManageQuests, ctx: Server):
     """The suggested list of an approval event is right: rewards go out."""
     ctx.core.game_events.approve(ctx, event_id, principal.user)
     return page_of(ctx)
@@ -78,11 +60,7 @@ async def approve(
 
 @router.put("/events/{event_id}/attendance/{discord_id}", response_model=EventsPage)
 async def fix_attendance(
-    event_id: int,
-    discord_id: str,
-    payload: EventFix,
-    principal: Principal = Depends(require(QUESTS_MANAGE)),
-    ctx=Depends(get_server),
+    event_id: int, discord_id: str, payload: EventFix, principal: CanManageQuests, ctx: Server
 ):
     """Tick or untick one member, up to 7 days after the end (audited)."""
     ctx.core.game_events.fix(ctx, event_id, discord_id, payload.attended, principal.user)
@@ -90,24 +68,14 @@ async def fix_attendance(
 
 
 @router.post("/polls", response_model=EventsPage)
-async def make_poll(
-    payload: NewPoll,
-    request: Request,
-    principal: Principal = Depends(require(QUESTS_MANAGE)),
-    ctx=Depends(get_server),
-):
+async def make_poll(payload: NewPoll, request: Request, principal: CanManageQuests, ctx: Server):
     made = await ctx.core.game_events.make_poll(ctx, payload.model_dump(), principal.user)
     audit(ctx, request, "poll_make", target=made["question"])
     return page_of(ctx)
 
 
 @router.delete("/polls/{poll_id}", response_model=EventsPage)
-async def close_poll(
-    poll_id: int,
-    request: Request,
-    principal: Principal = Depends(require(QUESTS_MANAGE)),
-    ctx=Depends(get_server),
-):
+async def close_poll(poll_id: int, request: Request, principal: CanManageQuests, ctx: Server):
     """Closes it now; the result is posted."""
     poll = ctx.core.game_events.close_poll(ctx.server_id, poll_id)
     audit(ctx, request, "poll_close", target=poll["question"])

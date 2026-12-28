@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Request
 
 from ...minecraft.chat import say
-from ...security.auth import Principal
-from ...security.permissions import CHAT_SEND, CONSOLE_READ, require
-from ..deps import audit, get_server
+from ..deps import CanReadConsole, CanSendChat, Server, audit
 from ..responses import ChatLog, ChatSent
 from .models import ChatRequest
 
@@ -15,9 +13,7 @@ router = APIRouter()
 
 
 @router.get("/chat", response_model=ChatLog)
-async def chat_log(
-    lines: int = 100, principal: Principal = Depends(require(CONSOLE_READ)), ctx=Depends(get_server)
-):
+async def chat_log(principal: CanReadConsole, ctx: Server, lines: int = 100):
     """The recent chat this server's console printed. Live messages arrive
     on the websocket as "chat" events."""
     return {
@@ -28,12 +24,7 @@ async def chat_log(
 
 
 @router.post("/chat", response_model=ChatSent)
-async def send_chat(
-    payload: ChatRequest,
-    request: Request,
-    principal: Principal = Depends(require(CHAT_SEND)),
-    ctx=Depends(get_server),
-):
+async def send_chat(payload: ChatRequest, request: Request, principal: CanSendChat, ctx: Server):
     """Say something to everyone in the game, as "Server"."""
     message = await say(ctx.server, payload.message)
     audit(ctx, request, "chat_send", detail=message[:200])

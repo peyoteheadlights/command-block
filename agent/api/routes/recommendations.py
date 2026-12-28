@@ -5,12 +5,10 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 
 from ... import recommendations, suggestions
-from ...security.auth import Principal
-from ...security.permissions import SERVER_VIEW, SETTINGS_SERVER, require
-from ..deps import audit, get_server
+from ..deps import CanChangeServerSettings, CanViewServer, Server, audit
 from ..responses import Recommendations
 from .models import RecommendationActionRequest
 
@@ -24,9 +22,7 @@ async def _found(ctx) -> list[recommendations.Recommendation]:
 
 
 @router.get("/recommendations", response_model=Recommendations)
-async def list_recommendations(
-    principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)
-):
+async def list_recommendations(principal: CanViewServer, ctx: Server):
     return recommendations.visible(ctx.db, await _found(ctx))
 
 
@@ -35,8 +31,8 @@ async def act_on_recommendation(
     rec_id: str,
     payload: RecommendationActionRequest,
     request: Request,
-    principal: Principal = Depends(require(SETTINGS_SERVER)),
-    ctx=Depends(get_server),
+    principal: CanChangeServerSettings,
+    ctx: Server,
 ):
     try:
         recommendations.act(ctx.db, await _found(ctx), rec_id, payload.action)

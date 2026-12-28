@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Request
 
 from ... import duplicate as duplicate_module
-from ...security.auth import Principal
-from ...security.permissions import SERVERS_MANAGE, require
-from ..deps import audit, get_server
+from ..deps import CanManageServers, Server, audit
 from ..responses import DuplicateOptions, DuplicateStarted
 from .models import DuplicateRequest
 
@@ -15,19 +13,14 @@ router = APIRouter()
 
 
 @router.get("/duplicate", response_model=DuplicateOptions)
-async def duplicate_options(
-    principal: Principal = Depends(require(SERVERS_MANAGE)), ctx=Depends(get_server)
-):
+async def duplicate_options(principal: CanManageServers, ctx: Server):
     """A suggested name and folder for a copy of this server."""
     return duplicate_module.suggestion(ctx.core, ctx)
 
 
 @router.post("/duplicate", response_model=DuplicateStarted)
 async def duplicate_server(
-    payload: DuplicateRequest,
-    request: Request,
-    principal: Principal = Depends(require(SERVERS_MANAGE)),
-    ctx=Depends(get_server),
+    payload: DuplicateRequest, request: Request, principal: CanManageServers, ctx: Server
 ):
     """Start copying this server into a new one. Runs as a job; the new
     server appears on the list when the copy has been checked."""

@@ -5,20 +5,19 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 
 from ... import checklist, seasons, worldimport, worldundo
-from ...security.auth import Principal
-from ...security.permissions import (
-    BACKUPS_DOWNLOAD,
-    BACKUPS_RESTORE,
-    SERVER_VIEW,
-    SETTINGS_SERVER,
-    WORLD_REPLACE,
-    require,
+from ..deps import (
+    CanChangeServerSettings,
+    CanDownloadBackups,
+    CanReplaceWorld,
+    CanRestoreBackups,
+    CanViewServer,
+    Server,
+    audit,
 )
-from ..deps import audit, get_server
 from ..errors import audit_failure
 from ..responses import (
     Checklist,
@@ -39,18 +38,13 @@ router = APIRouter()
 
 
 @router.get("/world/timeline", response_model=WorldTimeline)
-async def world_timeline(
-    principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)
-):
+async def world_timeline(principal: CanViewServer, ctx: Server):
     return worldundo.timeline(ctx)
 
 
 @router.post("/world/undo", response_model=Restored)
 async def world_undo(
-    payload: WorldUndoRequest,
-    request: Request,
-    principal: Principal = Depends(require(BACKUPS_RESTORE)),
-    ctx=Depends(get_server),
+    payload: WorldUndoRequest, request: Request, principal: CanRestoreBackups, ctx: Server
 ):
     """Put the world back to one point on the timeline. A fresh backup of
     the world as it is now is always taken first, so this can be undone."""
@@ -65,18 +59,14 @@ async def world_undo(
 
 
 @router.get("/getting-started", response_model=Checklist)
-async def getting_started(
-    principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)
-):
+async def getting_started(principal: CanViewServer, ctx: Server):
     """The first-visit checklist, each item ticked from measured state."""
     return checklist.status(ctx)
 
 
 @router.post("/getting-started/dismiss", response_model=Checklist)
 async def dismiss_getting_started(
-    request: Request,
-    principal: Principal = Depends(require(SETTINGS_SERVER)),
-    ctx=Depends(get_server),
+    request: Request, principal: CanChangeServerSettings, ctx: Server
 ):
     audit(ctx, request, "getting_started_dismiss")
     return checklist.dismiss(ctx)
@@ -84,10 +74,7 @@ async def dismiss_getting_started(
 
 @router.post("/world/import/upload", response_model=WorldRead)
 async def upload_world(
-    request: Request,
-    file: UploadFile = File(...),
-    principal: Principal = Depends(require(WORLD_REPLACE)),
-    ctx=Depends(get_server),
+    request: Request, principal: CanReplaceWorld, ctx: Server, file: UploadFile = File(...)
 ):
     """Upload a world zip and say what it is. Nothing changes until the
     import is confirmed."""
@@ -116,11 +103,7 @@ async def upload_world(
 
 
 @router.post("/world/import/folder", response_model=WorldRead)
-async def pick_world_folder(
-    payload: WorldFolderRequest,
-    principal: Principal = Depends(require(WORLD_REPLACE)),
-    ctx=Depends(get_server),
-):
+async def pick_world_folder(payload: WorldFolderRequest, principal: CanReplaceWorld, ctx: Server):
     """Read a world folder on the PC and say what it is."""
     info, path = await asyncio.to_thread(worldimport.inspect_folder, payload.path)
     token = worldimport.remember_folder(ctx.core, path)
@@ -128,9 +111,7 @@ async def pick_world_folder(
 
 
 @router.get("/world/saves", response_model=SavedWorlds)
-async def single_player_worlds(
-    principal: Principal = Depends(require(WORLD_REPLACE)), ctx=Depends(get_server)
-):
+async def single_player_worlds(principal: CanReplaceWorld, ctx: Server):
     """The worlds in single-player Minecraft's saves folder on this PC."""
     folder = await asyncio.to_thread(worldimport.saves_folder)
     worlds = await asyncio.to_thread(worldimport.saved_worlds)
@@ -139,10 +120,7 @@ async def single_player_worlds(
 
 @router.post("/world/import", response_model=WorldImported)
 async def import_world(
-    payload: WorldImportRequest,
-    request: Request,
-    principal: Principal = Depends(require(WORLD_REPLACE)),
-    ctx=Depends(get_server),
+    payload: WorldImportRequest, request: Request, principal: CanReplaceWorld, ctx: Server
 ):
     """Replace this server's world with the uploaded or picked one."""
     if not payload.confirm:
@@ -157,10 +135,7 @@ async def import_world(
 
 @router.post("/world/new-season", response_model=NewSeason)
 async def new_season(
-    payload: NewSeasonRequest,
-    request: Request,
-    principal: Principal = Depends(require(WORLD_REPLACE)),
-    ctx=Depends(get_server),
+    payload: NewSeasonRequest, request: Request, principal: CanReplaceWorld, ctx: Server
 ):
     """A fresh world with the same settings, add-ons and whitelist. The old
     world is kept as a season backup the clean-up never deletes."""
@@ -175,20 +150,14 @@ async def new_season(
 
 
 @router.delete("/world/import/{token}", response_model=Ok)
-async def forget_world(
-    token: str, principal: Principal = Depends(require(WORLD_REPLACE)), ctx=Depends(get_server)
-):
+async def forget_world(token: str, principal: CanReplaceWorld, ctx: Server):
     """Throw an uploaded world away without importing it."""
     worldimport.forget(ctx.core, token)
     return {"ok": True}
 
 
 @router.post("/world/download", response_model=WorldPacked)
-async def pack_world(
-    request: Request,
-    principal: Principal = Depends(require(BACKUPS_DOWNLOAD)),
-    ctx=Depends(get_server),
-):
+async def pack_world(request: Request, principal: CanDownloadBackups, ctx: Server):
     """Pack the world as a zip for single-player. Download it with the token."""
     result = await worldimport.prepare_download(ctx, user=principal.user)
     audit(ctx, request, "world_download")
@@ -197,10 +166,7 @@ async def pack_world(
 
 @router.get("/world/download/{token}")
 async def download_world(
-    token: str,
-    filename: str = "world.zip",
-    principal: Principal = Depends(require(BACKUPS_DOWNLOAD)),
-    ctx=Depends(get_server),
+    token: str, principal: CanDownloadBackups, ctx: Server, filename: str = "world.zip"
 ):
     path = worldimport.download_path(ctx.core, token)
     safe = "".join(c for c in filename if c.isalnum() or c in " ._-").strip() or "world.zip"

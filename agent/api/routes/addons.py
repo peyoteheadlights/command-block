@@ -5,12 +5,10 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import APIRouter, Depends, File, Request, UploadFile
+from fastapi import APIRouter, File, Request, UploadFile
 
 from ... import addons
-from ...security.auth import Principal
-from ...security.permissions import MODS_MANAGE, SERVER_VIEW, require
-from ..deps import audit, get_server
+from ..deps import CanManageMods, CanViewServer, Server, audit
 from ..errors import audit_failure
 from ..responses import AddonList, AddonRequired, AddonResult
 from .models import AddonRequiredRequest, AddonToggleRequest
@@ -27,9 +25,7 @@ def _bedrock_only(ctx) -> None:
 
 
 @router.get("/addons", response_model=AddonList)
-async def list_addons(
-    principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)
-):
+async def list_addons(principal: CanViewServer, ctx: Server):
     """The packs someone added to this Bedrock server, and which are on."""
     _bedrock_only(ctx)
     return await asyncio.to_thread(addons.view, ctx)
@@ -37,10 +33,7 @@ async def list_addons(
 
 @router.post("/addons/upload", response_model=AddonResult)
 async def upload_addon(
-    request: Request,
-    file: UploadFile = File(...),
-    principal: Principal = Depends(require(MODS_MANAGE)),
-    ctx=Depends(get_server),
+    request: Request, principal: CanManageMods, ctx: Server, file: UploadFile = File(...)
 ):
     """Install a .mcpack, .mcaddon or .mctemplate's packs and turn them on
     in this server's world (when it has one yet)."""
@@ -60,10 +53,7 @@ async def upload_addon(
 
 @router.put("/addons/required", response_model=AddonRequired)
 async def set_addons_required(
-    payload: AddonRequiredRequest,
-    request: Request,
-    principal: Principal = Depends(require(MODS_MANAGE)),
-    ctx=Depends(get_server),
+    payload: AddonRequiredRequest, request: Request, principal: CanManageMods, ctx: Server
 ):
     """Bedrock's "Required to join": players must take the server's packs."""
     _bedrock_only(ctx)
@@ -78,8 +68,8 @@ async def toggle_addon(
     pack_uuid: str,
     payload: AddonToggleRequest,
     request: Request,
-    principal: Principal = Depends(require(MODS_MANAGE)),
-    ctx=Depends(get_server),
+    principal: CanManageMods,
+    ctx: Server,
 ):
     """Turn a pack on or off in this server's world."""
     _bedrock_only(ctx)
@@ -94,12 +84,7 @@ async def toggle_addon(
 
 
 @router.delete("/addons/{pack_uuid}", response_model=AddonResult)
-async def remove_addon(
-    pack_uuid: str,
-    request: Request,
-    principal: Principal = Depends(require(MODS_MANAGE)),
-    ctx=Depends(get_server),
-):
+async def remove_addon(pack_uuid: str, request: Request, principal: CanManageMods, ctx: Server):
     """Turn a pack off and move it out of the server folder."""
     _bedrock_only(ctx)
     with audit_failure(ctx, request, "addon_remove", target=pack_uuid):

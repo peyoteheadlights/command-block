@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 
 from ... import oldlogs
@@ -12,9 +12,7 @@ from ...events import OWNER_ONLY_EVENTS
 from ...minecraft.analyzer import fix_for
 from ...minecraft.ask import command_list
 from ...minecraft.commands import CommandError, describe_danger, validate
-from ...security.auth import Principal
-from ...security.permissions import CONSOLE_READ, CONSOLE_SEND, require
-from ..deps import audit, get_server
+from ..deps import CanReadConsole, CanSendCommands, Server, audit
 from ..errors import respond_as
 from ..responses import (
     CommandButtons,
@@ -36,12 +34,12 @@ MAX_BUTTONS = 12
 
 @router.get("/logs", response_model=ConsoleLog)
 async def logs(
+    principal: CanReadConsole,
+    ctx: Server,
     lines: int = 100,
     since: int = 0,
     search: str = "",
     level: str = "",
-    principal: Principal = Depends(require(CONSOLE_READ)),
-    ctx=Depends(get_server),
 ):
     lines = max(1, min(int(lines), 500))
     if search:
@@ -60,9 +58,7 @@ async def logs(
 
 
 @router.get("/logs/download", deprecated=True, response_class=PlainTextResponse)
-async def download_logs(
-    principal: Principal = Depends(require(CONSOLE_READ)), ctx=Depends(get_server)
-):
+async def download_logs(principal: CanReadConsole, ctx: Server):
     body = "\n".join(ctx.server.console.all_raw())
     filename = f"console-{time.strftime('%Y%m%d-%H%M%S')}.log"
     return PlainTextResponse(
@@ -71,15 +67,13 @@ async def download_logs(
 
 
 @router.get("/logs/files", response_model=LogFiles)
-async def log_files(principal: Principal = Depends(require(CONSOLE_READ)), ctx=Depends(get_server)):
+async def log_files(principal: CanReadConsole, ctx: Server):
     """Minecraft's own log files in the server's logs folder, newest first."""
     return {"files": oldlogs.listing(ctx)}
 
 
 @router.get("/logs/files/{name}", response_model=LogFileText)
-async def log_file(
-    name: str, principal: Principal = Depends(require(CONSOLE_READ)), ctx=Depends(get_server)
-):
+async def log_file(name: str, principal: CanReadConsole, ctx: Server):
     """One of them, read-only (a .log.gz is unzipped here)."""
     import asyncio
 
@@ -88,18 +82,14 @@ async def log_file(
 
 
 @router.get("/console/commands", response_model=ConsoleCommands)
-async def console_commands(
-    principal: Principal = Depends(require(CONSOLE_SEND)), ctx=Depends(get_server)
-):
+async def console_commands(principal: CanSendCommands, ctx: Server):
     """The commands the running server says it has (its help), for the
     console's autocomplete. Empty while it's stopped."""
     return {"commands": await command_list(ctx)}
 
 
 @router.post("/logs/clear", response_model=Ok)
-async def clear_console(
-    request: Request, principal: Principal = Depends(require(CONSOLE_SEND)), ctx=Depends(get_server)
-):
+async def clear_console(request: Request, principal: CanSendCommands, ctx: Server):
     """Clears the agent's in-memory view only. Minecraft's own log files are untouched."""
     ctx.server.console.clear()
     audit(ctx, request, "console_clear")
@@ -107,9 +97,7 @@ async def clear_console(
 
 
 @router.get("/events", response_model=EventList)
-async def events(
-    limit: int = 100, principal: Principal = Depends(require(CONSOLE_READ)), ctx=Depends(get_server)
-):
+async def events(principal: CanReadConsole, ctx: Server, limit: int = 100):
     limit = max(1, min(int(limit), 500))
     await ctx.core.events.flush()
     rows = ctx.db.recent_events(ctx.server.server_id, limit)
@@ -119,9 +107,7 @@ async def events(
 
 
 @router.get("/crashes", response_model=CrashList)
-async def crashes(
-    limit: int = 50, principal: Principal = Depends(require(CONSOLE_READ)), ctx=Depends(get_server)
-):
+async def crashes(principal: CanReadConsole, ctx: Server, limit: int = 50):
     rows = ctx.crashes.list_crashes(max(1, min(limit, 200)))
     mods = ctx.mods.list_installed(use_cache=True)
     for row in rows:
@@ -131,9 +117,7 @@ async def crashes(
 
 
 @router.get("/crashes/{crash_id}", response_model=CrashDetail)
-async def crash_detail(
-    crash_id: int, principal: Principal = Depends(require(CONSOLE_READ)), ctx=Depends(get_server)
-):
+async def crash_detail(crash_id: int, principal: CanReadConsole, ctx: Server):
     row = ctx.crashes.get_crash(crash_id)
     if not row:
         raise HTTPException(status_code=404, detail="That crash isn't on the list any more.")
@@ -150,9 +134,7 @@ def _buttons(ctx) -> dict:
 
 
 @router.get("/command-buttons", response_model=CommandButtons)
-async def command_buttons(
-    principal: Principal = Depends(require(CONSOLE_READ)), ctx=Depends(get_server)
-):
+async def command_buttons(principal: CanReadConsole, ctx: Server):
     """The Console page's named buttons. A press sends the command through
     POST /server/command, with the same checks as a typed one."""
     return _buttons(ctx)
@@ -160,10 +142,7 @@ async def command_buttons(
 
 @router.put("/command-buttons", response_model=CommandButtons)
 async def save_command_buttons(
-    payload: CommandButtonsRequest,
-    request: Request,
-    principal: Principal = Depends(require(CONSOLE_SEND)),
-    ctx=Depends(get_server),
+    payload: CommandButtonsRequest, request: Request, principal: CanSendCommands, ctx: Server
 ):
     """Replace this server's buttons (up to 12), each checked like a typed
     command before it is saved."""

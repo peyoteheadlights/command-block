@@ -4,12 +4,10 @@ from __future__ import annotations
 
 import time
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Request
 
-from ...security.auth import Principal
-from ...security.permissions import BACKUPS_RESTORE, SERVER_VIEW, require
 from ...worldundo import played_seconds
-from ..deps import audit, get_server
+from ..deps import CanRestoreBackups, CanViewServer, Server, audit
 from ..errors import audit_failure
 from ..responses import ChangeMoved, Changes
 from .models import UndoRequest
@@ -23,9 +21,7 @@ def _with_play(ctx, entries: list[dict], now: float) -> list[dict]:
 
 
 @router.get("/changes", response_model=Changes)
-async def list_changes(
-    principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)
-):
+async def list_changes(principal: CanViewServer, ctx: Server):
     now = time.time()
     return {
         "undo": _with_play(ctx, ctx.backups.changes.undo_stack(), now),
@@ -37,10 +33,7 @@ async def list_changes(
 
 @router.post("/changes/undo", response_model=ChangeMoved)
 async def undo_change(
-    payload: UndoRequest,
-    request: Request,
-    principal: Principal = Depends(require(BACKUPS_RESTORE)),
-    ctx=Depends(get_server),
+    payload: UndoRequest, request: Request, principal: CanRestoreBackups, ctx: Server
 ):
     """Reverse the newest change. Pressing it again reverses the one before."""
     with audit_failure(ctx, request, "change_undo"):
@@ -53,10 +46,7 @@ async def undo_change(
 
 @router.post("/changes/redo", response_model=ChangeMoved)
 async def redo_change(
-    payload: UndoRequest,
-    request: Request,
-    principal: Principal = Depends(require(BACKUPS_RESTORE)),
-    ctx=Depends(get_server),
+    payload: UndoRequest, request: Request, principal: CanRestoreBackups, ctx: Server
 ):
     """Put back the change undone last."""
     with audit_failure(ctx, request, "change_redo"):

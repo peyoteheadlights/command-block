@@ -9,14 +9,14 @@ from __future__ import annotations
 import base64
 import binascii
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 
 from ... import store
 from ...discord import layout
 from ...security import permissions as P
 from ...security.auth import AuthError, Principal
-from ...security.permissions import DISCORD_MANAGE, SERVER_PERMISSIONS, require
-from ..deps import audit, get_core
+from ...security.permissions import SERVER_PERMISSIONS
+from ..deps import CanManageDiscord, CanManageQuests, Core, audit
 from ..errors import respond_as
 from ..responses import DiscordLevels, DiscordSetupDone, DiscordStatus
 from .models import (
@@ -76,9 +76,7 @@ def guild_of(bot, guild_id: str) -> str:
 
 
 @router.get("", response_model=DiscordStatus)
-async def discord_status(
-    principal: Principal = Depends(require(DISCORD_MANAGE)), core=Depends(get_core)
-):
+async def discord_status(principal: CanManageDiscord, core: Core):
     bot_pc = core.botpc.bot_pc()
     if bot_pc and bot_pc != core.botpc.me:
         await core.botpc.ping(bot_pc)  # "Bot offline: <PC> is off" is never a guess
@@ -86,11 +84,7 @@ async def discord_status(
 
 
 @router.post("/bot-pc", response_model=DiscordStatus)
-async def run_bot_here(
-    request: Request,
-    principal: Principal = Depends(require(DISCORD_MANAGE)),
-    core=Depends(get_core),
-):
+async def run_bot_here(request: Request, principal: CanManageDiscord, core: Core):
     """ "Run the bot on this PC instead": the same token and settings; the
     old Bot PC stops its bot as soon as it hears."""
 
@@ -102,12 +96,7 @@ async def run_bot_here(
 
 
 @router.put("/bot-links/{pc}", response_model=DiscordStatus)
-async def add_bot_link(
-    pc: str,
-    request: Request,
-    principal: Principal = Depends(require(DISCORD_MANAGE)),
-    core=Depends(get_core),
-):
+async def add_bot_link(pc: str, request: Request, principal: CanManageDiscord, core: Core):
     bot_of(core)
     if pc not in {p["key"] for p in core.pcs.peers()}:
         raise HTTPException(status_code=404, detail="That PC isn't in Your PCs.")
@@ -117,12 +106,7 @@ async def add_bot_link(
 
 
 @router.delete("/bot-links/{pc}", response_model=DiscordStatus)
-async def remove_bot_link(
-    pc: str,
-    request: Request,
-    principal: Principal = Depends(require(DISCORD_MANAGE)),
-    core=Depends(get_core),
-):
+async def remove_bot_link(pc: str, request: Request, principal: CanManageDiscord, core: Core):
     """ "Remove bot link": Discord can't reach that PC's servers any more."""
     bot_of(core)
     core.botpc.remove_link(pc)
@@ -132,10 +116,7 @@ async def remove_bot_link(
 
 @router.put("/token", response_model=DiscordStatus)
 async def set_token(
-    payload: DiscordToken,
-    request: Request,
-    principal: Principal = Depends(require(DISCORD_MANAGE)),
-    core=Depends(get_core),
+    payload: DiscordToken, request: Request, principal: CanManageDiscord, core: Core
 ):
     await core.set_discord_token(payload.token)
     audit(core, request, "discord_token", detail="set")
@@ -143,30 +124,21 @@ async def set_token(
 
 
 @router.delete("/token", response_model=DiscordStatus)
-async def remove_token(
-    request: Request,
-    principal: Principal = Depends(require(DISCORD_MANAGE)),
-    core=Depends(get_core),
-):
+async def remove_token(request: Request, principal: CanManageDiscord, core: Core):
     await core.set_discord_token(None)
     audit(core, request, "discord_token", detail="removed")
     return status_of(core)
 
 
 @router.post("/check", response_model=DiscordStatus)
-async def check_again(
-    principal: Principal = Depends(require(DISCORD_MANAGE)), core=Depends(get_core)
-):
+async def check_again(principal: CanManageDiscord, core: Core):
     await bot_of(core).check()
     return status_of(core)
 
 
 @router.put("/profile", response_model=DiscordStatus)
 async def set_profile(
-    payload: DiscordProfile,
-    request: Request,
-    principal: Principal = Depends(require(DISCORD_MANAGE)),
-    core=Depends(get_core),
+    payload: DiscordProfile, request: Request, principal: CanManageDiscord, core: Core
 ):
     from ...discord.bot import logo
 
@@ -190,11 +162,7 @@ async def set_profile(
 
 @router.post("/guilds/{guild_id}/setup", response_model=DiscordSetupDone)
 async def set_up(
-    guild_id: str,
-    payload: DiscordSetup,
-    request: Request,
-    principal: Principal = Depends(require(DISCORD_MANAGE)),
-    core=Depends(get_core),
+    guild_id: str, payload: DiscordSetup, request: Request, principal: CanManageDiscord, core: Core
 ):
     bot = bot_of(core)
     for sid in payload.servers:
@@ -206,11 +174,7 @@ async def set_up(
 
 @router.put("/guilds/{guild_id}/channels", response_model=DiscordStatus)
 async def tie_channel(
-    guild_id: str,
-    payload: DiscordTie,
-    request: Request,
-    principal: Principal = Depends(require(DISCORD_MANAGE)),
-    core=Depends(get_core),
+    guild_id: str, payload: DiscordTie, request: Request, principal: CanManageDiscord, core: Core
 ):
     bot = bot_of(core)
     guild_of(bot, guild_id)
@@ -229,8 +193,8 @@ async def set_options(
     guild_id: str,
     payload: DiscordGuildOptions,
     request: Request,
-    principal: Principal = Depends(require(DISCORD_MANAGE)),
-    core=Depends(get_core),
+    principal: CanManageDiscord,
+    core: Core,
 ):
     """Per Discord server choices: how event reminders are sent, and taking
     people off the whitelist when they leave. That needs Discord to say who
@@ -260,8 +224,8 @@ async def grant_role(
     role_id: str,
     payload: DiscordRoleGrants,
     request: Request,
-    principal: Principal = Depends(require(DISCORD_MANAGE)),
-    core=Depends(get_core),
+    principal: CanManageDiscord,
+    core: Core,
 ):
     bot = bot_of(core)
     guild_of(bot, guild_id)
@@ -290,11 +254,7 @@ def may_change_levels(core, principal: Principal, guild_id: str) -> None:
 
 
 @router.get("/guilds/{guild_id}/levels", response_model=DiscordLevels)
-async def get_levels(
-    guild_id: str,
-    principal: Principal = Depends(require(P.QUESTS_MANAGE)),
-    core=Depends(get_core),
-):
+async def get_levels(guild_id: str, principal: CanManageQuests, core: Core):
     bot = bot_of(core)
     may_change_levels(core, principal, guild_of(bot, guild_id))
     return bot.levels_of(guild_id)
@@ -305,8 +265,8 @@ async def set_levels(
     guild_id: str,
     payload: DiscordLevelSettings,
     request: Request,
-    principal: Principal = Depends(require(P.QUESTS_MANAGE)),
-    core=Depends(get_core),
+    principal: CanManageQuests,
+    core: Core,
 ):
     """Level-up messages on or off, the weekly leaderboard's day, and (when
     given) which Discord role goes with which Level."""
@@ -361,10 +321,7 @@ async def set_levels(
 
 @router.put("/addresses", response_model=DiscordStatus)
 async def set_address(
-    payload: DiscordAddress,
-    request: Request,
-    principal: Principal = Depends(require(DISCORD_MANAGE)),
-    core=Depends(get_core),
+    payload: DiscordAddress, request: Request, principal: CanManageDiscord, core: Core
 ):
     """The address /ip and the status message show for a server (empty: none)."""
     if core.discord is not None and core.discord.rest_only:

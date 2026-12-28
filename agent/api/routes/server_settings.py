@@ -3,15 +3,13 @@ overrides of the crash-handling, backup and mod settings."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 
 from ... import colors, memory
 from ...config import SERVER_OVERRIDES, ConfigError
 from ...events import Event
 from ...minecraft import cpu, java
-from ...security.auth import Principal
-from ...security.permissions import SETTINGS_SERVER, SETTINGS_VIEW, require
-from ..deps import audit, get_server
+from ..deps import CanChangeServerSettings, CanViewSettings, Server, audit
 from ..responses import (
     ColorSaved,
     MemoryOverview,
@@ -55,9 +53,7 @@ SERVER_SETTABLE = (
 
 
 @router.get("/settings", response_model=ServerSettings)
-async def get_server_settings(
-    principal: Principal = Depends(require(SETTINGS_VIEW)), ctx=Depends(get_server)
-):
+async def get_server_settings(principal: CanViewSettings, ctx: Server):
     return {
         "server_id": ctx.server_id,
         "server": ctx.config.server.to_dict(),
@@ -101,8 +97,8 @@ def _cpu_overview(ctx) -> dict:
 async def update_server_settings(  # noqa: C901
     payload: ServerSettingsRequest,
     request: Request,
-    principal: Principal = Depends(require(SETTINGS_SERVER)),
-    ctx=Depends(get_server),
+    principal: CanChangeServerSettings,
+    ctx: Server,
 ):
     applied, rejected = {}, {}
     for key, value in payload.updates.items():
@@ -225,10 +221,7 @@ def _where(ctx, key: str):
 
 @router.put("/color", response_model=ColorSaved)
 async def set_color(
-    payload: ServerColorRequest,
-    request: Request,
-    principal: Principal = Depends(require(SETTINGS_SERVER)),
-    ctx=Depends(get_server),
+    payload: ServerColorRequest, request: Request, principal: CanChangeServerSettings, ctx: Server
 ):
     """Set this server's color: a palette color or the person's own hex."""
     color = colors.normalise(payload.color)
@@ -240,10 +233,7 @@ async def set_color(
 
 @router.put("/group", response_model=ServerGroupSaved)
 async def set_group(
-    payload: ServerGroupRequest,
-    request: Request,
-    principal: Principal = Depends(require(SETTINGS_SERVER)),
-    ctx=Depends(get_server),
+    payload: ServerGroupRequest, request: Request, principal: CanChangeServerSettings, ctx: Server
 ):
     """The heading this server is under on All servers. Empty: no group."""
     group = " ".join(payload.group.split())  # one line, single spaces
@@ -263,19 +253,14 @@ async def _announce_change(ctx, message: str) -> None:
 
 
 @router.get("/memory", response_model=MemoryOverview)
-async def get_memory(
-    principal: Principal = Depends(require(SETTINGS_VIEW)), ctx=Depends(get_server)
-):
+async def get_memory(principal: CanViewSettings, ctx: Server):
     """The memory slider: the PC's measured total and this server's limit."""
     return memory.overview(ctx)
 
 
 @router.put("/memory", response_model=MemorySaved)
 async def set_memory(
-    payload: MemoryRequest,
-    request: Request,
-    principal: Principal = Depends(require(SETTINGS_SERVER)),
-    ctx=Depends(get_server),
+    payload: MemoryRequest, request: Request, principal: CanChangeServerSettings, ctx: Server
 ):
     """Set the -Xmx limit, leaving every other launch flag as it is. Takes
     effect the next time the server starts."""

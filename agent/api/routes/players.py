@@ -2,20 +2,15 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 
 from ... import playerhours
 from ...minecraft import playeractions
-from ...security.auth import Principal
 from ...security.permissions import (
-    CONSOLE_READ,
-    PLAYERS_MANAGE,
     PLAYERS_OP,
-    SERVER_VIEW,
     check,
-    require,
 )
-from ..deps import audit, get_server
+from ..deps import CanManagePlayers, CanReadConsole, CanViewServer, Server, audit
 from ..responses import (
     PlayerActionResult,
     PlayerActionStatus,
@@ -33,7 +28,7 @@ OPERATOR_ACTIONS = ("op", "deop")
 
 
 @router.get("/players", response_model=Players)
-async def players(principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)):
+async def players(principal: CanViewServer, ctx: Server):
     return {
         "online": ctx.players.online(),
         "online_count": ctx.players.online_count(),
@@ -59,18 +54,14 @@ async def players(principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depe
 
 
 @router.get("/players/hours", response_model=PlayerHours)
-async def player_hours(
-    principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)
-):
+async def player_hours(principal: CanViewServer, ctx: Server):
     """Players online by hour of the day over 4 weeks, and the quietest hour
     (for restart and backup times). Hours never measured are null."""
     return playerhours.profile(ctx.core.db, ctx.server_id)
 
 
 @router.get("/players/{name}/stats", response_model=PlayerStats)
-async def player_stats(
-    name: str, principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)
-):
+async def player_stats(name: str, principal: CanViewServer, ctx: Server):
     """What /stats shows: from the world's stats files with the time they
     were saved, or (Bedrock) what the console showed."""
     from ...stats import player_stats as read
@@ -83,20 +74,14 @@ async def player_stats(
 
 @router.get("/players/sessions", deprecated=True)
 async def player_sessions(
-    username: str = "",
-    limit: int = 100,
-    principal: Principal = Depends(require(CONSOLE_READ)),
-    ctx=Depends(get_server),
+    principal: CanReadConsole, ctx: Server, username: str = "", limit: int = 100
 ):
     return {"sessions": ctx.players.sessions(username or None, max(1, min(limit, 500)))}
 
 
 @router.post("/players/actions", response_model=PlayerActionResult)
 async def player_action(
-    payload: PlayerActionRequest,
-    request: Request,
-    principal: Principal = Depends(require(PLAYERS_MANAGE)),
-    ctx=Depends(get_server),
+    payload: PlayerActionRequest, request: Request, principal: CanManagePlayers, ctx: Server
 ):
     """Send whitelist, op, kick, ban or unban for one player. The answer is
     "sent"; it becomes "done" once the server's console confirms it."""
@@ -110,11 +95,7 @@ async def player_action(
 
 
 @router.get("/players/actions/{action_id}", response_model=PlayerActionStatus)
-async def player_action_status(
-    action_id: str,
-    principal: Principal = Depends(require(SERVER_VIEW)),
-    ctx=Depends(get_server),
-):
+async def player_action_status(action_id: str, principal: CanViewServer, ctx: Server):
     """Whether the server has confirmed an action yet."""
     pending = ctx.player_actions.get(action_id)
     if pending is None:

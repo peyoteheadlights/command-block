@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from ... import downtime, joinguard
@@ -16,15 +16,15 @@ from ...minecraft.java import memory_limit_mb
 from ...minecraft.process import ServerError
 from ...minecraft.state import ExitReason
 from ...security.auth import Principal
-from ...security.permissions import (
-    CONSOLE_SEND,
-    SERVER_CONTROL,
-    SERVER_DIAGNOSE,
-    SERVER_VIEW,
-    SETTINGS_SERVER,
-    require,
+from ..deps import (
+    CanChangeServerSettings,
+    CanControlServer,
+    CanDiagnoseServer,
+    CanSendCommands,
+    CanViewServer,
+    Server,
+    audit,
 )
-from ..deps import audit, get_server
 from ..errors import audit_failure
 from ..responses import (
     CommandCheck,
@@ -50,14 +50,12 @@ router = APIRouter()
 
 
 @router.get("/status", response_model=ServerStatus)
-async def status(principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)):
+async def status(principal: CanViewServer, ctx: Server):
     return ctx.status()
 
 
 @router.get("/info", deprecated=True)
-async def server_info(
-    principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)
-):
+async def server_info(principal: CanViewServer, ctx: Server):
     import platform
 
     import psutil
@@ -90,11 +88,7 @@ async def server_info(
 
 
 @router.post("/server/start", response_model=ServerAction)
-async def server_start(
-    request: Request,
-    principal: Principal = Depends(require(SERVER_CONTROL)),
-    ctx=Depends(get_server),
-):
+async def server_start(request: Request, principal: CanControlServer, ctx: Server):
     if ctx.jarscan.checks_before_start() and not ctx.server.running:
         _can_start(ctx)
         return _start_after_checks(ctx, request, "server_start", ctx.server.start(principal.user))
@@ -173,11 +167,7 @@ _background: set[asyncio.Task] = set()
 
 
 @router.post("/server/skip-check", response_model=Ok)
-async def skip_check(
-    request: Request,
-    principal: Principal = Depends(require(SERVER_CONTROL)),
-    ctx=Depends(get_server),
-):
+async def skip_check(request: Request, principal: CanControlServer, ctx: Server):
     """Skip on "Checking jars...": the start goes on without waiting."""
     if not principal.is_owner:
         raise HTTPException(403, "Only the owner can skip the jar checks.")
@@ -188,9 +178,7 @@ async def skip_check(
 
 
 @router.get("/start-request", response_model=StartRequestOpen)
-async def start_request(
-    principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)
-):
+async def start_request(principal: CanViewServer, ctx: Server):
     """A start request someone sent from Discord, while it's open."""
     found = ctx.core.start_requests.get(ctx.server_id)
     return {"request": found.to_dict() if found else None}
@@ -198,10 +186,7 @@ async def start_request(
 
 @router.post("/start-request", response_model=StartRequestAnswered)
 async def answer_start_request(
-    payload: StartRequestAnswer,
-    request: Request,
-    principal: Principal = Depends(require(SERVER_CONTROL)),
-    ctx=Depends(get_server),
+    payload: StartRequestAnswer, request: Request, principal: CanControlServer, ctx: Server
 ):
     """Start (the same start as the Start button) or Say no."""
     answer = await ctx.core.start_requests.answer(ctx, payload.answer == "start", principal.user)
@@ -211,10 +196,7 @@ async def answer_start_request(
 
 @router.post("/server/stop", response_model=ServerAction)
 async def server_stop(
-    payload: StopRequest,
-    request: Request,
-    principal: Principal = Depends(require(SERVER_CONTROL)),
-    ctx=Depends(get_server),
+    payload: StopRequest, request: Request, principal: CanControlServer, ctx: Server
 ):
     with audit_failure(ctx, request, "server_stop"):
         if payload.force:
@@ -239,11 +221,7 @@ async def server_stop(
 
 
 @router.post("/server/restart", response_model=ServerAction)
-async def server_restart(
-    request: Request,
-    principal: Principal = Depends(require(SERVER_CONTROL)),
-    ctx=Depends(get_server),
-):
+async def server_restart(request: Request, principal: CanControlServer, ctx: Server):
     if ctx.jarscan.checks_before_start():
         return _start_after_checks(
             ctx, request, "server_restart", ctx.server.restart(actor=principal.user)
@@ -275,10 +253,7 @@ class DiagnoseForm(BaseModel):
 
 @router.post("/server/diagnose", response_model=DiagnoseStarted)
 async def server_diagnose(
-    request: Request,
-    form: DiagnoseForm | None = None,
-    principal: Principal = Depends(require(SERVER_DIAGNOSE)),
-    ctx=Depends(get_server),
+    request: Request, principal: CanDiagnoseServer, ctx: Server, form: DiagnoseForm | None = None
 ):
     """Diagnose server: a test player joins and every step is listed. A
     stopped server is started. Follow it with GET /server/diagnose. When the
@@ -311,10 +286,7 @@ class DiagnoseChangesForm(BaseModel):
 
 @router.post("/server/diagnose/changes", response_model=DiagnoseStarted)
 async def server_diagnose_changes(
-    form: DiagnoseChangesForm,
-    request: Request,
-    principal: Principal = Depends(require(SERVER_DIAGNOSE)),
-    ctx=Depends(get_server),
+    form: DiagnoseChangesForm, request: Request, principal: CanDiagnoseServer, ctx: Server
 ):
     """Apply all, Apply safe or Deny all on the changes the last Diagnose
     offered. Applying makes them (one backup, one Undo), then the joins run
@@ -342,19 +314,13 @@ async def server_diagnose_changes(
 
 
 @router.get("/server/diagnose", response_model=Diagnosis | None)
-async def server_diagnosis(
-    principal: Principal = Depends(require(SERVER_DIAGNOSE)), ctx=Depends(get_server)
-):
+async def server_diagnosis(principal: CanDiagnoseServer, ctx: Server):
     """The last Diagnose server result, or the one running (its lines so far)."""
     return ctx.diagnosis
 
 
 @router.post("/server/restart-now", response_model=ServerAction)
-async def restart_now(
-    request: Request,
-    principal: Principal = Depends(require(SERVER_CONTROL)),
-    ctx=Depends(get_server),
-):
+async def restart_now(request: Request, principal: CanControlServer, ctx: Server):
     """Skip the automatic-restart countdown and start immediately."""
     with audit_failure(ctx, request, "restart_now", result="refused"):
         await ctx.server.restart_now(actor=principal.user)
@@ -367,11 +333,7 @@ async def restart_now(
 
 
 @router.post("/server/cancel-restart", response_model=ServerAction)
-async def cancel_restart(
-    request: Request,
-    principal: Principal = Depends(require(SERVER_CONTROL)),
-    ctx=Depends(get_server),
-):
+async def cancel_restart(request: Request, principal: CanControlServer, ctx: Server):
     """Stop the automatic-restart countdown. The server stays stopped."""
     with audit_failure(ctx, request, "cancel_restart", result="refused"):
         await ctx.server.cancel_pending_restart(actor=principal.user)
@@ -384,22 +346,14 @@ async def cancel_restart(
 
 
 @router.post("/server/clear-crash-block", response_model=CrashBlockCleared)
-async def clear_crash_block(
-    request: Request,
-    principal: Principal = Depends(require(SERVER_CONTROL)),
-    ctx=Depends(get_server),
-):
+async def clear_crash_block(request: Request, principal: CanControlServer, ctx: Server):
     ctx.server.clear_crash_block()
     audit(ctx, request, "clear_crash_block")
     return {"ok": True, "auto_restart_blocked": ctx.server.auto_restart_blocked}
 
 
 @router.post("/server/restart-when-empty", response_model=ServerAction)
-async def restart_when_empty(
-    request: Request,
-    principal: Principal = Depends(require(SERVER_CONTROL)),
-    ctx=Depends(get_server),
-):
+async def restart_when_empty(request: Request, principal: CanControlServer, ctx: Server):
     """Restart at the next moment nobody is playing, so the changes waiting
     for a restart are used without kicking anyone (agent/downtime.py)."""
     with audit_failure(ctx, request, "restart_when_empty", result="refused"):
@@ -413,11 +367,7 @@ async def restart_when_empty(
 
 
 @router.post("/server/cancel-restart-when-empty", response_model=ServerAction)
-async def cancel_restart_when_empty(
-    request: Request,
-    principal: Principal = Depends(require(SERVER_CONTROL)),
-    ctx=Depends(get_server),
-):
+async def cancel_restart_when_empty(request: Request, principal: CanControlServer, ctx: Server):
     await downtime.cancel_restart_when_empty(ctx, principal.user)
     audit(ctx, request, "cancel_restart_when_empty")
     return {
@@ -429,10 +379,7 @@ async def cancel_restart_when_empty(
 
 @router.post("/server/command", response_model=CommandSent)
 async def server_command(
-    payload: CommandRequest,
-    request: Request,
-    principal: Principal = Depends(require(CONSOLE_SEND)),
-    ctx=Depends(get_server),
+    payload: CommandRequest, request: Request, principal: CanSendCommands, ctx: Server
 ):
     validated = validate(payload.command, confirm=payload.confirm)
     if validated.name in ("ban-ip", "pardon-ip") and ctx.core.guard.fallback(ctx):
@@ -475,7 +422,7 @@ async def _guard_ban(ctx, request: Request, principal: Principal, validated) -> 
 
 
 @router.get("/server/command/check", response_model=CommandCheck)
-async def check_command(command: str, principal: Principal = Depends(require(CONSOLE_SEND))):
+async def check_command(command: str, principal: CanSendCommands):
     """Ask whether a command needs confirmation, before sending it."""
     from ...minecraft.commands import describe_danger
 
@@ -489,10 +436,7 @@ async def check_command(command: str, principal: Principal = Depends(require(CON
 
 @router.get("/performance", response_model=Performance)
 async def performance(
-    hours: float = 6,
-    storage: bool = True,
-    principal: Principal = Depends(require(SERVER_VIEW)),
-    ctx=Depends(get_server),
+    principal: CanViewServer, ctx: Server, hours: float = 6, storage: bool = True
 ):
     # storage=false skips the disk-use breakdown, which walks the whole
     # server folder; the Overview's hover summaries don't need it.
@@ -520,11 +464,7 @@ CSV_COLUMNS = (
 
 
 @router.get("/performance/csv", response_model=PerformanceCsv)
-async def performance_csv(
-    hours: float = 6,
-    principal: Principal = Depends(require(SERVER_VIEW)),
-    ctx=Depends(get_server),
-):
+async def performance_csv(principal: CanViewServer, ctx: Server, hours: float = 6):
     """The graphs' points as a CSV file's text, for a spreadsheet. A value
     nobody measured is an empty cell, never 0."""
     import csv
@@ -547,9 +487,7 @@ async def performance_csv(
 
 
 @router.get("/health/server", response_model=ServerHealth)
-async def server_health(
-    principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)
-):
+async def server_health(principal: CanViewServer, ctx: Server):
     # online_count() returns None when the player list has not been
     # established, and the health page renders that as unknown.
     # The checks include `tailscale status` and a TCP connect, so they run
@@ -558,16 +496,12 @@ async def server_health(
 
 
 @router.get("/worlds", response_model=WorldList)
-async def worlds(principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)):
+async def worlds(principal: CanViewServer, ctx: Server):
     return {"worlds": ctx.backups.world_summary()}
 
 
 @router.post("/worlds/save", response_model=Requested)
-async def save_worlds(
-    request: Request,
-    principal: Principal = Depends(require(SERVER_CONTROL)),
-    ctx=Depends(get_server),
-):
+async def save_worlds(request: Request, principal: CanControlServer, ctx: Server):
     await ctx.server.send_command("save-all flush")
     audit(ctx, request, "world_save")
     return {
@@ -578,16 +512,12 @@ async def save_worlds(
 
 
 @router.get("/tps", response_model=TpsStatus)
-async def tps_status(principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)):
+async def tps_status(principal: CanViewServer, ctx: Server):
     return ctx.tps.status()
 
 
 @router.post("/tps/detect", response_model=TpsStatus)
-async def tps_detect(
-    request: Request,
-    principal: Principal = Depends(require(SERVER_CONTROL)),
-    ctx=Depends(get_server),
-):
+async def tps_detect(request: Request, principal: CanControlServer, ctx: Server):
     try:
         result = await ctx.tps.redetect()
     except ValueError as exc:
@@ -598,10 +528,7 @@ async def tps_detect(
 
 @router.put("/tps", response_model=TpsStatus)
 async def tps_set_command(
-    payload: TpsCommandRequest,
-    request: Request,
-    principal: Principal = Depends(require(SETTINGS_SERVER)),
-    ctx=Depends(get_server),
+    payload: TpsCommandRequest, request: Request, principal: CanChangeServerSettings, ctx: Server
 ):
     try:
         result = await ctx.tps.set_command(payload.command)

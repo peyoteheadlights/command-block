@@ -11,26 +11,28 @@ from __future__ import annotations
 
 import logging
 from contextlib import contextmanager
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ...minecraft.commands import validate
 from ...rented import KILL_WARNING, RentedServer
-from ...security.auth import Principal
 from ...security.permissions import (
-    BACKUPS_CREATE,
-    CONSOLE_READ,
-    CONSOLE_SEND,
-    DISCORD_MANAGE,
-    SERVER_CONTROL,
-    SERVER_VIEW,
-    SERVERS_MANAGE,
     can_see_server,
-    require,
 )
-from ..deps import audit, get_core, server_access
+from ..deps import (
+    CanControlServer,
+    CanCreateBackups,
+    CanManageDiscord,
+    CanManageServers,
+    CanReadConsole,
+    CanSendCommands,
+    CanViewServer,
+    Core,
+    audit,
+    server_access,
+)
 from ..responses import Open
 
 log = logging.getLogger("msc.rented")
@@ -114,7 +116,7 @@ def panel_words():
         raise HTTPException(status_code=400, detail=str(exc)) from None
 
 
-def rented(server_id: str, core=Depends(get_core)) -> RentedServer:
+def rented(server_id: str, core: Core) -> RentedServer:
     try:
         return core.rented.get(server_id)
     except KeyError:
@@ -123,8 +125,11 @@ def rented(server_id: str, core=Depends(get_core)) -> RentedServer:
         ) from None
 
 
+Rented = Annotated[RentedServer, Depends(rented)]
+
+
 @router.get("/rented", response_model=RentedList)
-async def list_rented(principal: Principal = Depends(require(SERVER_VIEW)), core=Depends(get_core)):
+async def list_rented(principal: CanViewServer, core: Core):
     shown = [s for s in core.rented.servers.values() if can_see_server(principal, s.id)]
     owner = principal.access is None
     return {
@@ -148,11 +153,7 @@ def _allowed(form: PanelForm) -> None:
 
 
 @router.post("/rented/check", response_model=PanelCheck)
-async def check_panel(
-    form: PanelForm,
-    principal: Principal = Depends(require(SERVERS_MANAGE)),
-    core=Depends(get_core),
-):
+async def check_panel(form: PanelForm, principal: CanManageServers, core: Core):
     """The panel's servers for this key, before anything is saved."""
     _allowed(form)
     with panel_words():
@@ -160,11 +161,7 @@ async def check_panel(
 
 
 @router.post("/rented/panels", response_model=RentedAdded)
-async def connect_panel(
-    form: PanelForm,
-    principal: Principal = Depends(require(SERVERS_MANAGE)),
-    core=Depends(get_core),
-):
+async def connect_panel(form: PanelForm, principal: CanManageServers, core: Core):
     _allowed(form)
     with panel_words():
         added = await core.rented.connect(form.address, form.key, form.servers, principal.user)
@@ -172,11 +169,7 @@ async def connect_panel(
 
 
 @router.delete("/rented/panels/{panel_id}", response_model=KeyRemoved)
-async def remove_key(
-    panel_id: str,
-    principal: Principal = Depends(require(SERVERS_MANAGE)),
-    core=Depends(get_core),
-):
+async def remove_key(panel_id: str, principal: CanManageServers, core: Core):
     """Remove key: the key is deleted and the panel's servers leave the list."""
     try:
         return await core.rented.remove_key(panel_id, principal.user)
@@ -185,21 +178,13 @@ async def remove_key(
 
 
 @router.get("/rented/{server_id}/status", response_model=RentedRow, dependencies=ONE)
-async def rented_status(
-    principal: Principal = Depends(require(SERVER_VIEW)),
-    server: RentedServer = Depends(rented),
-    core=Depends(get_core),
-):
+async def rented_status(principal: CanViewServer, server: Rented, core: Core):
     return core.rented.to_dict(server)
 
 
 @router.post("/rented/{server_id}/power", response_model=RentedDone, dependencies=ONE)
 async def rented_power(
-    form: PowerForm,
-    request: Request,
-    principal: Principal = Depends(require(SERVER_CONTROL)),
-    server: RentedServer = Depends(rented),
-    core=Depends(get_core),
+    form: PowerForm, request: Request, principal: CanControlServer, server: Rented, core: Core
 ):
     if form.signal == "kill" and not form.confirm:
         raise HTTPException(status_code=400, detail=KILL_WARNING)
@@ -213,12 +198,7 @@ async def rented_power(
 
 
 @router.get("/rented/{server_id}/console", response_model=RentedConsoleLines, dependencies=ONE)
-async def rented_console(
-    after: int = 0,
-    principal: Principal = Depends(require(CONSOLE_READ)),
-    server: RentedServer = Depends(rented),
-    core=Depends(get_core),
-):
+async def rented_console(principal: CanReadConsole, server: Rented, core: Core, after: int = 0):
     """The console lines after ``after``. Reading it keeps the panel's
     console connection open; it closes a minute after nobody reads."""
     return core.rented.console_of(server).read(after)
@@ -226,11 +206,7 @@ async def rented_console(
 
 @router.post("/rented/{server_id}/command", response_model=RentedDone, dependencies=ONE)
 async def rented_command(
-    form: CommandForm,
-    request: Request,
-    principal: Principal = Depends(require(CONSOLE_SEND)),
-    server: RentedServer = Depends(rented),
-    core=Depends(get_core),
+    form: CommandForm, request: Request, principal: CanSendCommands, server: Rented, core: Core
 ):
     validated = validate(form.command, confirm=form.confirm)
     with panel_words():
@@ -240,21 +216,14 @@ async def rented_command(
 
 
 @router.get("/rented/{server_id}/backups", response_model=RentedBackups, dependencies=ONE)
-async def rented_backups(
-    principal: Principal = Depends(require(SERVER_VIEW)),
-    server: RentedServer = Depends(rented),
-    core=Depends(get_core),
-):
+async def rented_backups(principal: CanViewServer, server: Rented, core: Core):
     with panel_words():
         return await core.rented.backups(server)
 
 
 @router.post("/rented/{server_id}/backups", response_model=RentedDone, dependencies=ONE)
 async def rented_make_backup(
-    request: Request,
-    principal: Principal = Depends(require(BACKUPS_CREATE)),
-    server: RentedServer = Depends(rented),
-    core=Depends(get_core),
+    request: Request, principal: CanCreateBackups, server: Rented, core: Core
 ):
     with panel_words():
         await core.rented.make_backup(server)
@@ -264,11 +233,7 @@ async def rented_make_backup(
 
 @router.put("/rented/{server_id}/discord", response_model=RentedRow, dependencies=ONE)
 async def rented_discord(
-    form: DiscordForm,
-    request: Request,
-    principal: Principal = Depends(require(DISCORD_MANAGE)),
-    server: RentedServer = Depends(rented),
-    core=Depends(get_core),
+    form: DiscordForm, request: Request, principal: CanManageDiscord, server: Rented, core: Core
 ):
     """What the Discord bot may do with it: off, status, or control
     (status, start and stop for roles that may start servers)."""

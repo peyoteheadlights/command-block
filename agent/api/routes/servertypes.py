@@ -9,19 +9,15 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 
 from ... import bringin as bringin_module
 from ... import consolefriends, gamesettings, servertypes
 from ... import crossplay as crossplay_module
 from ...security.auth import Principal
 from ...security.permissions import (
-    SERVER_VIEW,
     SERVERS_MANAGE,
-    SETTINGS_GAME,
-    SETTINGS_SERVER,
     check,
-    require,
 )
 from ...servertypes import bedrock as bedrock_module
 from ...servertypes import change as change_module
@@ -30,7 +26,15 @@ from ...servertypes import create as create_module
 from ...servertypes import custom as custom_module
 from ...servertypes import install as install_module
 from ...servertypes import versions as versions_module
-from ..deps import audit, get_core, get_server
+from ..deps import (
+    CanChangeGameSettings,
+    CanChangeServerSettings,
+    CanManageServers,
+    CanViewServer,
+    Core,
+    Server,
+    audit,
+)
 from ..responses import (
     BackupFolderServers,
     BedrockTerms,
@@ -77,7 +81,7 @@ router = APIRouter()
 
 # ---------------------------------------------------------------- the types
 @global_router.get("/server-types", response_model=ServerTypes)
-async def list_types(principal: Principal = Depends(require(SERVER_VIEW))):
+async def list_types(principal: CanViewServer):
     """Every server type with its capabilities. The comparison
     table is generated from this, so it cannot drift from what the app does."""
     return {
@@ -89,10 +93,7 @@ async def list_types(principal: Principal = Depends(require(SERVER_VIEW))):
 
 @global_router.get("/server-types/recommend", response_model=TypeAdvice)
 async def recommend_types(
-    goal: str,
-    loaders: str = "",
-    technical: bool = False,
-    principal: Principal = Depends(require(SERVER_VIEW)),
+    goal: str, principal: CanViewServer, loaders: str = "", technical: bool = False
 ):
     """Which types fit what someone wants (vanilla, plugins or mods), for
     the New server picker. ``loaders``: the loaders every picked mod
@@ -105,25 +106,20 @@ async def recommend_types(
 
 
 @global_router.get("/server-types/{type_id}/versions", response_model=TypeVersions)
-async def type_versions(type_id: str, principal: Principal = Depends(require(SERVER_VIEW))):
+async def type_versions(type_id: str, principal: CanViewServer):
     """The Minecraft versions this type offers, from its official source."""
     return await versions_module.report(servertypes.get(type_id).id)
 
 
 @global_router.get("/new-server/options", response_model=NewServerOptions)
-async def new_server_options(
-    principal: Principal = Depends(require(SERVERS_MANAGE)), core=Depends(get_core)
-):
+async def new_server_options(principal: CanManageServers, core: Core):
     """What the New server panel needs before anything is chosen."""
     return await create_module.options(core, principal.user)
 
 
 @global_router.post("/new-server", response_model=ServerCreated)
 async def create_server(
-    payload: CreateServerRequest,
-    request: Request,
-    principal: Principal = Depends(require(SERVERS_MANAGE)),
-    core=Depends(get_core),
+    payload: CreateServerRequest, request: Request, principal: CanManageServers, core: Core
 ):
     """Create a brand-new server: folder, settings, download and set-up.
     Minecraft is not started; the person presses Start themselves."""
@@ -148,9 +144,7 @@ async def create_server(
 
 @global_router.post("/new-server/custom-jar", response_model=ServerCreated)
 async def create_custom_server(
-    payload: CustomServerRequest,
-    principal: Principal = Depends(require(SERVERS_MANAGE)),
-    core=Depends(get_core),
+    payload: CustomServerRequest, principal: CanManageServers, core: Core
 ):
     """A new server that runs the owner's own jar (owner only: no moderator
     can hold SERVERS_MANAGE). The app never checks or updates it."""
@@ -172,9 +166,7 @@ async def create_custom_server(
 # ---------------------------------------------------------------- bringing a server in
 @global_router.post("/bring-in/read", response_model=BringInFound)
 async def read_server_to_bring_in(
-    payload: BringInReadRequest,
-    principal: Principal = Depends(require(SERVERS_MANAGE)),
-    core=Depends(get_core),
+    payload: BringInReadRequest, principal: CanManageServers, core: Core
 ):
     """What a server folder or zip on this PC holds. Nothing is copied or
     changed, and nothing in it is run."""
@@ -183,11 +175,7 @@ async def read_server_to_bring_in(
 
 
 @global_router.post("/bring-in", response_model=DuplicateStarted)
-async def bring_server_in(
-    payload: BringInRequest,
-    principal: Principal = Depends(require(SERVERS_MANAGE)),
-    core=Depends(get_core),
-):
+async def bring_server_in(payload: BringInRequest, principal: CanManageServers, core: Core):
     """Copy a server folder or zip into a new folder and add it, as a job.
     The original is never changed."""
     job = await bringin_module.bring_in(
@@ -204,22 +192,14 @@ async def bring_server_in(
 
 
 @global_router.post("/bring-back/read", response_model=BackupFolderServers)
-async def read_backup_folder(
-    payload: BackupFolderRequest,
-    principal: Principal = Depends(require(SERVERS_MANAGE)),
-    core=Depends(get_core),
-):
+async def read_backup_folder(payload: BackupFolderRequest, principal: CanManageServers, core: Core):
     """The servers whose off-PC copies are in a folder. Only read."""
     found = await asyncio.to_thread(bringin_module.backup_folder, core, payload.folder)
     return {"servers": found}
 
 
 @global_router.post("/bring-back", response_model=DuplicateStarted)
-async def bring_server_back(
-    payload: BringBackRequest,
-    principal: Principal = Depends(require(SERVERS_MANAGE)),
-    core=Depends(get_core),
-):
+async def bring_server_back(payload: BringBackRequest, principal: CanManageServers, core: Core):
     """Rebuild one server from its newest off-PC copy, as a job. The backup
     folder is never changed."""
     job = await bringin_module.bring_back(
@@ -248,9 +228,7 @@ def _terms(core) -> dict:
 
 
 @global_router.get("/bedrock/terms", deprecated=True, response_model=BedrockTerms)
-async def bedrock_terms(
-    principal: Principal = Depends(require(SERVER_VIEW)), core=Depends(get_core)
-):
+async def bedrock_terms(principal: CanViewServer, core: Core):
     """Whether Mojang's EULA and Privacy Policy were accepted. The Bedrock
     server is never downloaded before they are."""
     return _terms(core)
@@ -258,10 +236,7 @@ async def bedrock_terms(
 
 @global_router.post("/bedrock/terms", deprecated=True, response_model=BedrockTerms)
 async def accept_bedrock_terms(
-    payload: BedrockTermsRequest,
-    request: Request,
-    principal: Principal = Depends(require(SERVERS_MANAGE)),
-    core=Depends(get_core),
+    payload: BedrockTermsRequest, request: Request, principal: CanManageServers, core: Core
 ):
     """Record that the person ticked the box accepting Mojang's EULA and
     Privacy Policy. Only ever sent from their own tick."""
@@ -272,7 +247,7 @@ async def accept_bedrock_terms(
 
 
 @global_router.get("/bedrock/versions", deprecated=True, response_model=BedrockVersions)
-async def bedrock_kept_versions(principal: Principal = Depends(require(SERVER_VIEW))):
+async def bedrock_kept_versions(principal: CanViewServer):
     """The Bedrock versions this app downloaded and kept."""
     kept = await asyncio.to_thread(bedrock_module.kept_versions)
     return {"kept": kept, "folder": str(bedrock_module.kept_root())}
@@ -280,9 +255,7 @@ async def bedrock_kept_versions(principal: Principal = Depends(require(SERVER_VI
 
 # ---------------------------------------------------- one server's version
 @router.get("/version", response_model=ServerVersion)
-async def current_version(
-    principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)
-):
+async def current_version(principal: CanViewServer, ctx: Server):
     """This server's type and version, as observed, plus what a change kept."""
     status = ctx.server.status()
     server_type = ctx.config.server_type
@@ -316,11 +289,7 @@ async def current_version(
 
 
 @router.post("/version/preflight", response_model=VersionPreflight)
-async def version_preflight(
-    payload: VersionChangeRequest,
-    principal: Principal = Depends(require(SERVER_VIEW)),
-    ctx=Depends(get_server),
-):
+async def version_preflight(payload: VersionChangeRequest, principal: CanViewServer, ctx: Server):
     """What a change would do, in plain words, before anything happens."""
     return await install_module.preflight(
         ctx,
@@ -332,10 +301,7 @@ async def version_preflight(
 
 @router.post("/version", response_model=VersionChanged)
 async def change_version(
-    payload: VersionChangeRequest,
-    request: Request,
-    principal: Principal = Depends(require(SETTINGS_SERVER)),
-    ctx=Depends(get_server),
+    payload: VersionChangeRequest, request: Request, principal: CanChangeServerSettings, ctx: Server
 ):
     """Change this server's version, or its type. Stops the server, takes a
     verified backup, installs, checks, and keeps the old files to go back to."""
@@ -370,11 +336,7 @@ async def change_version(
 
 
 @router.post("/version/roll-back", response_model=VersionRolledBack)
-async def roll_back_version(
-    request: Request,
-    principal: Principal = Depends(require(SETTINGS_SERVER)),
-    ctx=Depends(get_server),
-):
+async def roll_back_version(request: Request, principal: CanChangeServerSettings, ctx: Server):
     """Put the version that was there before the last change back."""
     result = await install_module.roll_back(ctx, user=principal.user)
     audit(ctx, request, "version_rollback")
@@ -383,11 +345,7 @@ async def roll_back_version(
 
 # ---------------------------------------------- Change server type (owner only)
 @router.get("/type-change", response_model=TypeChangeOptions)
-async def type_change_options(
-    technical: bool = False,
-    principal: Principal = Depends(require(SERVERS_MANAGE)),
-    ctx=Depends(get_server),
-):
+async def type_change_options(principal: CanManageServers, ctx: Server, technical: bool = False):
     """The types this server can change to, and the version the change keeps."""
     return {
         **change_module.options(ctx, technical),
@@ -397,9 +355,7 @@ async def type_change_options(
 
 @router.post("/type-change/preflight", response_model=VersionPreflight)
 async def type_change_preflight(
-    payload: TypeChangeRequest,
-    principal: Principal = Depends(require(SERVERS_MANAGE)),
-    ctx=Depends(get_server),
+    payload: TypeChangeRequest, principal: CanManageServers, ctx: Server
 ):
     """What comes along and what doesn't, before anything changes."""
     return await change_module.plan(ctx, payload.type, payload.technical)
@@ -407,10 +363,7 @@ async def type_change_preflight(
 
 @router.post("/type-change", response_model=VersionChanged)
 async def change_type(
-    payload: TypeChangeRequest,
-    request: Request,
-    principal: Principal = Depends(require(SERVERS_MANAGE)),
-    ctx=Depends(get_server),
+    payload: TypeChangeRequest, request: Request, principal: CanManageServers, ctx: Server
 ):
     """Change server type: a backup first, the version kept, Roll back after."""
     if not payload.confirm:
@@ -430,9 +383,7 @@ async def change_type(
 
 
 @router.get("/type-change/similar", response_model=SimilarAddons)
-async def similar_addons(
-    principal: Principal = Depends(require(SERVERS_MANAGE)), ctx=Depends(get_server)
-):
+async def similar_addons(principal: CanManageServers, ctx: Server):
     """After a type change: the same add-ons for the new type, then the notes
     file's look-alikes. Only offered; nothing is added here."""
     return await change_module.similar(ctx)
@@ -440,10 +391,7 @@ async def similar_addons(
 
 @router.post("/type-change/copy", response_model=ServerCreated)
 async def copy_to_other_edition(
-    payload: ConvertRequest,
-    request: Request,
-    principal: Principal = Depends(require(SERVERS_MANAGE)),
-    ctx=Depends(get_server),
+    payload: ConvertRequest, request: Request, principal: CanManageServers, ctx: Server
 ):
     """A new server of the other edition from a copy of this world (Chunker).
     The original isn't changed."""
@@ -463,11 +411,7 @@ async def copy_to_other_edition(
 
 
 @router.post("/eula", response_model=EulaAccepted)
-async def accept_eula(
-    request: Request,
-    principal: Principal = Depends(require(SETTINGS_SERVER)),
-    ctx=Depends(get_server),
-):
+async def accept_eula(request: Request, principal: CanChangeServerSettings, ctx: Server):
     """Record that the person accepted Minecraft's rules for this server.
     Only ever called from their own tick: nothing accepts them for them."""
     if not ctx.config.server_dir_configured:
@@ -480,10 +424,7 @@ async def accept_eula(
 
 @router.post("/custom-jar", response_model=VersionChanged)
 async def replace_custom_jar(
-    payload: ReplaceJarRequest,
-    request: Request,
-    principal: Principal = Depends(require(SERVERS_MANAGE)),
-    ctx=Depends(get_server),
+    payload: ReplaceJarRequest, request: Request, principal: CanManageServers, ctx: Server
 ):
     """Put a new version of the owner's own jar in place, with a backup and
     one Undo. Owner only."""
@@ -493,11 +434,7 @@ async def replace_custom_jar(
 
 
 @router.post("/game-settings/vanilla-spawns", response_model=GameSettingsSaved)
-async def use_vanilla_spawns(
-    request: Request,
-    principal: Principal = Depends(require(SETTINGS_GAME)),
-    ctx=Depends(get_server),
-):
+async def use_vanilla_spawns(request: Request, principal: CanChangeGameSettings, ctx: Server):
     """Paper and its forks: the fixed spawn settings that keep vanilla farms
     working, as a safe change with one Undo."""
     result = await gamesettings.use_vanilla_spawns(ctx, user=principal.user)
@@ -507,9 +444,7 @@ async def use_vanilla_spawns(
 
 # ---------------------------------------------------------------- crossplay
 @router.get("/crossplay", response_model=Crossplay)
-async def crossplay_status(
-    principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)
-):
+async def crossplay_status(principal: CanViewServer, ctx: Server):
     """Whether Bedrock players can join, the port they use, and what differs."""
     return await _crossplay(ctx, principal)
 
@@ -531,10 +466,7 @@ async def _crossplay(ctx, principal: Principal) -> dict:
 
 @router.put("/crossplay", response_model=CrossplaySaved)
 async def set_crossplay(
-    payload: CrossplayRequest,
-    request: Request,
-    principal: Principal = Depends(require(SETTINGS_SERVER)),
-    ctx=Depends(get_server),
+    payload: CrossplayRequest, request: Request, principal: CanChangeServerSettings, ctx: Server
 ):
     """Turn "Let Bedrock players join" on or off."""
     if payload.enabled:
@@ -549,8 +481,8 @@ async def set_crossplay(
 async def set_console_friends(
     payload: ConsoleFriendsRequest,
     request: Request,
-    principal: Principal = Depends(require(SETTINGS_SERVER)),
-    ctx=Depends(get_server),
+    principal: CanChangeServerSettings,
+    ctx: Server,
 ):
     """Let console friends join: the MCXboxBroadcast add-on (the owner's
     click after the risks, house rule 2). Off deletes it and its sign-in."""

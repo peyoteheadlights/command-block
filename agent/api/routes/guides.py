@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Request
 
 from ... import guides
-from ...security.auth import Principal
-from ...security.permissions import SERVER_VIEW, on_server, require
-from ..deps import audit, get_server
+from ...security.permissions import on_server
+from ..deps import CanViewServer, Server, audit
 from ..responses import GuideAnswer, GuideList
 from .models import GuideButtonRequest
 
@@ -15,9 +14,7 @@ router = APIRouter()
 
 
 @router.get("/guides", response_model=GuideList)
-async def list_guides(
-    principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)
-):
+async def list_guides(principal: CanViewServer, ctx: Server):
     """The guides for this server's installed add-ons, each with the buttons
     this account may press."""
     return {"guides": guides.for_server(ctx, on_server(principal, ctx.server_id))}
@@ -29,8 +26,8 @@ async def press_button(
     button_id: str,
     payload: GuideButtonRequest,
     request: Request,
-    principal: Principal = Depends(require(SERVER_VIEW)),
-    ctx=Depends(get_server),
+    principal: CanViewServer,
+    ctx: Server,
 ):
     """Send one button's command. Each button needs its own permission
     (console, players or operators), checked here."""

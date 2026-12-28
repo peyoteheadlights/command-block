@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import base64
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 
 from ... import (
     characters,
@@ -29,8 +29,8 @@ from ... import (
 from ...jobs import JobConflict
 from ...quests import allowed_kinds
 from ...security.auth import AuthError, Principal
-from ...security.permissions import MODS_MANAGE, QUESTS_MANAGE, check, require
-from ..deps import audit, get_server
+from ...security.permissions import MODS_MANAGE, check
+from ..deps import CanManageQuests, Server, audit
 from ..errors import DOMAIN_ERRORS, respond_as
 from ..responses import QuestScreenshot, QuestsPage
 from .models import (
@@ -169,20 +169,13 @@ async def checked_rewards(ctx, given) -> list[dict]:
 
 
 @router.get("", response_model=QuestsPage)
-async def list_quests(
-    principal: Principal = Depends(require(QUESTS_MANAGE)), ctx=Depends(get_server)
-):
+async def list_quests(principal: CanManageQuests, ctx: Server):
     await roleplay_mods.look_up(ctx)
     return page_of(ctx, principal)
 
 
 @router.post("", response_model=QuestsPage)
-async def make_quest(
-    payload: NewQuest,
-    request: Request,
-    principal: Principal = Depends(require(QUESTS_MANAGE)),
-    ctx=Depends(get_server),
-):
+async def make_quest(payload: NewQuest, request: Request, principal: CanManageQuests, ctx: Server):
     """Rewards only from the templates (ADR 0004)."""
     rewards = await checked_rewards(ctx, payload.rewards)
     made = await ctx.core.quests.make(
@@ -193,12 +186,7 @@ async def make_quest(
 
 
 @router.delete("/{quest_id}", response_model=QuestsPage)
-async def end_quest(
-    quest_id: int,
-    request: Request,
-    principal: Principal = Depends(require(QUESTS_MANAGE)),
-    ctx=Depends(get_server),
-):
+async def end_quest(quest_id: int, request: Request, principal: CanManageQuests, ctx: Server):
     """Ends it now; who finished it still counts for stacked roles."""
     with respond_as(404):
         quest = ctx.core.quests.end(ctx.server_id, quest_id)
@@ -208,21 +196,14 @@ async def end_quest(
 
 @router.post("/claims/{claim_id}", response_model=QuestsPage)
 async def answer_claim(
-    claim_id: int,
-    payload: QuestAnswer,
-    principal: Principal = Depends(require(QUESTS_MANAGE)),
-    ctx=Depends(get_server),
+    claim_id: int, payload: QuestAnswer, principal: CanManageQuests, ctx: Server
 ):
     await ctx.core.quests.answer_claim(ctx, claim_id, payload.answer == "approve", principal.user)
     return page_of(ctx, principal)
 
 
 @router.get("/claims/{claim_id}/screenshot", response_model=QuestScreenshot)
-async def claim_screenshot(
-    claim_id: int,
-    principal: Principal = Depends(require(QUESTS_MANAGE)),
-    ctx=Depends(get_server),
-):
+async def claim_screenshot(claim_id: int, principal: CanManageQuests, ctx: Server):
     with respond_as(404):
         path = ctx.core.quests.screenshot(ctx.server_id, claim_id)
     if path is None:
@@ -231,12 +212,7 @@ async def claim_screenshot(
 
 
 @router.delete("/suggestions/{suggestion_id}", response_model=QuestsPage)
-async def turn_down(
-    suggestion_id: int,
-    request: Request,
-    principal: Principal = Depends(require(QUESTS_MANAGE)),
-    ctx=Depends(get_server),
-):
+async def turn_down(suggestion_id: int, request: Request, principal: CanManageQuests, ctx: Server):
     with respond_as(404):
         asked = ctx.core.quests.drop_suggestion(ctx.server_id, suggestion_id)
     ctx.core.quests.tell(
@@ -248,10 +224,7 @@ async def turn_down(
 
 @router.post("/suggested/dismiss", response_model=QuestsPage)
 async def dismiss_suggested(
-    payload: SuggestedDismiss,
-    request: Request,
-    principal: Principal = Depends(require(QUESTS_MANAGE)),
-    ctx=Depends(get_server),
+    payload: SuggestedDismiss, request: Request, principal: CanManageQuests, ctx: Server
 ):
     """Hides one suggested quest on this server for good. Only a quest
     offered right now can be dismissed."""
@@ -265,10 +238,7 @@ async def dismiss_suggested(
 
 @router.put("/ideas", response_model=QuestsPage)
 async def player_ideas(
-    payload: PlayerIdeas,
-    request: Request,
-    principal: Principal = Depends(require(QUESTS_MANAGE)),
-    ctx=Depends(get_server),
+    payload: PlayerIdeas, request: Request, principal: CanManageQuests, ctx: Server
 ):
     """Turns "Let players suggest quests" on or off. Ideas already sent stay
     in the list."""
@@ -279,10 +249,7 @@ async def player_ideas(
 
 @router.put("/guide", response_model=QuestsPage)
 async def player_guide(
-    payload: GuideTurn,
-    request: Request,
-    principal: Principal = Depends(require(QUESTS_MANAGE)),
-    ctx=Depends(get_server),
+    payload: GuideTurn, request: Request, principal: CanManageQuests, ctx: Server
 ):
     """Turns "Give players a guide" on or off. The sections in it now count
     as read; ones that come later wait for review."""
@@ -294,11 +261,7 @@ async def player_guide(
 
 @router.put("/guide/sections/{key}", response_model=QuestsPage)
 async def player_guide_section(
-    key: str,
-    payload: GuideSection,
-    request: Request,
-    principal: Principal = Depends(require(QUESTS_MANAGE)),
-    ctx=Depends(get_server),
+    key: str, payload: GuideSection, request: Request, principal: CanManageQuests, ctx: Server
 ):
     """Saves a section's text (empty: Command Block's text again), or with
     no text marks it read as it is. Either way it goes into the book, and
@@ -311,11 +274,7 @@ async def player_guide_section(
 
 @router.put("/features/{key}", response_model=QuestsPage)
 async def turn_feature(
-    key: str,
-    payload: FeatureTurn,
-    request: Request,
-    principal: Principal = Depends(require(QUESTS_MANAGE)),
-    ctx=Depends(get_server),
+    key: str, payload: FeatureTurn, request: Request, principal: CanManageQuests, ctx: Server
 ):
     """Off pauses the feature's quests (progress and rewards are kept); on
     again resumes them. A feature that needs a plugin or mod not here yet
@@ -369,11 +328,7 @@ async def turn_feature(
 
 @router.post("/features/{key}/install", response_model=QuestsPage)
 async def install_feature(
-    key: str,
-    payload: FeatureInstall,
-    request: Request,
-    principal: Principal = Depends(require(QUESTS_MANAGE)),
-    ctx=Depends(get_server),
+    key: str, payload: FeatureInstall, request: Request, principal: CanManageQuests, ctx: Server
 ):
     """Install on a download card: adds the files it lists through the
     Mods tab's download path, then turns the feature on. When anything
@@ -403,11 +358,7 @@ async def install_feature(
 
 @router.post("/features/{key}/swap", response_model=QuestsPage)
 async def swap_feature(
-    key: str,
-    payload: FeatureSwap,
-    request: Request,
-    principal: Principal = Depends(require(QUESTS_MANAGE)),
-    ctx=Depends(get_server),
+    key: str, payload: FeatureSwap, request: Request, principal: CanManageQuests, ctx: Server
 ):
     """Mod used: without confirm, the preview of every player's data before
     and after (and the download card when the new mod isn't here). With
@@ -446,10 +397,7 @@ async def swap_feature(
 
 @router.put("/money", response_model=QuestsPage)
 async def change_money(
-    payload: MoneySettings,
-    request: Request,
-    principal: Principal = Depends(require(QUESTS_MANAGE)),
-    ctx=Depends(get_server),
+    payload: MoneySettings, request: Request, principal: CanManageQuests, ctx: Server
 ):
     """A new name for the coins takes effect at the next payment (Java
     renames the scoreboard; Bedrock keeps the first name)."""
@@ -460,10 +408,7 @@ async def change_money(
 
 @router.put("/boards", response_model=QuestsPage)
 async def change_boards(
-    payload: BoardSettings,
-    request: Request,
-    principal: Principal = Depends(require(QUESTS_MANAGE)),
-    ctx=Depends(get_server),
+    payload: BoardSettings, request: Request, principal: CanManageQuests, ctx: Server
 ):
     """Show names on boards, the sidebar's board and when seasons end."""
     now = leaderboards.change(ctx, payload.model_dump(), principal.user)
@@ -475,12 +420,7 @@ async def change_boards(
 
 
 @router.post("/boards/season", response_model=QuestsPage)
-async def end_season(
-    payload: SeasonEnd,
-    request: Request,
-    principal: Principal = Depends(require(QUESTS_MANAGE)),
-    ctx=Depends(get_server),
-):
+async def end_season(payload: SeasonEnd, request: Request, principal: CanManageQuests, ctx: Server):
     """Ends the season now: the top players get their titles and every
     board starts again. Nobody loses anything."""
     if not payload.confirm:
@@ -492,10 +432,7 @@ async def end_season(
 
 @router.post("/money/source", response_model=QuestsPage)
 async def pick_money_source(
-    payload: MoneySource,
-    request: Request,
-    principal: Principal = Depends(require(QUESTS_MANAGE)),
-    ctx=Depends(get_server),
+    payload: MoneySource, request: Request, principal: CanManageQuests, ctx: Server
 ):
     """Keeps the money in an economy plugin from now on: every player's
     coins move into it behind a "Before moving coins" backup, and each
@@ -517,10 +454,7 @@ async def pick_money_source(
 
 @router.post("/bosses", response_model=QuestsPage)
 async def summon_boss(
-    payload: BossSummon,
-    request: Request,
-    principal: Principal = Depends(require(QUESTS_MANAGE)),
-    ctx=Depends(get_server),
+    payload: BossSummon, request: Request, principal: CanManageQuests, ctx: Server
 ):
     """Summons a boss from the fixed list next to an online player (Boss
     events roleplay feature, Java)."""
@@ -531,10 +465,7 @@ async def summon_boss(
 
 @router.put("/races", response_model=QuestsPage)
 async def change_races(
-    payload: RaceSettings,
-    request: Request,
-    principal: Principal = Depends(require(QUESTS_MANAGE)),
-    ctx=Depends(get_server),
+    payload: RaceSettings, request: Request, principal: CanManageQuests, ctx: Server
 ):
     """Renames, adds or changes races (Races roleplay feature). Online
     players get their new stats right away."""
@@ -545,12 +476,7 @@ async def change_races(
 
 
 @router.delete("/races/picks/{uuid}", response_model=QuestsPage)
-async def reset_race(
-    uuid: str,
-    request: Request,
-    principal: Principal = Depends(require(QUESTS_MANAGE)),
-    ctx=Depends(get_server),
-):
+async def reset_race(uuid: str, request: Request, principal: CanManageQuests, ctx: Server):
     """Lets a player pick their race again; their stats go back to normal."""
     with respond_as(404):
         name = characters.reset(ctx, uuid)
@@ -583,12 +509,7 @@ async def _set_extras(ctx, starter: roleplay.StarterSet, by: str) -> None:
 
 
 @router.post("/sets/{key}", response_model=QuestsPage)
-async def apply_set(
-    key: str,
-    request: Request,
-    principal: Principal = Depends(require(QUESTS_MANAGE)),
-    ctx=Depends(get_server),
-):
+async def apply_set(key: str, request: Request, principal: CanManageQuests, ctx: Server):
     """Ticks a starter set's features. When any needs a plugin or mod not
     here yet, answers with one download card for the whole set and nothing
     is turned on until Install; otherwise they're turned on now."""
@@ -607,11 +528,7 @@ async def apply_set(
 
 @router.post("/sets/{key}/install", response_model=QuestsPage)
 async def install_set(
-    key: str,
-    payload: FeatureInstall,
-    request: Request,
-    principal: Principal = Depends(require(QUESTS_MANAGE)),
-    ctx=Depends(get_server),
+    key: str, payload: FeatureInstall, request: Request, principal: CanManageQuests, ctx: Server
 ):
     """Install on a starter set's download card."""
     check(principal, MODS_MANAGE, ctx.server_id)

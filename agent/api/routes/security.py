@@ -5,15 +5,13 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 
 from ... import protection, tailscale_share
 from ...databridge import FROM as RELAY_APP
-from ...security.auth import Principal
-from ...security.permissions import PC_SETTINGS, SECURITY_MANAGE, SECURITY_VIEW, require
 from ...tailscale import tailscale_status
 from ...tailscale_watch import TAILSCALE_RANGE
-from ..deps import audit, get_core
+from ..deps import CanChangePcSettings, CanManageSecurity, CanViewSecurity, Core, audit
 from ..responses import (
     AppsReach,
     AuditLog,
@@ -30,9 +28,7 @@ router = APIRouter()
 
 
 @router.get("/security", response_model=SecurityOverview)
-async def security_overview(
-    principal: Principal = Depends(require(SECURITY_VIEW)), core=Depends(get_core)
-):
+async def security_overview(principal: CanViewSecurity, core: Core):
     return {
         "agent_connected": True,
         "tls": core.metrics.certificate_status(),
@@ -51,28 +47,20 @@ async def security_overview(
 
 
 @router.get("/security/audit", response_model=AuditLog)
-async def audit_log(
-    limit: int = 100, principal: Principal = Depends(require(SECURITY_VIEW)), core=Depends(get_core)
-):
+async def audit_log(principal: CanViewSecurity, core: Core, limit: int = 100):
     limit = max(1, min(int(limit), 500))
     return {"entries": core.db.audit_entries(limit)}
 
 
 @router.post("/security/revoke-sessions", response_model=SessionsRevoked)
-async def revoke_sessions(
-    request: Request,
-    principal: Principal = Depends(require(SECURITY_MANAGE)),
-    core=Depends(get_core),
-):
+async def revoke_sessions(request: Request, principal: CanManageSecurity, core: Core):
     count = core.auth.revoke_all()
     audit(core, request, "revoke_all_sessions", detail=str(count))
     return {"ok": True, "revoked": count}
 
 
 @router.get("/security/tls", deprecated=True)
-async def tls_status(
-    principal: Principal = Depends(require(SECURITY_VIEW)), core=Depends(get_core)
-):
+async def tls_status(principal: CanViewSecurity, core: Core):
     """Certificate facts read from disk.
 
     Only metadata is returned. The private key is never read into a response,
@@ -93,29 +81,19 @@ async def tls_status(
 # The desktop app's Tailscale step. Installing and signing in to Tailscale is
 # done by the desktop app; the agent only moves once Tailscale says connected.
 @router.get("/tailscale", response_model=TailscaleState)
-async def tailscale_state(
-    principal: Principal = Depends(require(PC_SETTINGS)), core=Depends(get_core)
-):
+async def tailscale_state(principal: CanChangePcSettings, core: Core):
     return await core.tailscale.status()
 
 
 @router.post("/tailscale/move", response_model=TailscaleState)
-async def tailscale_move(
-    request: Request,
-    principal: Principal = Depends(require(PC_SETTINGS)),
-    core=Depends(get_core),
-):
+async def tailscale_move(request: Request, principal: CanChangePcSettings, core: Core):
     state = await core.tailscale.start_move()
     audit(core, request, "tailscale_move", detail=state["address"] or "waiting")
     return state
 
 
 @router.post("/tailscale/skip", response_model=TailscaleState)
-async def tailscale_skip(
-    request: Request,
-    principal: Principal = Depends(require(PC_SETTINGS)),
-    core=Depends(get_core),
-):
+async def tailscale_skip(request: Request, principal: CanChangePcSettings, core: Core):
     audit(core, request, "tailscale_skip")
     return core.tailscale.skip()
 
@@ -137,7 +115,7 @@ def _apps_reach(core) -> dict:
 
 
 @router.get("/apps-reach", response_model=AppsReach)
-async def apps_reach(principal: Principal = Depends(require(PC_SETTINGS)), core=Depends(get_core)):
+async def apps_reach(principal: CanChangePcSettings, core: Core):
     return _apps_reach(core)
 
 
@@ -153,10 +131,7 @@ def _on_tailscale(host: str) -> bool:
 
 @router.put("/apps-reach", response_model=AppsReach)
 async def set_apps_reach(
-    payload: AppsReachRequest,
-    request: Request,
-    principal: Principal = Depends(require(PC_SETTINGS)),
-    core=Depends(get_core),
+    payload: AppsReachRequest, request: Request, principal: CanChangePcSettings, core: Core
 ):
     # Turning off the road this app came in on would cut it off with no way
     # back from afar, so that one has to be done at home or on the PC.
@@ -203,16 +178,13 @@ async def _tailscale_address(core) -> str:
 
 
 @router.get("/tailscale/share-key", response_model=ShareKey)
-async def share_key(principal: Principal = Depends(require(PC_SETTINGS)), core=Depends(get_core)):
+async def share_key(principal: CanChangePcSettings, core: Core):
     return tailscale_share.state(core.config)
 
 
 @router.put("/tailscale/share-key", response_model=ShareKey)
 async def save_share_key(
-    payload: ShareKeyRequest,
-    request: Request,
-    principal: Principal = Depends(require(PC_SETTINGS)),
-    core=Depends(get_core),
+    payload: ShareKeyRequest, request: Request, principal: CanChangePcSettings, core: Core
 ):
     """Checked with Tailscale first: it must find this PC with the key."""
     address = await _tailscale_address(core)
@@ -224,17 +196,13 @@ async def save_share_key(
 
 
 @router.delete("/tailscale/share-key", response_model=ShareKey)
-async def remove_share_key(
-    request: Request, principal: Principal = Depends(require(PC_SETTINGS)), core=Depends(get_core)
-):
+async def remove_share_key(request: Request, principal: CanChangePcSettings, core: Core):
     audit(core, request, "tailscale_key_removed")
     return tailscale_share.remove(core.config)
 
 
 @router.post("/tailscale/share-link", response_model=ShareLink)
-async def make_share_link(
-    request: Request, principal: Principal = Depends(require(PC_SETTINGS)), core=Depends(get_core)
-):
+async def make_share_link(request: Request, principal: CanChangePcSettings, core: Core):
     address = await _tailscale_address(core)
     url = await tailscale_share.make_link(core.config, address)
     audit(core, request, "tailscale_share_link")
@@ -242,9 +210,7 @@ async def make_share_link(
 
 
 @router.post("/security/fractureiser-check", response_model=FractureiserCheck)
-async def fractureiser_check(
-    request: Request, principal: Principal = Depends(require(SECURITY_VIEW)), core=Depends(get_core)
-):
+async def fractureiser_check(request: Request, principal: CanViewSecurity, core: Core):
     """Look for the known fractureiser markers on this PC. Read only: it
     never deletes or changes anything, and finding none isn't a clean bill."""
     result = await asyncio.to_thread(protection.fractureiser_check)

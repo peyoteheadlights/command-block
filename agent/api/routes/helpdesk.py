@@ -8,13 +8,11 @@ from __future__ import annotations
 import asyncio
 import time
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
 from ... import helpbundle, supportask
-from ...security.auth import Principal
-from ...security.permissions import HELP_BUNDLE, SUPPORT_ASK, require
-from ..deps import audit, get_core
+from ..deps import CanAnswerSupport, CanMakeHelpFile, Core, audit
 from ..responses import HelpBundleList, HelpBundleMade, SupportAsk
 from .models import HelpBundleRequest, SupportAskAnswer
 
@@ -22,19 +20,14 @@ router = APIRouter()
 
 
 @router.get("/help-bundle", response_model=HelpBundleList)
-async def help_bundle_contents(
-    principal: Principal = Depends(require(HELP_BUNDLE)), core=Depends(get_core)
-):
+async def help_bundle_contents(principal: CanMakeHelpFile, core: Core):
     items = await asyncio.to_thread(helpbundle.plan, core.config)
     return {"files": [item.to_dict() for item in items]}
 
 
 @router.post("/help-bundle", response_model=HelpBundleMade)
 async def make_help_bundle(
-    payload: HelpBundleRequest,
-    request: Request,
-    principal: Principal = Depends(require(HELP_BUNDLE)),
-    core=Depends(get_core),
+    payload: HelpBundleRequest, request: Request, principal: CanMakeHelpFile, core: Core
 ):
     if not payload.confirm:
         raise HTTPException(status_code=400, detail="Look over the file list, then confirm.")
@@ -51,10 +44,7 @@ async def make_help_bundle(
 
 @router.get("/help-bundle/{token}")
 async def download_help_bundle(
-    token: str,
-    filename: str = "help.zip",
-    principal: Principal = Depends(require(HELP_BUNDLE)),
-    core=Depends(get_core),
+    token: str, principal: CanMakeHelpFile, core: Core, filename: str = "help.zip"
 ):
     path = helpbundle.path_for(core.config, token)
     if path is None:
@@ -68,17 +58,14 @@ async def download_help_bundle(
 
 
 @router.get("/support-ask", response_model=SupportAsk)
-async def support_ask(principal: Principal = Depends(require(SUPPORT_ASK)), core=Depends(get_core)):
+async def support_ask(principal: CanAnswerSupport, core: Core):
     # Reads every server's backups, mods and recommendations, so off the event loop.
     return await asyncio.to_thread(supportask.status, core)
 
 
 @router.post("/support-ask", response_model=SupportAsk)
 async def answer_support_ask(
-    payload: SupportAskAnswer,
-    request: Request,
-    principal: Principal = Depends(require(SUPPORT_ASK)),
-    core=Depends(get_core),
+    payload: SupportAskAnswer, request: Request, principal: CanAnswerSupport, core: Core
 ):
     result = await asyncio.to_thread(supportask.answer, core, payload.answer)
     audit(core, request, "support_ask", target=payload.answer)

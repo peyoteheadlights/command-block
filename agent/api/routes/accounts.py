@@ -8,21 +8,19 @@ not managed here at all: it is reset on the PC (installer/reset_password.py).
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 
 from ... import pairing
 from ...events import Event
-from ...security.auth import AccountError, Principal
+from ...security.auth import AccountError
 from ...security.permissions import (
     HELPER,
     PC_PERMISSIONS,
-    USERS_MANAGE,
     catalogue,
     grant,
     level_of,
-    require,
 )
-from ..deps import audit, get_core
+from ..deps import CanManageUsers, Core, audit
 from ..errors import respond_as
 from ..responses import (
     InviteCode,
@@ -76,9 +74,7 @@ def _moderator(core, account: dict) -> dict:
 
 
 @router.get("/accounts", response_model=ModeratorList)
-async def list_accounts(
-    principal: Principal = Depends(require(USERS_MANAGE)), core=Depends(get_core)
-):
+async def list_accounts(principal: CanManageUsers, core: Core):
     return {
         "owner": core.auth.owner_username,
         "helpers": [_moderator(core, account) for account in core.auth.accounts()],
@@ -89,10 +85,7 @@ async def list_accounts(
 
 @router.post("/accounts", response_model=ModeratorAdded)
 async def add_account(
-    payload: AccountCreateRequest,
-    request: Request,
-    principal: Principal = Depends(require(USERS_MANAGE)),
-    core=Depends(get_core),
+    payload: AccountCreateRequest, request: Request, principal: CanManageUsers, core: Core
 ):
     servers = _servers(core, payload.servers)
     given = _grant(payload.permissions) if payload.permissions is not None else None
@@ -139,9 +132,9 @@ def _invite_code(core, made: dict) -> dict:
 async def new_invite(
     username: str,
     request: Request,
+    principal: CanManageUsers,
+    core: Core,
     payload: InviteRequest | None = None,
-    principal: Principal = Depends(require(USERS_MANAGE)),
-    core=Depends(get_core),
 ):
     """A new invite for a moderator who hasn't chosen a password, or, with
     ``forget_password``, for one who forgot theirs: that also signs them
@@ -159,12 +152,7 @@ async def new_invite(
 
 
 @router.delete("/accounts/{username}/invite", response_model=Ok)
-async def cancel_invite(
-    username: str,
-    request: Request,
-    principal: Principal = Depends(require(USERS_MANAGE)),
-    core=Depends(get_core),
-):
+async def cancel_invite(username: str, request: Request, principal: CanManageUsers, core: Core):
     with respond_as(404):
         core.auth.cancel_invite(username, by=principal.user)
     audit(core, request, "helper_invite_cancel", target=username)
@@ -176,8 +164,8 @@ async def change_account(
     username: str,
     payload: AccountUpdateRequest,
     request: Request,
-    principal: Principal = Depends(require(USERS_MANAGE)),
-    core=Depends(get_core),
+    principal: CanManageUsers,
+    core: Core,
 ):
     """Change a moderator. Their next request already follows the change:
     nobody is signed out, except by a new password."""
@@ -224,12 +212,7 @@ async def change_account(
 
 
 @router.delete("/accounts/{username}", response_model=ModeratorRemoved)
-async def remove_account(
-    username: str,
-    request: Request,
-    principal: Principal = Depends(require(USERS_MANAGE)),
-    core=Depends(get_core),
-):
+async def remove_account(username: str, request: Request, principal: CanManageUsers, core: Core):
     with respond_as(404):
         name = core.auth.delete_account(username, by=principal.user)
     audit(core, request, "helper_remove", target=name)
