@@ -101,7 +101,6 @@ folder; the refusal names the other server.
 | `hsts` | `true` | Send Strict-Transport-Security on HTTPS responses (never on loopback) |
 | `hsts_max_age` | `31536000` | One year |
 | `expiry_warn_days` | `14` | Warn this far ahead |
-| `expiry_critical_days` | `3` | Escalate to error this far ahead |
 | `check_interval_hours` | `6` | How often the certificate file is re-read |
 
 ## network

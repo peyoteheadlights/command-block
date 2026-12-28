@@ -153,12 +153,6 @@ def safe_existing(base: Path, name: str, allowed_extensions: set[str] | None = N
     return target
 
 
-def ensure_dir(path: Path) -> Path:
-    path = Path(path)
-    path.mkdir(parents=True, exist_ok=True)
-    return path
-
-
 def directory_size(path: Path, exclude: Iterable[Path] = ()) -> int:
     """Total size in bytes, ignoring symlinks, unreadable entries and any
     folder in ``exclude`` (and everything under it)."""

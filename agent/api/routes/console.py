@@ -59,7 +59,7 @@ async def logs(
     }
 
 
-@router.get("/logs/download", response_class=PlainTextResponse)
+@router.get("/logs/download", deprecated=True, response_class=PlainTextResponse)
 async def download_logs(
     principal: Principal = Depends(require(CONSOLE_READ)), ctx=Depends(get_server)
 ):

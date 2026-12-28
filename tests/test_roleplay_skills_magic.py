@@ -11,9 +11,9 @@ import json
 import pytest
 
 from agent import roleplay_mods, skillsmagic
-from agent.minecraft import nbt
 from agent.mods.modrinth import ModrinthNotFound
 from agent.mods.sources import SourceError
+from tests import nbt_files
 from tests.conftest import build_config
 from tests.test_discord import core_of, signed_in
 from tests.test_discord_levels import ALEX, call
@@ -186,9 +186,9 @@ def test_levelz_level_comes_from_the_player_file(fabric):
     folder = world_path(ctx) / "playerdata"
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{ALEX}.dat"
-    path.write_bytes(nbt.write_for_tests({"XpLevel": 3}, wrap=False))
+    path.write_bytes(nbt_files.java_level({"XpLevel": 3}, wrap=False))
     assert skillsmagic.levels(ctx, ALEX) is None  # kept somewhere we can't read, not 0
-    path.write_bytes(nbt.write_for_tests({"Level": 7}, wrap=False))
+    path.write_bytes(nbt_files.java_level({"Level": 7}, wrap=False))
     assert skillsmagic.levels(ctx, ALEX) == {"level": 7}
     path.write_bytes(b"not nbt")
     assert skillsmagic.levels(ctx, ALEX) is None

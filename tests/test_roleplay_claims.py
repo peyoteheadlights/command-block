@@ -12,8 +12,8 @@ import json
 import pytest
 
 from agent import landclaims, quests, roleplay_mods
-from agent.minecraft import nbt
 from agent.quests import period_of
+from tests import nbt_files
 from tests.conftest import build_config
 from tests.test_discord import core_of, signed_in
 from tests.test_discord_levels import ALEX, call
@@ -187,7 +187,7 @@ def test_open_parties_and_claims_counts_claimed_chunks(fabric):
             "minecraft:the_nether": {"claims": []},
         },
     }
-    (folder / f"{ALEX}.nbt").write_bytes(nbt.write_for_tests(data, wrap=False))
+    (folder / f"{ALEX}.nbt").write_bytes(nbt_files.java_level(data, wrap=False))
     assert landclaims.count(ctx, ALEX) == 3
     (folder / f"{ALEX}.nbt").write_bytes(b"not nbt")
     assert landclaims.count(ctx, ALEX) is None
@@ -239,7 +239,7 @@ def test_one_unreadable_player_does_not_hold_back_the_others(fabric):
     call(fabric, core.quests.check)  # both start from 0 claims
     claims = {"claims": [{"state": {}, "positions": [{"x": 0, "z": 0}, {"x": 0, "z": 1}]}]}
     data = {"dimensions": {"minecraft:overworld": claims}}
-    (folder / f"{ALEX}.nbt").write_bytes(nbt.write_for_tests(data, wrap=False))
+    (folder / f"{ALEX}.nbt").write_bytes(nbt_files.java_level(data, wrap=False))
     (folder / f"{OTHER}.nbt").write_bytes(b"not nbt")
     call(fabric, core.quests.check)
     assert progress(core, quest, ALEX)[0] == 2

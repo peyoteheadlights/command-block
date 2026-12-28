@@ -135,7 +135,6 @@ ALL = frozenset(
     }
 )
 
-OWNER = "owner"
 HELPER = "helper"
 
 # What the owner can tick for a moderator on one server.

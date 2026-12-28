@@ -69,7 +69,7 @@ async def revoke_sessions(
     return {"ok": True, "revoked": count}
 
 
-@router.get("/security/tls")
+@router.get("/security/tls", deprecated=True)
 async def tls_status(
     principal: Principal = Depends(require(SECURITY_VIEW)), core=Depends(get_core)
 ):

@@ -254,7 +254,6 @@ BEDROCK_FIELDS: tuple[Field, ...] = (
     Field("server-port", "port", "19132", minimum=1024, maximum=65535),
 )
 FIELD_SETS = {"java": FIELDS, "bedrock": BEDROCK_FIELDS}
-FIELDS_BY_KEY = {f.key: f for f in FIELDS}
 
 
 def fields_for(dialect: str = "java") -> dict[str, Field]:

@@ -78,7 +78,6 @@ HOLD_SECONDS = 25.0
 PLACE_KEPT = 120.0
 BIG_AT = 20  # players online at once, measured within 30 days
 PEAK_DAYS = 30
-LAUNCH_HOURS = (1, 168)
 SUPERVISE_SECONDS = 2.0
 KNOWN_SECONDS = 30.0
 CACHE_SECONDS = 1.0

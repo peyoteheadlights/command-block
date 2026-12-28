@@ -49,7 +49,6 @@ log = logging.getLogger("msc.auth")
 # keep working and are re-made with scrypt the next time that person signs in
 # (needs_rehash).
 OWASP_PBKDF2_SHA256_ROUNDS = 600_000
-PBKDF2_ROUNDS = OWASP_PBKDF2_SHA256_ROUNDS
 # scrypt with one of OWASP's listed settings (N=2^15, r=8, p=3): 32 MiB and
 # about 0.23 s on the 4-core test machine, so well under a second on a weak
 # mini PC (docs/security.md).

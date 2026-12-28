@@ -88,9 +88,6 @@ LOG4J = (
     ((1, 17, 0), (1, 18, 0), None, None),
 )
 NO_LOOKUPS = "-Dlog4j2.formatMsgNoLookups=true"
-LOG4J_LINK = (
-    "https://www.minecraft.net/en-us/article/important-message--security-vulnerability-java-edition"
-)
 _MC = re.compile(r"^(\d+)\.(\d+)(?:\.(\d+))?$")
 
 

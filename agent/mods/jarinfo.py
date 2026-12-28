@@ -126,10 +126,6 @@ def sha256_file(path: Path, chunk: int = 1024 * 1024) -> str:
     return digest.hexdigest()
 
 
-def sha512_bytes(data: bytes) -> str:
-    return hashlib.sha512(data).hexdigest()
-
-
 def _as_list(value) -> list[str]:
     if value is None:
         return []

@@ -62,13 +62,13 @@ def make_bedrock_folder(folder: Path, port: int = 19132, level: str = "Bedrock l
     """A throwaway Bedrock Dedicated Server folder laid out like Mojang's
     download after a first start: the program, server.properties, the
     player files and a world with a LevelDB folder."""
-    from agent.minecraft import nbt
+    from . import nbt_files
 
     world = folder / "worlds" / level
     (world / "db").mkdir(parents=True, exist_ok=True)
     (world / "db" / "000005.ldb").write_bytes(b"L" * 4096)
     (world / "db" / "CURRENT").write_text("MANIFEST-000004\n", encoding="utf-8")
-    (world / "level.dat").write_bytes(nbt.bedrock_level_for_tests(level, [1, 21, 95, 1, 0]))
+    (world / "level.dat").write_bytes(nbt_files.bedrock_level(level, [1, 21, 95, 1, 0]))
     (world / "levelname.txt").write_text(level, encoding="utf-8")
     (folder / "bedrock_server.exe").write_bytes(b"MZ not a real program")
     (folder / "behavior_packs" / "vanilla").mkdir(parents=True, exist_ok=True)
@@ -244,12 +244,10 @@ def client(config, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def quick_password_hashing(monkeypatch):
-    """Tests hash with 1,000 rounds (the real count takes about half a
-    second per sign-in) and a tiny scrypt; test_password_rehash covers the
-    real figures."""
+    """Tests hash with a tiny scrypt (the real one takes about a quarter of a
+    second per sign-in); test_password_rehash covers the real figures."""
     from agent.security import auth
 
-    monkeypatch.setattr(auth, "PBKDF2_ROUNDS", 1000)
     monkeypatch.setattr(auth, "SCRYPT_N", 16)
     monkeypatch.setattr(auth, "SCRYPT_P", 1)
 

@@ -19,11 +19,12 @@ from agent.keepawake import ES_CONTINUOUS, ES_SYSTEM_REQUIRED, KeepAwake
 from agent.minecraft import nbt
 from agent.minecraft.process import MinecraftServer
 
+from . import nbt_files
 from .conftest import PASSWORD
 
 
 def level_dat(name="My World", version="1.21.1") -> bytes:
-    return nbt.write_for_tests(
+    return nbt_files.java_level(
         {"LevelName": name, "Version": {"Name": version}, "LastPlayed": 1_750_000_000_000}
     )
 

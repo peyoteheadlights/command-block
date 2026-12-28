@@ -44,7 +44,6 @@ CATEGORIES = [
     "Unknown",
 ]
 
-MOD_ID_RE = re.compile(r"\b(?:mod|modid|mod id)[ '\"]*([a-z0-9_\-]{2,40})", re.IGNORECASE)
 QUOTED_MOD_RE = re.compile(r"'([a-z0-9_\-]{2,40})'")
 
 

@@ -247,7 +247,7 @@ def _terms(core) -> dict:
     }
 
 
-@global_router.get("/bedrock/terms", response_model=BedrockTerms)
+@global_router.get("/bedrock/terms", deprecated=True, response_model=BedrockTerms)
 async def bedrock_terms(
     principal: Principal = Depends(require(SERVER_VIEW)), core=Depends(get_core)
 ):
@@ -256,7 +256,7 @@ async def bedrock_terms(
     return _terms(core)
 
 
-@global_router.post("/bedrock/terms", response_model=BedrockTerms)
+@global_router.post("/bedrock/terms", deprecated=True, response_model=BedrockTerms)
 async def accept_bedrock_terms(
     payload: BedrockTermsRequest,
     request: Request,
@@ -271,7 +271,7 @@ async def accept_bedrock_terms(
     return _terms(core)
 
 
-@global_router.get("/bedrock/versions", response_model=BedrockVersions)
+@global_router.get("/bedrock/versions", deprecated=True, response_model=BedrockVersions)
 async def bedrock_kept_versions(principal: Principal = Depends(require(SERVER_VIEW))):
     """The Bedrock versions this app downloaded and kept."""
     kept = await asyncio.to_thread(bedrock_module.kept_versions)

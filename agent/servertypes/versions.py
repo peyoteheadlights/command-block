@@ -34,7 +34,6 @@ QUILT_META = "https://meta.quiltmc.org/v3"
 FORGE_MAVEN = "https://maven.minecraftforge.net/net/minecraftforge/forge"
 NEOFORGE_MAVEN = "https://maven.neoforged.net/releases/net/neoforged/neoforge"
 FILL_API = "https://fill.papermc.io/v3/projects"
-PAPER_API = f"{FILL_API}/paper"
 PURPUR_API = "https://api.purpurmc.org/v2/purpur"
 # Leaf's API has the shape of PaperMC's older v2 API.
 LEAF_API = "https://api.leafmc.one/v2/projects/leaf"

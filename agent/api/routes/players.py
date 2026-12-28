@@ -81,7 +81,7 @@ async def player_stats(
     return found
 
 
-@router.get("/players/sessions")
+@router.get("/players/sessions", deprecated=True)
 async def player_sessions(
     username: str = "",
     limit: int = 100,

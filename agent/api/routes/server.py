@@ -55,7 +55,7 @@ async def status(principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depen
     return ctx.status()
 
 
-@router.get("/info")
+@router.get("/info", deprecated=True)
 async def server_info(
     principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)
 ):

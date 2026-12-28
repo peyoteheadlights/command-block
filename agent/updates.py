@@ -110,7 +110,6 @@ class Release:
     page: str
     published: str | None
     setup_url: str
-    release_file_url: str
     signature_url: str
     size: int | None
 
@@ -149,7 +148,6 @@ def parse_release(data: Any) -> Release:
         page=str(data.get("html_url") or f"https://github.com/{REPO}/releases"),
         published=data.get("published_at"),
         setup_url=setup["browser_download_url"],
-        release_file_url=signed["browser_download_url"],
         signature_url=signature["browser_download_url"],
         size=int(size) if isinstance(size, int) else None,
     )

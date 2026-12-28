@@ -574,10 +574,6 @@ class ModManager:
             self.server.mc_version or (self.server.pending_version or {}).get("minecraft_version"),
         )
 
-    def missing_dependencies(self) -> list[dict[str, Any]]:
-        checks = self.check_all()
-        return [p for p in checks["problems"] if p["kind"] == "missing_dependency"]
-
     # ------------------------------------------------------------------
     # history
     # ------------------------------------------------------------------

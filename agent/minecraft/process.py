@@ -111,7 +111,6 @@ class MinecraftServer:
         self.startup_seconds: float | None = None
         self.last_exit_code: int | None = None
         self.last_exit_reason: ExitReason | None = None
-        self.last_state_change: float = time.time()
 
         self.mc_version: str | None = None
         self.loader_version: str | None = None
@@ -641,7 +640,6 @@ class MinecraftServer:
     ) -> None:
         previous = self.state
         self.state = state
-        self.last_state_change = time.time()
         self.state_verified_at = time.time()
         await self.bus.publish(
             Event(

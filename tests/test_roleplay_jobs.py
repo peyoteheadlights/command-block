@@ -14,7 +14,7 @@ import httpx
 import pytest
 
 from agent import downloads, joblevels, roleplay_mods
-from agent.minecraft import nbt
+from tests import nbt_files
 from tests.conftest import build_config
 from tests.test_dependency_resolution import FakeModrinth
 from tests.test_discord import core_of, signed_in
@@ -284,7 +284,7 @@ def test_mod_levels_are_read_from_playerdata(fabric):
     folder = world_path(ctx) / "playerdata"
     folder.mkdir(parents=True, exist_ok=True)
     assert joblevels.levels(ctx, ALEX) == {}  # not joined since: no job yet
-    data = nbt.write_for_tests({"Jobs": [{"Key": "jobsaddon:miner", "Level": 4}]}, wrap=False)
+    data = nbt_files.java_level({"Jobs": [{"Key": "jobsaddon:miner", "Level": 4}]}, wrap=False)
     (folder / f"{ALEX}.dat").write_bytes(data)
     assert joblevels.levels(ctx, ALEX) == {"miner": 4}
 

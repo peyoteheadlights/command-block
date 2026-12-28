@@ -23,8 +23,6 @@ from .servertypes.versions import version_key
 if TYPE_CHECKING:
     from .core import ServerContext
 
-# What a server adds on, as the quests guide box names it.
-SERVER_TYPES = ("vanilla", "plugins", "mods", "bedrock")
 RULES = ("server_types", "loaders", "dialects", "versions", "oldest_java", "pvp")
 CHAT_ONLY_JAVA = (
     "Bedrock servers don't show chat in the console, so players can't use ! commands there."

@@ -104,7 +104,6 @@ tls:
   # Certificate expiry monitoring. Warnings and alerts are sent to Discord and
   # email if those are enabled.
   expiry_warn_days: 14
-  expiry_critical_days: 3
   check_interval_hours: 6
 
 network:
@@ -162,7 +161,6 @@ mods:
   firebase_web_key: AIzaSyDUobgN-1BPbhI4jsLAASFU2Mf6rp3So_g
   user_agent: command-block (self-hosted)
   backup_before_install: true
-  auto_stop_for_install: false
   update_check_hours: 12
 
 notifications:
@@ -212,8 +210,6 @@ notifications:
 logging:
   directory: logs
   level: INFO
-  max_bytes: 5000000
-  backup_count: 7
 
 paths:
   # Empty = C:\ProgramData\Command Block (Linux/macOS:

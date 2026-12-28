@@ -14,7 +14,7 @@ import pytest
 
 from agent import characters, modswap, roleplay_mods
 from agent.addons import world_path
-from agent.minecraft import nbt
+from tests import nbt_files
 from tests.fake_discord import wait_for
 from tests.test_discord import console, core_of, online
 from tests.test_discord_levels import ALEX
@@ -97,7 +97,7 @@ def origin_file(ctx, uuid, origin):
             "origins:origin": {"OriginLayers": [{"Layer": "origins:origin", "Origin": origin}]}
         }
     }
-    (folder / f"{uuid}.dat").write_bytes(nbt.write_for_tests(data, wrap=False))
+    (folder / f"{uuid}.dat").write_bytes(nbt_files.java_level(data, wrap=False))
 
 
 def on_origins(client):

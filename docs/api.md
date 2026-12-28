@@ -92,6 +92,12 @@ answer disappears without having been marked deprecated in a release first,
 and if a new route declares no response model. Older routes without one are
 listed in `tests/api_untyped_routes.txt`; the list only shrinks.
 
+**Deprecated.** The apps don't use these any more. They still work, and go
+in a release after the first one: `GET /api/info`, `GET /api/logs/download`,
+`GET /api/mods/check`, `GET /api/players/sessions`, `GET /api/security/tls`,
+`GET` and `POST /api/bedrock/terms`, `GET /api/bedrock/versions`,
+`POST /api/jobs/{id}/undo` and the four `/api/push` routes.
+
 ## Moderators, PC settings, moving, getting help (owner only)
 
 Moderators are "helpers" in the code and in these routes for now. A

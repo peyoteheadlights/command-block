@@ -1270,9 +1270,6 @@ class Database:
             (server_id, AGENT_SCOPE, limit),
         )
 
-    def list_servers(self) -> list[dict]:
-        return self.query("SELECT * FROM servers")
-
     def audit_entries(self, limit: int = 100) -> list[dict]:
         return self.query("SELECT * FROM audit_log ORDER BY ts DESC LIMIT ?", (limit,))
 

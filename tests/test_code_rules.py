@@ -173,11 +173,8 @@ def test_only_known_files_open_connections():
 # ---------------------------------------------------------------- settings
 UNREAD_SETTINGS = {
     "BackupSettings.stop_server_for_backup",
-    "LoggingSettings.backup_count",
-    "ModSettings.auto_stop_for_install",
     "ModSettings.backup_before_install",
     "NotificationSettings.push_enabled",
-    "TlsSettings.expiry_critical_days",
 }
 
 

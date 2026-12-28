@@ -88,7 +88,6 @@ SCANNERS = {
 }
 FILE_CHECK = "Command Block file check"
 SCOPES = ("jar", "mods", "folder")
-PLANS = ("off", "daily", "weekly")
 # Programs and scripts in the server folder are Worth a look.
 PROGRAMS = {".exe", ".dll", ".bat", ".cmd", ".ps1", ".vbs", ".sh", ".scr", ".com", ".msi"}
 # Forge and NeoForge's installer writes these two.

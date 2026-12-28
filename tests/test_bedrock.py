@@ -24,7 +24,7 @@ import pytest
 from agent import addons, downloads, servertypes, worldimport
 from agent.backups import hold
 from agent.core import AgentCore
-from agent.minecraft import nbt, playeractions, properties, raknet
+from agent.minecraft import playeractions, properties, raknet
 from agent.minecraft.console import ConsoleLine, extract_signals, parse_line
 from agent.minecraft.process import MinecraftServer
 from agent.minecraft.state import ServerState
@@ -34,6 +34,7 @@ from agent.servertypes import versions as versions_module
 from agent.servertypes.create import create_server, options
 from agent.servertypes.install import InstallError
 
+from . import nbt_files
 from .conftest import FAKE_BEDROCK, PASSWORD, build_bedrock_config, build_multi_config
 from .test_multi_server import wait_for
 
@@ -860,7 +861,7 @@ def test_the_ban_list_is_marked_not_applicable(bedrock_client):
 def mcworld(name: str, version: list[int]) -> bytes:
     return pack_zip(
         {
-            "level.dat": nbt.bedrock_level_for_tests(name, version),
+            "level.dat": nbt_files.bedrock_level(name, version),
             "levelname.txt": name,
             "db/CURRENT": "MANIFEST-000001\n",
             "db/000001.ldb": b"x" * 100,
