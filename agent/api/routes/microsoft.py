@@ -8,11 +8,31 @@ is here too: same rules."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Request
+from pydantic import Field
 
 from ..deps import CanUseMicrosoft, Core, audit
-from ..responses import HeadlessMcStatus, MicrosoftStatus
+from ..models import Open
 
 router = APIRouter()
+
+
+class MicrosoftStatus(Open):
+    signed_in: bool
+    java_name: str | None = Field(
+        description="Minecraft: Java Edition name, if the account has one"
+    )
+    gamertag: str | None = Field(description="Xbox gamertag, if it could be read")
+    code: str | None = Field(description="While signing in: the code to type on Microsoft's page")
+    url: str | None = Field(description="While signing in: where to type it")
+    error: str | None = Field(description="Why the last sign-in didn't finish")
+
+
+class HeadlessMcStatus(Open):
+    signed_in: bool
+    name: str | None = Field(description="The Minecraft name HeadlessMC signed in with")
+    code: str | None = Field(description="While signing in: the code to type on Microsoft's page")
+    url: str | None = Field(description="While signing in: the page to open (holds the code)")
+    error: str | None = Field(description="Why the last sign-in didn't finish")
 
 
 @router.get("/microsoft", response_model=MicrosoftStatus)

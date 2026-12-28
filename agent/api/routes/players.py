@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from typing import Any, Literal
+
 from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from ... import playerhours
 from ...minecraft import playeractions
@@ -11,16 +14,106 @@ from ...security.permissions import (
     check,
 )
 from ..deps import CanManagePlayers, CanReadConsole, CanViewServer, Server, audit
-from ..responses import (
-    PlayerActionResult,
-    PlayerActionStatus,
-    PlayerHours,
-    Players,
-    PlayerStats,
-)
-from .models import PlayerActionRequest
+from ..models import Open, PlayerAction
 
 router = APIRouter()
+
+
+class PlayerActionRequest(BaseModel):
+    action: Literal["whitelist_add", "whitelist_remove", "op", "deop", "kick", "ban", "pardon"]
+    name: str = Field(min_length=1, max_length=32)
+    reason: str | None = Field(default=None, max_length=100)
+    confirm: bool = False
+
+
+class PlayerActionResult(Open):
+    result: str = Field(description="SENT; the action's state says when it is confirmed")
+    action: PlayerAction
+
+
+class PlayerActionStatus(Open):
+    action: PlayerAction
+
+
+class OnlinePlayer(Open):
+    username: str
+    uuid: str | None = None
+    session_started: float | None = None
+    total_seconds: float = Field(description="Time played before this session")
+    sessions: int
+    first_seen: float | None = None
+    last_seen: float | None = None
+    edition: str | None = Field(None, description="java or bedrock; null when it can't be told")
+    session_seconds: float = Field(description="0 when the session's start isn't known")
+    modpack_version: str | None = Field(
+        None, description="From the Companion's last check; empty: none. null: never checked"
+    )
+    modpack_ok: int | None = Field(None, description="1 if that check passed")
+
+
+class KnownPlayer(OnlinePlayer):
+    server_id: str
+    online: int = Field(description="1 while the agent counts them as online")
+    total_seconds_live: float = Field(description="Total time played, this session included")
+
+
+class PlayerList(Open):
+    players: list[dict[str, Any]] | None = Field(
+        None, description="null when the file isn't there or can't be read; reason says why"
+    )
+    file: str | None = None
+    reason: str | None = None
+    not_applicable: bool | None = Field(None, description="true for a list this edition lacks")
+
+
+class PlayerLists(Open):
+    whitelist: PlayerList
+    ops: PlayerList
+    banned: PlayerList
+
+
+class Players(Open):
+    online: list[OnlinePlayer]
+    online_count: int | None = Field(None, description="null until the list has been read")
+    verified: bool | None = None
+    source: str | None = Field(None, description="How the online list was learned")
+    known: list[KnownPlayer] = Field(description="Everyone seen, last seen first")
+    max_players: int | None = None
+    lists: PlayerLists = Field(description="From Minecraft's own files")
+    bans: bool = Field(description="false where the server has no ban list")
+    edition: str = Field(description="java or bedrock")
+    running: bool | None = None
+    actions: list[PlayerAction] = Field(description="The latest sent, newest first")
+
+
+class PlayerHour(Open):
+    hour: int = Field(description="0 to 23, this PC's time")
+    average: float | None = Field(None, description="null: never measured (Unknown)")
+    busiest: int | None = None
+    measured_days: int
+
+
+class PlayerHours(Open):
+    days: int
+    hours: list[PlayerHour]
+    quietest_hour: int | None = Field(None, description="null: no hour measured yet")
+    measured_hours: int
+    total_hours: int
+
+
+class PlayerStats(Open):
+    player: str
+    server_id: str
+    source: str = Field(description="files (the world's stats files) or console (Bedrock)")
+    values: dict[str, int] = Field(
+        description="Only what was found: playtime (seconds), deaths, mobs, blocks, "
+        "advancements, or on Bedrock playtime and joins"
+    )
+    other: list[dict[str, Any]] = Field(description="A mod's own stats: name and value")
+    saved_at: float | None = Field(
+        description="When the stats files were last saved; null when there are none (or Bedrock)"
+    )
+
 
 # An operator can type any command in the game, so these need players.op,
 # which only the owner has.

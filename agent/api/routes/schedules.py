@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Request
+from pydantic import BaseModel, Field
 
 from ...scheduler.scheduler import steps_of
 from ...security.auth import Principal
@@ -13,10 +16,46 @@ from ...security.permissions import (
 )
 from ..deps import CanManageSchedules, CanViewServer, Server, audit
 from ..errors import respond_as
-from ..responses import Ok, ScheduleList, ScheduleRan, ScheduleSaved
-from .models import ScheduleRequest
+from ..models import Ok, Open
 
 router = APIRouter()
+
+
+class ScheduleRequest(BaseModel):
+    name: str = Field(max_length=80)
+    task: str = Field(max_length=32)
+    kind: str = Field(max_length=16)
+    expr: str = Field(max_length=32)
+    payload: dict[str, Any] = Field(default_factory=dict)
+    enabled: bool = True
+
+
+class Schedule(Open):
+    id: int
+    name: str
+    task: str
+    kind: str = Field(description="daily, weekly, interval, cron, once or event")
+    expr: str
+    payload: dict[str, Any] = {}
+    enabled: bool
+    last_run: float | None = None
+    next_run: float | None = None
+    last_result: str | None = None
+
+
+class ScheduleList(Open):
+    schedules: list[Schedule]
+    tasks: list[str] = Field(description="What a schedule can run")
+
+
+class ScheduleSaved(Open):
+    ok: bool
+    schedule: Schedule
+
+
+class ScheduleRan(Open):
+    ok: bool
+    result: str = Field(description="What the task said, in its own words")
 
 
 def may_save(principal: Principal, ctx, payload: ScheduleRequest) -> None:

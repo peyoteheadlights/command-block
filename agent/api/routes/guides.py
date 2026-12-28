@@ -3,14 +3,62 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Request
+from pydantic import BaseModel, Field
 
 from ... import guides
 from ...security.permissions import on_server
 from ..deps import CanViewServer, Server, audit
-from ..responses import GuideAnswer, GuideList
-from .models import GuideButtonRequest
+from ..models import Open
 
 router = APIRouter()
+
+
+class GuideButtonRequest(BaseModel):
+    """One guide button's typed values, by field id."""
+
+    values: dict[str, int | bool | str] = Field(default_factory=dict, max_length=10)
+    confirm: bool = False
+
+
+class GuideField(Open):
+    id: str
+    kind: str = Field(description="number, player, toggle, choice, world or name")
+    label: str
+    min: int | None = None
+    max: int | None = None
+    default: int | None = None
+    options: list[dict[str, str]] | None = Field(None, description="value and label, for choices")
+
+
+class GuideButton(Open):
+    id: str
+    label: str
+    help: str = ""
+    command: str = Field(description="The template; Technical mode shows it")
+    fields: list[GuideField] = []
+    changes_world: bool = Field(description="Ask before pressing it")
+    warning: str | None = None
+
+
+class Guide(Open):
+    id: str
+    title: str
+    what: str
+    steps: list[str]
+    source: str = Field(description="The add-on's own page the guide was written from")
+    filename: str = Field(description="The installed add-on it is for")
+    addon_version: str
+    buttons: list[GuideButton]
+
+
+class GuideList(Open):
+    guides: list[Guide]
+
+
+class GuideAnswer(Open):
+    command: str = Field(description="What was sent to the console")
+    lines: list[dict[str, str]] = Field(description="What the console said next: raw, level")
+    answered: bool = Field(description="False: the console said nothing within a few seconds")
 
 
 @router.get("/guides", response_model=GuideList)

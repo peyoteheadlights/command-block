@@ -4,15 +4,61 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 from fastapi import APIRouter, Request
+from pydantic import BaseModel, Field
 
 from ... import configfiles
 from ..deps import CanManageMods, Server, audit
-from ..responses import ConfigFile, ConfigFileList, ConfigFileSaved
-from .models import ConfigFileRequest, ConfigFileSaveRequest
+from ..models import Open, Undo
 
 router = APIRouter()
+
+
+class ConfigFileRequest(BaseModel):
+    path: str = Field(min_length=1, max_length=400)
+
+
+class ConfigFileSaveRequest(BaseModel):
+    path: str = Field(min_length=1, max_length=400)
+    text: str = Field(max_length=512 * 1024)
+    version: str = Field(min_length=64, max_length=64)
+
+
+class ConfigFileRow(Open):
+    path: str = Field(description="Inside the server folder, with / between folders")
+    format: str = Field(description="json, toml, yaml, properties or text")
+    size: int
+    modified: float
+    too_big: bool
+
+
+class ConfigFileList(Open):
+    name: str | None = Field(None, description="The add-on, for its own files")
+    files: list[ConfigFileRow]
+    truncated: bool = False
+
+
+class ConfigFile(Open):
+    path: str
+    format: str
+    text: str = Field(description="Hidden values show as ••••••")
+    hidden: list[dict[str, Any]] = Field(description="line and key of each hidden value")
+    version: str = Field(description="The file's sha256, sent back with a save")
+    size: int
+    running: bool
+
+
+class ConfigFileSaved(Open):
+    ok: bool
+    path: str
+    nothing_changed: bool | None = None
+    version: str | None = None
+    safety_backup: str | None = None
+    undo: Undo | None = None
+    running: bool
+    restart_needed: bool = False
 
 
 @router.get("/config-files", response_model=ConfigFileList)

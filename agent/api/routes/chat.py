@@ -3,13 +3,37 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Request
+from pydantic import BaseModel, Field
 
 from ...minecraft.chat import say
 from ..deps import CanReadConsole, CanSendChat, Server, audit
-from ..responses import ChatLog, ChatSent
-from .models import ChatRequest
+from ..models import Open
 
 router = APIRouter()
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(max_length=220)
+
+
+class ChatMessage(Open):
+    seq: int = Field(description="Counts up per message; separate from the console's")
+    ts: float
+    kind: str = Field(description="player, server or action")
+    name: str | None = Field(None, description="Who said it; null for the server")
+    text: str
+
+
+class ChatLog(Open):
+    messages: list[ChatMessage]
+    running: bool = Field(description="Whether a message can be sent now")
+    kept: int = Field(description="How many messages the agent holds")
+
+
+class ChatSent(Open):
+    result: str = Field(description="SENT: it appears in the chat once the server prints it")
+    detail: str
+    message: str = Field(description="The text that was sent, trimmed")
 
 
 @router.get("/chat", response_model=ChatLog)

@@ -5,8 +5,10 @@ invite routes (an invite is what lets a new moderator in)."""
 from __future__ import annotations
 
 import time
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from ... import API_VERSION
 from ...events import Event
@@ -24,30 +26,154 @@ from ...security.permissions import (
     on_server,
 )
 from ..deps import CanChangePcSettings, CanUseAccount, Core, audit, client_ip
-from ..responses import (
-    DeviceList,
-    Health,
-    Hidden,
-    InviteCheck,
-    LoginResult,
-    Me,
-    Ok,
-    Preferences,
-    Rotated,
-    Welcome,
-)
-from .models import (
-    HideRequest,
-    InviteAcceptRequest,
-    InviteCheckRequest,
-    LoginRequest,
-    OneTimeSignInRequest,
-    PasswordChangeRequest,
-    PreferencesRequest,
-    WelcomeRequest,
-)
+from ..models import Ok, Open
 
 router = APIRouter()
+
+
+class OneTimeSignInRequest(BaseModel):
+    code: str = Field(max_length=128)
+    device: str = Field(default="", max_length=80)
+
+
+class LoginRequest(BaseModel):
+    username: str = Field(max_length=64)
+    password: str = Field(max_length=256)
+    label: str = Field(default="", max_length=80)
+    # "Keep me signed in on this device", and what to call the device on
+    # the Security page (the phone app sends its name; else label is used).
+    remember: bool = False
+    device: str = Field(default="", max_length=80)
+    # Only the phone apps (phone) and the desktop app (app) send these: their
+    # kept sign-in lasts until signed out. Any other sign-in ends after
+    # remember_days.
+    phone: bool = False
+    app: bool = False
+
+
+class PreferencesRequest(BaseModel):
+    mode: Literal["simple", "technical"] | None = None
+    theme: Literal["system", "light", "dark", "graphite", "contrast"] | None = None
+    tips: Literal["on", "off"] | None = None
+
+
+class WelcomeRequest(BaseModel):
+    # None: "I know what I'm doing".
+    first_time: bool | None = None
+    kinds: list[Literal["vanilla", "mods", "plugins", "bedrock"]] = Field(
+        default_factory=list, max_length=4
+    )
+    played_by: Literal["", "friends", "kids", "community"] = ""
+    # False (PC settings): change the answers only, not the mode and tips.
+    set_defaults: bool = True
+
+
+class HideRequest(BaseModel):
+    # A warning's or tip's words key, like "new.farms_warning".
+    key: str = Field(pattern=r"^[a-z0-9_.]{1,80}$")
+
+
+class InviteCheckRequest(BaseModel):
+    token: str = Field(min_length=1, max_length=128)
+
+
+class InviteAcceptRequest(BaseModel):
+    token: str = Field(min_length=1, max_length=128)
+    password: str = Field(max_length=256)
+    # The phone's name, shown with the other signed-in devices.
+    device: str = Field(default="", max_length=80)
+
+
+class PasswordChangeRequest(BaseModel):
+    current: str = Field(max_length=256)
+    new: str = Field(max_length=256)
+
+
+class LoginResult(Open):
+    token: str = Field(description="Send as 'Authorization: Bearer <token>'")
+    user: str
+    expires_at: float | None = Field(
+        description="null for a phone's sign-in: it lasts until signed out"
+    )
+    role: str = Field(description="owner or helper")
+    remember: bool
+
+
+class Preferences(Open):
+    mode: str = Field(description="simple or technical")
+    theme: str = Field(description="system, light, dark, graphite or contrast")
+    tips: str = Field(default="on", description="on or off")
+
+
+class Welcome(Open):
+    answered: bool = Field(description="The first-run questions were answered or skipped")
+    first_time: bool | None = Field(description='null: "I know what I\'m doing"')
+    kinds: list[str] = Field(description="Kinds made before: vanilla, mods, plugins, bedrock")
+    played_by: str = Field(
+        description="This PC's default for new servers: friends, kids, community or empty"
+    )
+
+
+class Hidden(Open):
+    hidden: list[str] = Field(description='Warnings and tips hidden with "Don\'t show again"')
+
+
+class Me(Open):
+    user: str
+    kind: str
+    expires_at: float | None = None
+    role: str = Field(description="owner or helper (a moderator)")
+    servers: list[str] | None = Field(
+        None, description="A moderator's servers; null for every server"
+    )
+    permissions: list[str] = Field(
+        description="Every permission held on at least one server, plus the account's own; "
+        "the list apps released before per-server permissions read"
+    )
+    account_permissions: list[str] = Field(
+        description="Permissions that don't belong to one server"
+    )
+    server_permissions: dict[str, list[str]] = Field(
+        description="What this account may do on each server it can see, by server id"
+    )
+    preferences: dict[str, Any]
+    hidden: list[str] = Field(
+        default_factory=list,
+        description='Warnings and tips this account hid with "Don\'t show again"',
+    )
+
+
+class Health(Open):
+    ok: bool
+    auth_configured: bool | None = None
+    api_version: int = Field(description="The API version; see /api/version and CHANGELOG.md")
+
+
+class Device(Open):
+    id: str = Field(description="Use it to sign this device out")
+    user: str
+    label: str | None = None
+    created_at: float | None = None
+    last_used: float | None = None
+    expires_at: float | None = None
+    source_ip: str | None = None
+    remember: bool = False
+    current: bool = False
+
+
+class DeviceList(Open):
+    sessions: list[Device]
+    remember_days: float | None = None
+
+
+class InviteCheck(Open):
+    username: str
+    expires_at: float
+
+
+class Rotated(Open):
+    token: str = Field(description="The new one; the old one stops working")
+    expires_at: float | None = Field(description="null for a sign-in kept until signed out")
 
 
 @router.get("/health", response_model=Health)

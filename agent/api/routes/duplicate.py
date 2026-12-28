@@ -2,14 +2,35 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Request
+from pydantic import BaseModel, Field
 
 from ... import duplicate as duplicate_module
 from ..deps import CanManageServers, Server, audit
-from ..responses import DuplicateOptions, DuplicateStarted
-from .models import DuplicateRequest
+from ..models import DuplicateStarted, Open
 
 router = APIRouter()
+
+
+class DuplicateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    directory: str = Field(min_length=1, max_length=400)
+    world: Literal["copy", "fresh"]
+    # Make the copy a Test server.
+    test: bool = False
+    # Open an old season: the world comes from this season backup.
+    # A backup to make the new server from (Restore as a new server).
+    from_backup: int | None = None
+
+
+class DuplicateOptions(Open):
+    name: str
+    directory: str
+    running: bool
+    crossplay: bool
+    world_folders: list[str] = []
 
 
 @router.get("/duplicate", response_model=DuplicateOptions)

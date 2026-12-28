@@ -3,16 +3,124 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from ... import anticheat, joinguard, protection
 from ...security.permissions import on_server
 from ..deps import CanChangeServerSettings, CanViewServer, Server, audit
-from ..responses import AntiCheat, JoinProtection, Ok, ProtectionCard, ProtectionFixed
-from .models import JoinBlockRequest, JoinLaunchRequest, ProtectionFixRequest
+from ..models import Ok, Open
 
 router = APIRouter()
+
+
+class ProtectionFixRequest(BaseModel):
+    """One fix from the Protection card, and for "change_port" the port
+    (else the next free one)."""
+
+    fix: str = Field(min_length=1, max_length=40, pattern=r"^[a-z0-9_]+$")
+    port: int | None = Field(None, ge=1024, le=65535)
+
+
+class JoinLaunchRequest(BaseModel):
+    """Launch mode: how long (1 hour to 7 days) and how many players are expected."""
+
+    hours: float = Field(24, ge=1, le=168)
+    players: int = Field(ge=1, le=100000)
+
+
+class JoinBlockRequest(BaseModel):
+    address: str = Field(min_length=2, max_length=64)
+
+
+class ProtectionLine(Open):
+    id: str
+    level: str = Field(description="worst, problem, suggest or info")
+    words: str = Field(description="Its key in shared/strings.json")
+    values: dict[str, Any]
+    fix: str | None = Field(None, description="The fix id this account may use, or null")
+    permission: str | None = None
+    addons: list[dict[str, Any]] = Field(
+        description="Add-ons to offer: project, name, small (a small community project)"
+    )
+    link: str | None = None
+    technical: bool = Field(description="Only shown in Technical mode")
+
+
+class ProtectionCard(Open):
+    lines: list[ProtectionLine]
+    running: bool
+
+
+class AntiCheatFree(Open):
+    id: str
+    name: str
+    project: str = Field(description="Its Modrinth project, for the normal add-on install")
+    on: bool = Field(description="It is in and turned on")
+    warning: bool = Field(description="Fabric with mods players need: try it with a friend first")
+
+
+class AntiCheatPaid(Open):
+    id: str
+    name: str
+    on: bool
+    link: str = Field(description="The seller's page")
+    setup: str | None = Field(None, description="The seller's own setup steps")
+    price: str | None = Field(None, description="Like 19.99 USD; null: no price was read")
+    checked: str | None = Field(None, description="When the price was read, like 14 November 2026")
+
+
+class AntiCheat(Open):
+    supported: bool = Field(description="False: no anti-cheat runs on this server type")
+    installed: list[str] = Field(description="The anti-cheats that are in, by name")
+    free: list[AntiCheatFree]
+    paid: list[AntiCheatPaid]
+    may_install: bool = False
+    may_add_own_jar: bool = False
+
+
+class ProtectionFixed(Open):
+    ok: bool
+    fix: str
+    undo: dict[str, Any] | None = None
+
+
+class JoinProtectionStatus(Open):
+    on: bool = Field(description="The setting")
+    running: bool = Field(description="The guard holds the port for the running server now")
+    restart_needed: bool
+    why_not: str | None = Field(None, description="java_only or start_command, or null")
+    blocked_today: int = Field(description="Connections turned away today")
+    size: str = Field(description="small or big, as used now")
+    limits: dict[str, int]
+    launch_until: float | None = None
+    real_addresses: bool | None = Field(
+        None, description="The server gets PROXY headers; null when the guard isn't running"
+    )
+    playit_seen: bool = Field(description="playit sent a real address within 7 days")
+    asleep: bool = Field(description="Answering for a slept server")
+
+
+class JoinBlock(Open):
+    address: str
+    until: float | None = Field(None, description="null: stays until removed")
+    why: str
+    by: str
+
+
+class JoinLogRow(Open):
+    name: str
+    address: str = Field(description="Masked, like 1.2.x.x")
+    result: str
+    ts: float
+
+
+class JoinProtection(Open):
+    status: JoinProtectionStatus
+    blocks: list[JoinBlock]
+    log: list[JoinLogRow]
 
 
 @router.get("/protection", response_model=ProtectionCard)

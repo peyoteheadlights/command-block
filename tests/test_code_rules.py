@@ -90,8 +90,6 @@ def test_routes_hold_no_database_queries():
 # --------------------------------------------------------------- file size
 MOST_LINES = 1000
 LONG_FILES = {
-    "agent/api/responses.py",
-    "agent/api/routes/models.py",
     "agent/backups/manager.py",
     "agent/config.py",
     "agent/core.py",

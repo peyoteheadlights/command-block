@@ -32,8 +32,7 @@ from ...security.auth import AuthError, Principal
 from ...security.permissions import MODS_MANAGE, check
 from ..deps import CanManageQuests, Server, audit
 from ..errors import DOMAIN_ERRORS, respond_as
-from ..responses import QuestScreenshot, QuestsPage
-from .models import (
+from .quests_models import (
     BoardSettings,
     BossSummon,
     FeatureInstall,
@@ -46,6 +45,8 @@ from .models import (
     NewQuest,
     PlayerIdeas,
     QuestAnswer,
+    QuestScreenshot,
+    QuestsPage,
     RaceSettings,
     SeasonEnd,
     SuggestedDismiss,

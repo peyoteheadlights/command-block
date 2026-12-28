@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import asyncio
 import re
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from ... import colors
 from ...config import PROJECT_ROOT, ConfigError
@@ -21,19 +23,105 @@ from ...security.permissions import (
 )
 from ..deps import CanManageServers, CanViewServer, CanViewSystem, Core, audit
 from ..errors import DOMAIN_ERRORS
-from ..responses import (
-    AllServersAction,
-    Ok,
-    PortSuggestion,
-    PowerStatus,
-    ServerAdded,
-    ServerList,
-    ServerRemoved,
-    StartupReport,
-)
-from .models import ServerAddRequest, ServerIdsRequest, ServerOrderRequest
+from ..models import Ok, Open, ServerRow
 
 router = APIRouter()
+
+
+class ServerAddRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    # The folder that already holds the Minecraft server. Checked by
+    # agent.security.paths.check_server_folder before anything is saved.
+    directory: str = Field(min_length=1, max_length=400)
+    # The server jar inside that folder. Empty: fabric-server-launch.jar or
+    # server.jar, whichever is there.
+    jar: str = Field(default="", max_length=180)
+    # What kind of server is in the folder. Empty: Fabric, as before
+    # server types existed.
+    type: str | None = Field(default=None, max_length=32)
+    id: str | None = Field(default=None, max_length=64)
+    # A palette id or "#RRGGBB". Empty: the next color no server uses.
+    color: str | None = Field(default=None, max_length=16)
+
+
+class ServerOrderRequest(BaseModel):
+    ids: list[str] = Field(max_length=500, description="Server ids, first to last")
+
+
+class ServerIdsRequest(BaseModel):
+    ids: list[str] | None = Field(
+        default=None, max_length=500, description="Only these servers; null: all of them"
+    )
+
+
+class AllServersResult(Open):
+    id: str
+    name: str
+    result: str = Field(description="started, already, stopped, stopping or failed")
+    detail: str | None = None
+
+
+class AllServersAction(Open):
+    servers: list[AllServersResult]
+
+
+class ServerList(Open):
+    servers: list[ServerRow]
+    default: str | None = None
+
+
+class ServerRemoved(Open):
+    """A server taken off the list. Nothing on disk was touched."""
+
+    ok: bool
+    removed: str
+    name: str
+    directory: str
+
+
+class ServerAdded(Open):
+    """A server folder already on the PC, now on the list. Nothing in it changed."""
+
+    ok: bool
+    server: ServerRow
+    warnings: list[str] = Field(
+        [], description="Said in the agent's own words: no port set, a shared port"
+    )
+
+
+class PowerStatus(Open):
+    supported: bool
+    enabled: bool
+    active: bool
+    running: list[str] = []
+    problem: str | None = None
+    battery: dict[str, Any] | None = None
+    lid: dict[str, Any] | None = None
+    still_sleeps: list[str] = []
+
+
+class StartupReport(Open):
+    """Read from Windows and the agent's startup log; nothing is guessed."""
+
+    supported: bool
+    verdict: str
+    registered: bool | None = None
+    points_to_current_app: bool | None = None
+    mechanism: str | None = None
+    problems: list[str] = []
+
+
+class PortUse(Open):
+    protocol: str
+    port: int
+    server_id: str
+
+
+class PortSuggestion(Open):
+    port: int | None = Field(None, description="null when no free port was found")
+    protocol: str
+    used: list[PortUse]
+
 
 # Tried in this order when the add-server form leaves the jar empty.
 DEFAULT_JARS = ("fabric-server-launch.jar", "server.jar")

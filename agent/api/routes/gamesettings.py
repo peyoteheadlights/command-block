@@ -5,22 +5,93 @@ from __future__ import annotations
 
 import base64
 import binascii
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from ... import gamerules, gamesettings
 from ..deps import CanChangeGameSettings, CanViewSettings, Server, audit
-from ..responses import (
-    GameRules,
-    GameRulesSaved,
-    GameSettings,
-    GameSettingsSaved,
-    ServerIcon,
-    ServerIconSaved,
-)
-from .models import GameRulesRequest, GameSettingsRawRequest, GameSettingsRequest, ServerIconRequest
+from ..models import GameSettingsSaved, Open, Undo
 
 router = APIRouter()
+
+
+class GameRulesRequest(BaseModel):
+    rules: dict[str, bool | int] = Field(default_factory=dict, max_length=200)
+    preset: str | None = Field(default=None, max_length=40)
+
+
+class GameSettingsRequest(BaseModel):
+    values: dict[str, Any] = Field(max_length=40)
+
+
+class GameSettingsRawRequest(BaseModel):
+    text: str = Field(max_length=256 * 1024)
+
+
+class ServerIconRequest(BaseModel):
+    png: str = Field(min_length=1, max_length=360 * 1024, description="The PNG, in base64")
+
+
+class GameRule(Open):
+    name: str
+    value: bool | int | str
+
+
+class GameRules(Open):
+    """Every rule as the running server says it is. ``running`` false: none read."""
+
+    running: bool
+    rules: list[GameRule]
+    presets: list[str]
+
+
+class GameRulesSaved(Open):
+    rules: list[GameRule]
+    before: dict[str, bool | int | str] = Field(description="What each changed rule was, for Undo")
+    skipped: list[str] = Field(description="Rules this server doesn't have, left out")
+
+
+class GameSetting(Open):
+    key: str
+    kind: str = Field(description="choice, bool, int, text, port or seed")
+    value: Any = Field(None, description="What the file says, typed; null when unset or unreadable")
+    set: bool
+    problem: str | None = Field(None, description="Why the file's value couldn't be read")
+    raw: str | None = Field(None, description="The file's own text for it; null when unset")
+    minecraft_default: str
+    choices: list[str] = []
+    min: int | None = None
+    max: int | None = None
+    max_length: int | None = None
+    lines: int = Field(1, description="How many lines the value can have (the MOTD has 2)")
+    read_only: str | None = Field(
+        None, description='"world_exists" for the seed once there is a world'
+    )
+
+
+class GameSettings(Open):
+    file: str
+    exists: bool
+    world_exists: bool
+    fields: list[GameSetting]
+    running: bool
+    restart_needed: bool
+    icon: bool | None = Field(
+        None, description="Whether server-icon.png is there; null on Bedrock, which shows none"
+    )
+
+
+class ServerIcon(Open):
+    png: str | None = Field(None, description="server-icon.png in base64; null when there is none")
+
+
+class ServerIconSaved(Open):
+    ok: bool
+    icon: bool
+    undo: Undo | None = None
+    running: bool
 
 
 @router.get("/game-settings", response_model=GameSettings)

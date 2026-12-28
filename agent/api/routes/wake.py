@@ -6,15 +6,59 @@ the helping PC reads the valid key hashes."""
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from ...wake import WakeRefused
 from ..deps import CanChangePcSettings, CanStartAgent, Core, audit
-from ..responses import WakeDevice, WakeKey, WakeKeys, WakeSetup
-from .models import WakeHelperRequest, WakeSetupRequest
+from ..models import Open
 
 router = APIRouter()
+
+
+class WakeSetupRequest(BaseModel):
+    on: bool | None = None
+    router_url: str | None = Field(default=None, max_length=300)
+
+
+class WakeHelperRequest(BaseModel):
+    address: str = Field(max_length=45)
+    port: int = Field(ge=1024, le=65535)
+
+
+class WakeDevice(Open):
+    on: bool = Field(description="Whether Wake-on-LAN is set up, with the PC's MAC recorded")
+    pc: str = Field(description="The PC's name, for 'Wake <PC>'")
+    mac: str | None = None
+    broadcast: str | None = Field(None, description="The home network's broadcast address")
+    helper: dict[str, Any] | None = Field(None, description="The helping PC: address and port")
+    router_url: str | None = Field(None, description="The router's wake page (https)")
+    has_key: bool = Field(description="Whether this sign-in has a wake key")
+    key_hash: str | None = Field(None, description="SHA-256 of this sign-in's wake key")
+
+
+class WakeKey(Open):
+    key: str = Field(description="This device's wake key, shown once")
+
+
+class WakeKeys(Open):
+    mac: str | None = None
+    broadcast: str | None = None
+    keys: list[str] = Field(description="SHA-256 of each valid wake key")
+
+
+class WakeSetup(Open):
+    on: bool
+    now: dict[str, Any] | None = Field(
+        None, description="The adapter with the home address now; wired null: not known"
+    )
+    mac: str | None = None
+    trying_since: float | None = None
+    tested_at: float | None = Field(None, description="When a wake after 'Try it' was noticed")
+    helper: dict[str, Any] | None = None
+    router_url: str | None = None
 
 
 def _refused(exc: WakeRefused) -> HTTPException:

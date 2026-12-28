@@ -5,9 +5,10 @@ from __future__ import annotations
 
 import asyncio
 from functools import partial
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from ... import internet, joininfo, playit, protection
 from ...config import ConfigError
@@ -21,19 +22,198 @@ from ..deps import (
     audit,
 )
 from ..errors import respond_as
-from ..responses import DdnsState, InternetReach, JoinInfo, PlayitState
-from .models import (
-    DuckDnsRequest,
-    InternetRequest,
-    InternetTestRequest,
-    NoIpRequest,
-    PhoneTestRequest,
-    WaterdogRequest,
-)
+from ..models import Open
 
 router = APIRouter()
 # DuckDNS and No-IP names are the PC's, not one server's (agent/ddns.py).
 global_router = APIRouter()
+
+
+class InternetRequest(BaseModel):
+    """Turn "Let friends join from the internet" on or off."""
+
+    on: bool
+
+
+class InternetTestRequest(BaseModel):
+    # True when the owner said yes to sending the address to mcsrvstat.us
+    # (asked once, kept for this PC).
+    allow_mcsrvstat: bool = False
+
+
+class WaterdogRequest(BaseModel):
+    # playit's config.yml box (tunnel page, Configuration help, WaterdogPE tab).
+    # It holds the tunnel's token: never logged or sent back.
+    box: str = Field(min_length=1, max_length=64 * 1024)
+
+
+class DuckDnsRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    token: str = Field(min_length=1, max_length=80)
+
+
+class NoIpRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=253)
+    username: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=1, max_length=200)
+
+
+class PhoneTestRequest(BaseModel):
+    """The phone app's ping over mobile data."""
+
+    address: str = Field(min_length=1, max_length=64)
+    port: int = Field(ge=1, le=65535)
+    works: bool
+
+
+class JoinAddress(Open):
+    address: str
+    adapter: str
+    virtual: bool = Field(description="A virtual adapter, like a VPN or a virtual machine's")
+
+
+class TailscaleAddress(Open):
+    address: str | None = None
+    dns_name: str | None = None
+    connected: bool | None = Field(None, description="null when it couldn't be read")
+    verified: bool
+    source: str | None = None
+    detail: str | None = None
+
+
+class JavaJoin(Open):
+    port: int
+    port_source: str = Field(description="Where the port number was read, in words")
+    default_port: bool
+    local: list[JoinAddress]
+    tailscale: TailscaleAddress
+
+
+class BedrockJoin(Open):
+    port: int | None = Field(None, description="null when it isn't set up yet")
+    port_source: str | None = None
+    protocol: str
+    default_port: bool | None = None
+    ready: bool | None = None
+    address: str | None = Field(None, description="The Tailscale address; null when unknown")
+    local: list[JoinAddress]
+    tailscale: TailscaleAddress | None = None
+    consoles_note: bool | None = None
+    own_server: bool | None = Field(None, description="true for a Bedrock server of its own")
+
+
+class DdnsNameShort(Open):
+    provider: str = Field(description="duckdns or noip")
+    name: str
+
+
+class DdnsName(Open):
+    name: str = Field(description="The whole name friends type, like myserver.duckdns.org")
+    ip: str | None = Field(None, description="The address the site last set")
+    updated_at: float | None = None
+    problem: str | None = Field(None, description="Why updates stopped; null when working")
+
+
+class NoIpName(DdnsName):
+    confirm_by: float = Field(description="When No-IP deletes the free name unless confirmed")
+    confirm_soon: bool = Field(description="Within a week of confirm_by")
+
+
+class DdnsState(Open):
+    """DuckDNS and No-IP names for this PC's internet address (agent/ddns.py)."""
+
+    duckdns: DdnsName | None = None
+    noip: NoIpName | None = None
+    duckdns_site: str
+    noip_site: str
+
+
+class InternetReach(Open):
+    """ "Let friends join from the internet" (agent/internet.py)."""
+
+    on: bool = False
+    known: bool = Field(description="True only once an outside test answered")
+    works: bool | None = Field(None, description="The outside test's answer, null when not known")
+    tested_by: str | None = Field(None, description="phone or mcsrvstat")
+    reason: str | None = Field(
+        None,
+        description="tested, off, not_running, not_open, no_router, refused, shared (carrier-"
+        "grade NAT), private (another router in front), not_tested, not_checked, no_address",
+    )
+    address: str | None = Field(None, description="The router's internet address, when public")
+    port: int | None = None
+    local_address: str | None = Field(
+        None, description="This PC's home address, for port forwarding"
+    )
+    problem: str | None = None
+    mcsrvstat_ok: bool = False
+    playit: str | None = None
+    names: list[DdnsNameShort] = Field(
+        default_factory=list, description="This PC's DuckDNS / No-IP names that work"
+    )
+
+
+class PlayitTunnel(Open):
+    address: str = Field(description="What friends type, as playit shows it")
+    destination: str = Field(description="Where playit sends it on this PC, like 127.0.0.1:25565")
+    disabled: bool = False
+    reason: str | None = Field(None, description="playit's words for why it's off")
+
+
+class PlayitWay(Open):
+    kind: str = Field(
+        description="java, bedrock for Geyser's port, nethernet for WaterdogPE's (plain Bedrock)"
+    )
+    local_port: int = Field(description="The port the tunnel must send to")
+    tunnel: PlayitTunnel | None = Field(None, description="null until made on playit.gg")
+
+
+class WaterdogState(Open):
+    """WaterdogPE in front of a plain Bedrock server (agent/waterdog.py). Never the token."""
+
+    state: str = Field(description="server_off, starting, registered (playit sees it), stopped")
+    listen_port: int = Field(description="WaterdogPE's port")
+    media_port: int = Field(description="NetherNet's UDP port: the tunnel's local port")
+    server_port: int = Field(description="The Bedrock server's own port now")
+    list_on: bool = Field(description="The Companion plugin keeps the allow list")
+
+
+class PlayitState(Open):
+    """playit.gg on this PC, for one server (agent/playit.py)."""
+
+    on: bool = Field(description="The owner chose Use playit.gg")
+    phase: str | None = Field(
+        None,
+        description="playit's program: not_installed, stopped, waiting_for_secret (not "
+        "linked), has_invalid_secret, disabled_over_limit, starting, running, stopping, error",
+    )
+    problem: str | None = Field(None, description="playit's own words when not running")
+    down: bool = Field(False, description="It stopped after being in use (one alert was sent)")
+    claim: dict[str, Any] | None = Field(
+        None, description="The link step: url, state (waiting, rejected, expired, failed), detail"
+    )
+    ways: list[PlayitWay] = Field(default_factory=list)
+    supported: bool = Field(True, description="Always true now (kept for older apps)")
+    plain_bedrock: bool = Field(False, description="A Bedrock server: needs WaterdogPE first")
+    waterdog: WaterdogState | None = Field(
+        None, description="A plain Bedrock server behind WaterdogPE; null when not set up"
+    )
+    internet_off: bool = Field(
+        False, description="Only after setting up WaterdogPE: the router switch was turned off"
+    )
+    proxy: str = Field(description="What Proxy Protocol the tunnel needs: v2 or none")
+    new_tunnel: str = Field(description="The page that makes a tunnel")
+    site: str
+    test: dict[str, Any] | None = Field(None, description="The outside test on the tunnel")
+    mcsrvstat_ok: bool = False
+    stop_problem: str | None = Field(None, description="Only after Stop, when playit didn't answer")
+
+
+class JoinInfo(Open):
+    java: JavaJoin | None = Field(None, description="null for a Bedrock server")
+    bedrock: BedrockJoin | None = Field(None, description="null when Bedrock players can't join")
+    internet: InternetReach
+    running: bool
 
 
 @router.get("/join", response_model=JoinInfo)

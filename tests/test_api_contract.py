@@ -1,6 +1,6 @@
 """The API's promise to clients: nothing a released version answered
 disappears without being deprecated first, and every new route says what it
-answers (scripts/api_contract.py, agent/api/responses.py)."""
+answers (scripts/api_contract.py, agent/api/models.py)."""
 
 from __future__ import annotations
 
@@ -54,8 +54,7 @@ def test_every_new_route_says_what_it_answers():
     missing = sorted(name for name, route in routes().items() if route.response_model is None)
     new = [name for name in missing if name not in untyped]
     assert not new, (
-        "these routes answer without a response model; add one in agent/api/responses.py: "
-        + ", ".join(new)
+        "these routes answer without a response model; add one beside the route: " + ", ".join(new)
     )
 
 

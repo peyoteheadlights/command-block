@@ -5,16 +5,63 @@ to delete backups, the closest right to "delete what the server made"."""
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 from fastapi import APIRouter, Request
+from pydantic import BaseModel, Field
 
 from ... import cleanup
 from ..deps import CanDeleteBackups, CanViewServer, Server
 from ..errors import audit_failure
-from ..responses import CleanupDone, CleanupEmptied, CleanupList, CleanupUndone
-from .models import CleanupBatchRequest, CleanupRequest
+from ..models import Open
 
 router = APIRouter()
+
+
+class CleanupRequest(BaseModel):
+    paths: list[str] = Field(max_length=500)
+
+
+class CleanupBatchRequest(BaseModel):
+    batch: str | None = Field(default=None, max_length=40)
+
+
+class CleanupList(Open):
+    """What the clean-up offers, and what's in its bin."""
+
+    items: list[dict[str, Any]] = Field(
+        description="path, kind (old_log, crash_report, set_aside, unused_dimension), "
+        "size_bytes, modified"
+    )
+    total_bytes: int
+    dimensions_checked: bool = Field(
+        description="False when unused dimensions couldn't be told (a mod couldn't be read)"
+    )
+    free_bytes: int
+    bin: list[dict[str, Any]] = Field(
+        description="batch, created_at, items, size_bytes, empties_at"
+    )
+
+
+class CleanupDone(Open):
+    ok: bool
+    batch: str | None = Field(None, description="The batch Undo puts back; null when nothing moved")
+    moved: list[str]
+    skipped: list[dict[str, Any]]
+    size_bytes: int
+    bin_days: int
+
+
+class CleanupUndone(Open):
+    ok: bool
+    put_back: list[str]
+    left_in_bin: list[str]
+
+
+class CleanupEmptied(Open):
+    ok: bool
+    emptied: int
+    freed_bytes: int
 
 
 @router.get("/cleanup", response_model=CleanupList)

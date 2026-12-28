@@ -4,13 +4,27 @@ takes the Players permission (players.manage)."""
 
 from __future__ import annotations
 
+from typing import Any, Literal
+
 from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from ..deps import CanManagePlayers, Server, audit
-from ..responses import DiscordLinks
-from .models import DiscordLinkAnswer
+from ..models import Open
 
 router = APIRouter(prefix="/discord-links")
+
+
+class DiscordLinkAnswer(BaseModel):
+    answer: Literal["approve", "refuse"]
+    uuid: str | None = Field(None, max_length=64)
+
+
+class DiscordLinks(Open):
+    links: list[dict[str, Any]]
+    requests: list[dict[str, Any]] = Field(description="Bedrock players waiting for approval")
+    players: list[dict[str, Any]] = Field(description="Recent players to pick from: name and uuid")
+    reads_chat: bool
 
 
 def links_of(ctx) -> dict:

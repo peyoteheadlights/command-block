@@ -1,4 +1,4 @@
-# Older routes that answer without a response model yet (agent/api/responses.py).
+# Older routes that answer without a response model yet.
 # Remove a line when its route gets one. New routes must not be added here.
 GET /api/export/{token}
 GET /api/help-bundle/{token}

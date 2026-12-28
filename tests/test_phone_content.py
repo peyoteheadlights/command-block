@@ -1,7 +1,7 @@
 """The routes the phone apps' Mods / Plugins / Packs and Game settings
 screens call: Update all, and every other route those
 screens use answering in the shape its typed model promises
-(agent/api/responses.py, mobile/api-routes.txt).
+(agent/api/routes/, mobile/api-routes.txt).
 
 Modrinth is the fake from test_dependency_resolution, whose downloads are
 real jar files, so updates run end to end through the real ModManager."""

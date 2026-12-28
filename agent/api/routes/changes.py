@@ -5,14 +5,53 @@ from __future__ import annotations
 import time
 
 from fastapi import APIRouter, Request
+from pydantic import BaseModel, Field
 
 from ...worldundo import played_seconds
 from ..deps import CanRestoreBackups, CanViewServer, Server, audit
 from ..errors import audit_failure
-from ..responses import ChangeMoved, Changes
-from .models import UndoRequest
+from ..models import Open, SafetyBackup
 
 router = APIRouter()
+
+
+class UndoRequest(BaseModel):
+    start_after: bool = False
+    # The change the person was shown; refused if it is no longer the newest.
+    change_id: int | None = None
+
+
+class Change(Open):
+    id: int
+    title: str
+    user: str | None = None
+    made_at: float
+    undone_at: float | None = Field(None, description="Set on the redo stack")
+    scope: list[str] | None = Field(
+        None, description="What Undo or Redo puts back; null for everything the backup holds"
+    )
+    backup_id: int
+    backup: str
+    backup_at: float = Field(description="When the backup that would be put back was made")
+    played_seconds: float | None = Field(
+        None,
+        description="How long people played since that backup; null when no sessions were recorded",
+    )
+
+
+class Changes(Open):
+    undo: list[Change] = Field(description="Newest first: Undo reverses the first one")
+    redo: list[Change] = Field(description="Undone last first: Redo puts back the first one")
+    server_running: bool
+    blocked_by: str | None = None
+
+
+class ChangeMoved(Open):
+    ok: bool
+    change: Change
+    restored: str
+    safety_backup: SafetyBackup | None = None
+    job_id: str | None = None
 
 
 def _with_play(ctx, entries: list[dict], now: float) -> list[dict]:

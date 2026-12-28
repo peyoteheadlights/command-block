@@ -7,16 +7,46 @@ from __future__ import annotations
 
 import asyncio
 import time
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 
 from ... import helpbundle, supportask
 from ..deps import CanAnswerSupport, CanMakeHelpFile, Core, audit
-from ..responses import HelpBundleList, HelpBundleMade, SupportAsk
-from .models import HelpBundleRequest, SupportAskAnswer
+from ..models import Open
 
 router = APIRouter()
+
+
+class HelpBundleRequest(BaseModel):
+    confirm: bool = False
+
+
+class SupportAskAnswer(BaseModel):
+    answer: Literal["donate", "no_thanks"]
+
+
+class HelpBundleFile(Open):
+    name: str
+    size: int | None = None
+
+
+class HelpBundleList(Open):
+    files: list[HelpBundleFile]
+
+
+class HelpBundleMade(Open):
+    ok: bool
+    token: str
+    filename: str
+    files: list[dict[str, Any]]
+
+
+class SupportAsk(Open):
+    show: bool
+    reason: str = Field(description="answered, never_started, too_soon, something_wrong or ready")
 
 
 @router.get("/help-bundle", response_model=HelpBundleList)

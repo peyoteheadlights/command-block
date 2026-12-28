@@ -5,15 +5,60 @@ because /events is the Activity feed. All of it takes "Manage quests"
 
 from __future__ import annotations
 
+from typing import Any, Literal
+
 from fastapi import APIRouter, Request
+from pydantic import BaseModel, Field
 
 from ...game_events import allowed_kinds
 from ..deps import CanManageQuests, Server, audit
-from ..responses import EventsPage
-from .models import EventFix, NewEvent, NewPoll
+from ..models import Open, QuestReward
 from .quests import checked_rewards
 
 router = APIRouter(prefix="/quests")
+
+
+class NewEvent(BaseModel):
+    title: str = Field(max_length=200)
+    details: str = Field("", max_length=600)
+    kind: Literal["advancement", "online", "approval"] = "online"
+    goal: str = Field("", max_length=100)
+    starts_at: float
+    ends_at: float
+    start_server: bool = False
+    # Only players with an entry from a quest reward can come (Events roleplay feature).
+    entry_only: bool = False
+    rewards: list[QuestReward] = Field(default_factory=list, max_length=4)
+
+
+class EventFix(BaseModel):
+    attended: bool
+
+
+class NewPoll(BaseModel):
+    question: str = Field(max_length=300)
+    answers: list[str] = Field(max_length=5)
+    closes_at: float
+
+
+class EventsPage(Open):
+    """The events and polls on the Roleplay and Quests page for one server."""
+
+    events: list[dict[str, Any]] = Field(
+        description="Events coming up or ended in the last 8 days: id, title, details, kind "
+        "(advancement, online, approval), goal, starts_at, ends_at, start_server, entry_only (only players with an entry "
+        "can come), rewards, "
+        "state (coming, on, counting, approving, ended, cancelled), answers (going, maybe, no "
+        "counts), going (discord_id, discord_name, answer), attendance (discord_id, "
+        "discord_name, minutes, attended, how: measured, suggested or fixed, fixed_by) and "
+        "fixable (attendance can still be fixed)"
+    )
+    polls: list[dict[str, Any]] = Field(
+        description="Polls open or closed in the last 8 days: id, question, answers, votes "
+        "(a count per answer), total, closes_at, closed_at, open"
+    )
+    kinds: list[str] = Field(description="The event kinds this server can check")
+    bot: bool = Field(description="The Discord bot is connected (events are answered there)")
 
 
 def page_of(ctx, changed: bool = True) -> dict:

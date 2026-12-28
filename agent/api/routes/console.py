@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import time
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel, Field
 
 from ... import oldlogs
 from ...events import OWNER_ONLY_EVENTS
@@ -14,20 +16,108 @@ from ...minecraft.ask import command_list
 from ...minecraft.commands import CommandError, describe_danger, validate
 from ..deps import CanReadConsole, CanSendCommands, Server, audit
 from ..errors import respond_as
-from ..responses import (
-    CommandButtons,
-    ConsoleCommands,
-    ConsoleLog,
-    CrashDetail,
-    CrashList,
-    EventList,
-    LogFiles,
-    LogFileText,
-    Ok,
-)
-from .models import CommandButtonsRequest
+from ..models import Ok, Open
 
 router = APIRouter()
+
+
+class CommandButton(BaseModel):
+    name: str = Field(min_length=1, max_length=24)
+    command: str = Field(min_length=1, max_length=512)
+
+
+class CommandButtonsRequest(BaseModel):
+    buttons: list[CommandButton] = Field(max_length=12)
+
+
+class ConsoleCommands(Open):
+    commands: list[dict[str, str]] = Field(description="name and usage, as the server's help says")
+
+
+class LogFile(Open):
+    name: str
+    size: int
+    changed: float
+
+
+class LogFiles(Open):
+    files: list[LogFile]
+
+
+class LogFileText(Open):
+    name: str
+    lines: list[str]
+    cut: bool = Field(description="The file goes on after these lines")
+
+
+class ConsoleLine(Open):
+    seq: int = Field(description="Counts up per line; starts at 1 again when the agent restarts")
+    ts: float
+    raw: str = Field(description="The line exactly as the server printed it")
+    level: str = Field(description="INFO, WARN, ERROR, DEBUG, FATAL or TRACE")
+    thread: str = Field(description="The thread the line names; empty when it names none")
+    message: str
+    source: str = Field(description="stdout, agent, or command for a command sent from here")
+
+
+class ConsoleLog(Open):
+    lines: list[ConsoleLine]
+    buffered: int = Field(description="How many lines the agent holds now")
+    buffer_limit: int = Field(description="The most lines it keeps")
+
+
+class EventRow(Open):
+    id: int
+    server_id: str = Field(description="The server, or _agent for the agent's own events")
+    ts: float
+    type: str
+    level: str = Field(description="info, success, warn or error")
+    message: str
+    data: str | None = Field(None, description="JSON text, not an object; null when none")
+
+
+class EventList(Open):
+    events: list[EventRow] = Field(description="Newest first")
+
+
+class Crash(Open):
+    id: int
+    server_id: str
+    ts: float
+    exit_code: int | None = Field(None, description="null when it isn't known")
+    category: str | None = None
+    confidence: str | None = Field(None, description="confirmed, likely, possible or unknown")
+    summary: str | None = None
+    evidence: list[str] = Field(description="The log lines the cause was read from")
+    report_path: str | None = None
+    log_path: str | None = None
+    context: dict[str, Any] = Field(description="What was known when it crashed")
+    fix: dict[str, Any] | None = Field(
+        None, description="The fix, only for a confirmed or likely cause (analyzer.fix_for)"
+    )
+    restarted: int = Field(description="1 once it was started again after the crash")
+
+
+class CrashList(Open):
+    crashes: list[Crash] = Field(description="Newest first")
+
+
+class CrashDetail(Crash):
+    log_tail: list[str] | None = Field(
+        None, description="The saved log's last lines; null when the file is gone"
+    )
+
+
+class CommandButtonRow(Open):
+    name: str
+    command: str
+    danger_reason: str | None = Field(None, description="set: ask before sending it")
+
+
+class CommandButtons(Open):
+    buttons: list[CommandButtonRow]
+    max: int
+
 
 MAX_BUTTONS = 12
 

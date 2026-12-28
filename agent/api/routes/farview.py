@@ -5,16 +5,72 @@ view"."""
 from __future__ import annotations
 
 import asyncio
+from typing import Literal
 
 from fastapi import APIRouter, Request
+from pydantic import BaseModel, Field
 
 from ... import farview
 from ...security.permissions import MODS_MANAGE, on_server
 from ..deps import CanChangeServerSettings, CanManageMods, CanViewServer, Server, audit
-from ..responses import FarView, FarViewChanged, FarViewRebuilt
-from .models import FarViewChoiceRequest, FarViewOptionsRequest
+from ..models import Open
 
 router = APIRouter()
+
+
+class FarViewChoiceRequest(BaseModel):
+    choice: Literal["off", "distanthorizons", "voxy"]
+
+
+class FarViewOptionsRequest(BaseModel):
+    """Far view's settings: DH's "generate unvisited land" and Chunky's
+    night load (how far out from 0, 0, and which world; empty: the main one)."""
+
+    unvisited: bool = False
+    load_ahead: bool = False
+    radius: int = Field(2000, ge=100, le=30000)
+    world: str = Field("", max_length=32, pattern=r"^[A-Za-z0-9_\-]*$")
+
+
+class FarViewChoice(Open):
+    id: str = Field(description="distanthorizons or voxy")
+    name: str
+    available: bool = Field(description="False: nothing fits this server; why says so")
+    why: str | None = None
+    server: list[str] = Field(description="What the server gets, by name, needs first")
+    players: list[str] = Field(description="What the players' modpack gets beyond the server's")
+
+
+class FarViewLoadAhead(Open):
+    on: bool
+    radius: int
+    world: str = Field(description="Empty: the main world")
+    chunky: bool = Field(description="Chunky is in (it does the loading)")
+    running: bool = Field(description="Loading right now")
+    night: str = Field(description="When it runs, like 1:00-6:00")
+    main_world: str
+
+
+class FarView(Open):
+    supported: bool = Field(description="False: a server without mods or plugins")
+    choice: str = Field(description="off, distanthorizons or voxy")
+    choices: list[FarViewChoice]
+    unvisited: bool = Field(description="DH builds land nobody has visited (off by default)")
+    load_ahead: FarViewLoadAhead
+    may_change: bool = False
+
+
+class FarViewChanged(Open):
+    ok: bool
+    choice: str
+    removed: list[str]
+    added: list[str]
+
+
+class FarViewRebuilt(Open):
+    ok: bool
+    files: int
+    size_bytes: int
 
 
 @router.get("/far-view", response_model=FarView)

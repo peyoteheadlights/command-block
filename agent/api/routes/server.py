@@ -4,10 +4,10 @@ performance, health, worlds and TPS monitoring."""
 from __future__ import annotations
 
 import asyncio
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ... import downtime, joinguard
 from ...events import Event
@@ -26,27 +26,280 @@ from ..deps import (
     audit,
 )
 from ..errors import audit_failure
-from ..responses import (
-    CommandCheck,
-    CommandSent,
-    CrashBlockCleared,
-    DiagnoseStarted,
-    Diagnosis,
-    Ok,
-    Performance,
-    PerformanceCsv,
-    Requested,
-    ServerAction,
-    ServerHealth,
-    ServerStatus,
-    StartRequestAnswered,
-    StartRequestOpen,
-    TpsStatus,
-    WorldList,
-)
-from .models import CommandRequest, StartRequestAnswer, StopRequest, TpsCommandRequest
+from ..models import Job, Ok, Open
 
 router = APIRouter()
+
+
+class CommandRequest(BaseModel):
+    command: str = Field(max_length=512)
+    confirm: bool = False
+
+
+class StopRequest(BaseModel):
+    timeout: float | None = Field(default=None, ge=1, le=1800)
+    force: bool = False
+
+
+class TpsCommandRequest(BaseModel):
+    command: str = Field(max_length=100, description='"auto", "off", or a Minecraft command')
+
+
+class StartRequestAnswer(BaseModel):
+    answer: Literal["start", "no"]
+
+
+class ServerStatus(Open):
+    """One server's state, as the Overview shows it."""
+
+    server_id: str | None = None
+    name: str | None = None
+    state: str
+    label: str | None = Field(None, description="what every app shows: a state.* word")
+    can: list[str] = Field(default_factory=list, description="the buttons the agent takes now")
+    state_verified: bool | None = None
+    uptime: float | None = None
+    minecraft_version: str | None = None
+    server_type: str | None = None
+    server_type_name: str | None = None
+    players_online: int | None = None
+    players_verified: bool | None = None
+    players: list[Any] = []
+    max_players: int | None = None
+    metrics: dict[str, Any] | None = None
+    job: Job | None = None
+    # What changed since it started that it only reads at start ("mods",
+    # "settings", "memory", "files", "addons", "join", "icon").
+    restart_waiting: list[str] = []
+    restart_when_empty: bool = False
+    checking_jars: bool | None = None
+
+
+class ServerAction(Open):
+    """Start, stop and restart. ``result`` says how sure the agent is:
+    REQUESTED, IN_PROGRESS or VERIFIED."""
+
+    result: str
+    detail: str | None = None
+    state: str
+    startup_confirmed: bool | None = None
+
+
+class CrashBlockCleared(Open):
+    ok: bool
+    auto_restart_blocked: bool
+
+
+class CommandCheck(Open):
+    valid: bool = Field(description="Whether the command may be sent at all")
+    error: str | None = Field(None, description="Why it can't be sent; null when it can")
+    danger_reason: str | None = Field(
+        None, description="Why it needs confirming first; null when it doesn't"
+    )
+
+
+class CommandSent(Open):
+    result: str = Field(
+        description="SENT: written to the console, not yet answered. BLOCKED: ban-ip went "
+        "to Join protection instead"
+    )
+    detail: str
+    command: str
+    name: str = Field(description="The command's first word")
+    dangerous: bool
+    danger_reason: str | None = None
+
+
+class World(Open):
+    key: str
+    label: str
+    exists: bool
+    size_bytes: int | None = None
+    modified: float | None = None
+    last_backup: dict[str, Any] | None = Field(None, description="name and created_at")
+
+
+class WorldList(Open):
+    worlds: list[World]
+
+
+class Requested(Open):
+    """Written to the server console; Minecraft gives no answer to check."""
+
+    result: str = Field(description="REQUESTED")
+    detail: str
+
+
+class Snapshot(Open):
+    """The values now. Each is null when it couldn't be measured."""
+
+    ts: float
+    cpu_percent: float | None = None
+    process_cpu_percent: float | None = None
+    ram_used_mb: float | None = None
+    ram_total_mb: float | None = None
+    ram_percent: float | None = None
+    proc_ram_mb: float | None = Field(None, description="null while the server isn't running")
+    disk_free_gb: float | None = None
+    disk_unknown_reason: str | None = None
+    net_sent_mb_s: float | None = None
+    net_recv_mb_s: float | None = None
+    tps: float | None = None
+    mspt: float | None = None
+
+
+class SeriesPoint(Open):
+    """One time bucket's averages. A value nobody measured is null: a gap."""
+
+    ts: float
+    cpu_percent: float | None = None
+    ram_used_mb: float | None = None
+    ram_total_mb: float | None = None
+    proc_ram_mb: float | None = None
+    tps: float | None = None
+    mspt: float | None = None
+    players: float | None = None
+    players_max: float | None = None
+
+
+class Series(Open):
+    points: list[SeriesPoint] = Field(description="Oldest first; empty buckets left out")
+    hours: float
+    bucket_seconds: float
+
+
+class Storage(Open):
+    worlds_gb: float
+    backups_gb: float
+    mods_gb: float
+    logs_gb: float
+    other_gb: float
+    free_gb: float | None = None
+    free_unknown_reason: str | None = None
+
+
+class Performance(Open):
+    current: Snapshot
+    series: Series
+    sample_interval: float
+    memory_limit_mb: int | None = Field(None, description="The -Xmx setting; null when none")
+    storage: Storage | None = Field(None, description="null when asked with storage=false")
+
+
+class PerformanceCsv(Open):
+    filename: str
+    text: str = Field(description="The graphs' points as CSV, one row per point, oldest first")
+
+
+class HealthCheck(Open):
+    name: str
+    status: str = Field(description="ok, warn or unknown (never counted as passing)")
+    value: Any = None
+    threshold: Any = None
+    detail: str | None = None
+    source: str | None = None
+
+
+class ServerHealth(Open):
+    overall: str = Field(description="ALL CHECKS VERIFIED, PARTIALLY VERIFIED or ATTENTION NEEDED")
+    note: str = ""
+    checks: list[HealthCheck]
+    generated_at: float
+
+
+class TpsStatus(Open):
+    """How the server's speed (TPS) is read, for "Speed readings"."""
+
+    mode: str = Field(description="auto, manual, disabled or unsupported")
+    state: str = Field(description="idle, detecting, active, unavailable or disabled")
+    command: str | None = None
+    detection: str | None = None
+    message: str | None = None
+    tried: list[dict[str, Any]] = []
+    last_reading_at: float | None = None
+    server_state: str
+
+
+class StartRequestOpen(Open):
+    request: dict[str, Any] | None = Field(
+        description="The open start request (server_id, who, asked_at, expires_at), or null"
+    )
+
+
+class StartRequestAnswered(Open):
+    answer: str = Field(description="started or no")
+
+
+class DiagnoseLine(Open):
+    group: str = Field(
+        description="What the line belongs to, e.g. 'Join from this PC as CommandBlock'"
+    )
+    what: str
+    ok: bool | None = Field(
+        description="True worked, False failed, null not checked (detail says why)"
+    )
+    detail: str | None
+
+
+class DiagnoseChange(Open):
+    key: str
+    title: str = Field(description="What changes, e.g. 'Accept the Minecraft EULA'")
+    why: str
+    safe: bool = Field(description="False: a risky change, made only by Apply all")
+
+
+class DiagnoseDone(Open):
+    title: str
+    safe: bool
+    outcome: str = Field(
+        description="kept, put_back (didn't help), no_help (nothing to put back), failed or denied"
+    )
+    detail: str
+
+
+class DiagnoseKnown(Open):
+    id: str
+    say: str = Field(description="What Diagnose recognised, in plain words")
+    link: str | None = Field(description="An https page about it; shown only, never opened")
+    change: str | None = Field(description="The title of the change offered for it, if any")
+
+
+class Diagnosis(Open):
+    running: bool
+    started_at: float | None
+    finished_at: float | None
+    by: str | None
+    lines: list[DiagnoseLine]
+    sign_in: bool = Field(
+        default=False, description="A join wasn't tried: nobody signed in with Microsoft yet"
+    )
+    round: int = Field(default=1, description="1, then one more after each Apply")
+    changes: list[DiagnoseChange] = Field(
+        default_factory=list,
+        description="Offered, waiting for POST /server/diagnose/changes (Safe ones first)",
+    )
+    done: list[DiagnoseDone] = Field(default_factory=list)
+    mods: bool = Field(default=False, description="The join with all mods runs, every round")
+    sign_in_mods: bool = Field(
+        default=False,
+        description="The join with all mods wasn't tried: nobody signed in to HeadlessMC yet",
+    )
+    known: list[DiagnoseKnown] = Field(
+        default_factory=list, description="Known problems this round saw, one line each"
+    )
+
+
+class DiagnoseStarted(Open):
+    job_id: str | None = Field(description="null when nothing started: see ask")
+    ask: str | None = Field(
+        default=None,
+        description="Not started: the owner is playing and a join would kick them out. "
+        "Ask this, then POST again with go_ahead",
+    )
+    ask_mods: str | None = Field(
+        default=None,
+        description="Not started: a mod server. Ask this, then POST again with mods true or false",
+    )
 
 
 @router.get("/status", response_model=ServerStatus)

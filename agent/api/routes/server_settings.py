@@ -3,24 +3,137 @@ overrides of the crash-handling, backup and mod settings."""
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from ... import colors, memory
 from ...config import SERVER_OVERRIDES, ConfigError
 from ...events import Event
 from ...minecraft import cpu, java
 from ..deps import CanChangeServerSettings, CanViewSettings, Server, audit
-from ..responses import (
-    ColorSaved,
-    MemoryOverview,
-    MemorySaved,
-    ServerGroupSaved,
-    ServerSettings,
-    ServerSettingsSaved,
-)
-from .models import MemoryRequest, ServerColorRequest, ServerGroupRequest, ServerSettingsRequest
+from ..models import Open, PaletteColor
 
 router = APIRouter()
+
+
+class ServerSettingsRequest(BaseModel):
+    updates: dict[str, Any]
+
+
+class ServerGroupRequest(BaseModel):
+    group: str = Field(max_length=40, description="The heading it goes under; empty: none")
+
+
+class ServerColorRequest(BaseModel):
+    color: str = Field(max_length=16, description='A palette id such as "teal", or "#RRGGBB"')
+
+
+class MemoryRequest(BaseModel):
+    memory_mb: int = Field(ge=512, le=1024 * 1024)
+
+
+class ServerGroupSaved(Open):
+    ok: bool
+    group: str
+
+
+class CpuStatus(Open):
+    configured: list[int] | None = Field(None, description="null: every core")
+    applied: list[int] | None = Field(
+        None, description="Read from the running server; null when unknown"
+    )
+    applied_reason: str | None = None
+    problems: list[str] = []
+
+
+class CpuOther(Open):
+    id: str
+    name: str
+    cores: list[int] = []
+
+
+class CpuOverview(Open):
+    logical_cores: int | None = None
+    supported: bool
+    unsupported_reason: str | None = None
+    others: list[CpuOther] = []
+    status: CpuStatus
+
+
+class SleepStatus(Open):
+    enabled: bool
+    minutes: int
+    players_online: int | None = None
+    stops_in: float | None = None
+    list_answered: bool | None = None
+
+
+class ServerSettings(Open):
+    """One server's own settings: name and launch settings under "server",
+    then its crash, backup and mod settings with its overrides applied."""
+
+    server_id: str
+    server: dict[str, Any]
+    color: str | None = None
+    palette: list[PaletteColor]
+    monitor: dict[str, Any]
+    backups: dict[str, Any]
+    mods: dict[str, Any]
+    overrides: dict[str, Any]
+    editable: list[str]
+    cpu: CpuOverview
+    sleep: SleepStatus | None = None
+
+
+class CpuApplied(Open):
+    ok: bool
+    applied: list[int] | None = Field(None, description="Read back from the running server")
+    reason: str | None = None
+
+
+class ServerSettingsSaved(Open):
+    ok: bool
+    applied: dict[str, Any]
+    rejected: dict[str, str] = Field(
+        description="Each refused key with the reason, said to the person"
+    )
+    cpu_cores: CpuApplied | None = Field(None, description="Only when the server is running")
+
+
+class ColorSaved(Open):
+    ok: bool
+    color: str
+
+
+class MemoryServer(Open):
+    id: str
+    name: str
+    limit_mb: int | None = Field(None, description="null: no -Xmx set")
+    running: bool
+    this: bool
+
+
+class MemoryOverview(Open):
+    """The memory slider: bounded by the PC's measured memory."""
+
+    total_mb: int | None = Field(None, description="null when it couldn't be measured")
+    limit_mb: int | None = None
+    jvm_args: list[str]
+    takes_memory_limit: bool
+    min_mb: int
+    max_mb: int | None = None
+    step_mb: int
+    together_mb: int
+    servers: list[MemoryServer]
+    over: bool
+    running: bool
+
+
+class MemorySaved(MemoryOverview):
+    ok: bool
+
 
 SERVER_SETTABLE = (
     "server.name",

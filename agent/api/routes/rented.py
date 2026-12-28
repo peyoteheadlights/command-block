@@ -33,7 +33,7 @@ from ..deps import (
     audit,
     server_access,
 )
-from ..responses import Open
+from ..models import Open
 
 log = logging.getLogger("msc.rented")
 router = APIRouter()

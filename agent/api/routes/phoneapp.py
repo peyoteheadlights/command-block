@@ -11,18 +11,76 @@ is turned on. A push only wakes the phone; the words come from here
 from __future__ import annotations
 
 import asyncio
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
+from pydantic import BaseModel, Field, model_validator
 
 from ...notifications import apns, fcm
 from ...security.auth import Principal
 from ...security.permissions import can_see_server, may_get_alert
 from ..deps import CanUseAccount, CanViewServer, Core, audit
-from ..responses import AlertsRead, AppAlerts, AppPhone, DeviceAlerts
-from .models import AlertsReadRequest, AppPhoneRequest, DeviceAlertsRequest
+from ..models import Open
 
 router = APIRouter()
+
+
+class AlertsReadRequest(BaseModel):
+    up_to: int = Field(ge=0)
+
+
+class AppPhoneRequest(BaseModel):
+    # The phone's address on Google's push service (FCM), or on Apple's
+    # (APNs: hex, as it goes in the address the agent sends to).
+    token: str = Field(min_length=20, max_length=4096, pattern=r"^[A-Za-z0-9_:\-]+$")
+    platform: Literal["android", "ios"]
+    label: str = Field(default="", max_length=80)
+
+    @model_validator(mode="after")
+    def _apple_address(self) -> AppPhoneRequest:
+        if self.platform == "ios" and not all(c in "0123456789abcdefABCDEF" for c in self.token):
+            raise ValueError("An iPhone's push address is hex.")
+        return self
+
+
+class DeviceAlertsRequest(BaseModel):
+    own: bool
+    events: list[str] = Field(default_factory=list, max_length=100)
+
+
+class AppAlert(Open):
+    id: int
+    ts: float
+    server_id: str | None = None
+    event: str
+    level: str = Field("info", description="info, success, warn or error")
+    title: str
+    body: str
+    page: str = Field(description="The page in the apps the alert opens")
+    url: str = Field(description="Its link, like /#survival/crashes")
+
+
+class AppAlerts(Open):
+    alerts: list[AppAlert]
+    latest: int = Field(description="Ask with after=latest next time")
+    more: bool = Field(False, description="More alerts are waiting after latest")
+    enabled: bool = Field(description="Always false: browser alerts were removed")
+    read_up_to: int = Field(0, description="This account has read every alert up to this id")
+
+
+class AlertsRead(Open):
+    read_up_to: int
+
+
+class AppPhone(Open):
+    configured: bool = Field(description="Whether this PC has a Firebase key to send with")
+    registered: bool = Field(description="Whether this sign-in has a push address")
+    phone: dict[str, Any] | None = None
+
+
+class DeviceAlerts(Open):
+    own: bool = Field(description="Whether this device chose its own alerts (else the shared list)")
+    events: dict[str, bool] = Field(description="Each alert, and whether this device gets it")
 
 
 @router.get("/alerts", response_model=AppAlerts)

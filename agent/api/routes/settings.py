@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from ... import serveruser
 from ...config import ConfigError
@@ -13,17 +15,86 @@ from ...events import Event
 from ...minecraft.java import jvm_args_problem
 from ...mods import store
 from ..deps import CanChangePcSettings, Core, audit
-from ..responses import (
-    AlertHistory,
-    MaintenanceSet,
-    SeparateWindowsUser,
-    SettingsSaved,
-    SettingsView,
-    TestAlert,
-)
-from .models import MaintenanceRequest, SeparateWindowsUserRequest, SettingsRequest
+from ..models import Open
 
 router = APIRouter()
+
+
+class SettingsRequest(BaseModel):
+    updates: dict[str, Any]
+
+
+class SeparateWindowsUserRequest(BaseModel):
+    on: bool
+
+
+class MaintenanceRequest(BaseModel):
+    enabled: bool
+
+
+class AlertRow(Open):
+    id: int
+    ts: float
+    channel: str
+    event: str
+    status: str
+    detail: str | None = None
+
+
+class AlertHistory(Open):
+    history: list[AlertRow]
+
+
+class SettingsSecrets(Open):
+    discord_webhook_configured: bool
+    smtp_configured: bool
+    api_token_configured: bool
+
+
+class ModStorage(Open):
+    """The shared mod and plugin files (agent/mods/store.py), read from disk."""
+
+    files: int
+    on_disk: int = Field(description="Bytes the shared files really use")
+    saved: int = Field(description="Bytes more they'd use if each server had its own copy")
+
+
+class SettingsView(Open):
+    """The PC's settings, with passwords and links left out (they stay in .env)."""
+
+    config: dict[str, Any]
+    editable: list[str] = Field(description="Key prefixes PUT /settings accepts")
+    secrets: SettingsSecrets
+    mod_storage: ModStorage | None = None
+
+
+class SettingsSaved(Open):
+    ok: bool
+    applied: dict[str, Any]
+    rejected: dict[str, str] = Field(description="Each refused key with the reason")
+
+
+class SeparateWindowsUser(Open):
+    on: bool
+    ok: bool = Field(description="The account and its saved password both work")
+    problem: str | None = Field(
+        description="account, password or windows_only when ok is false, else null"
+    )
+    account: str
+    available: bool
+    restarting: list[str] = []
+
+
+class MaintenanceSet(Open):
+    ok: bool
+    maintenance: bool
+
+
+class TestAlert(Open):
+    channel: str
+    sent: bool
+
+
 log = logging.getLogger("msc.settings")
 
 

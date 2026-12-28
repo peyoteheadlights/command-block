@@ -9,6 +9,7 @@ not managed here at all: it is reset on the PC (installer/reset_password.py).
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from ... import pairing
 from ...events import Event
@@ -22,17 +23,135 @@ from ...security.permissions import (
 )
 from ..deps import CanManageUsers, Core, audit
 from ..errors import respond_as
-from ..responses import (
-    InviteCode,
-    ModeratorAdded,
-    ModeratorChanged,
-    ModeratorList,
-    ModeratorRemoved,
-    Ok,
-)
-from .models import AccountCreateRequest, AccountUpdateRequest, InviteRequest
+from ..models import Ok, Open
 
 router = APIRouter()
+
+
+class AccountCreateRequest(BaseModel):
+    username: str = Field(min_length=2, max_length=32)
+    # Left out: the moderator chooses it with the invite the answer carries.
+    password: str | None = Field(default=None, min_length=1, max_length=256)
+    # The server ids this moderator may use; None means every server, now
+    # and later.
+    servers: list[str] | None = None
+    # What they may do on each of those servers; None is "Look after it".
+    permissions: list[str] | None = None
+
+
+class AccountUpdateRequest(BaseModel):
+    # Every server, now and later (True), or only the servers given
+    # permissions (False). Left out: as it is.
+    all_servers: bool | None = None
+    # The older form: limit the moderator to these servers, keeping what
+    # they had on each.
+    servers: list[str] | None = None
+    # The permissions on each named server ("Save for this server", "Save
+    # for…", "Apply to all"); an empty list hides that server.
+    grants: dict[str, list[str]] | None = None
+    # What an "All servers" moderator gets on the servers not named, and on
+    # each new server.
+    new_server: list[str] | None = None
+    # A new password, which signs the helper out everywhere.
+    password: str | None = Field(default=None, max_length=256)
+    # PC-wide permissions ("Start the agent"); left out: as they are.
+    pc: list[str] | None = None
+
+
+class InviteRequest(BaseModel):
+    # Also clear the password they have and sign them out ("Reset password").
+    forget_password: bool = False
+
+
+class Described(Open):
+    permissions: list[str]
+    level: str = Field(description="start_and_stop, look_after_it, run_it, custom or none")
+
+
+class ServerAccess(Described):
+    id: str
+    name: str
+
+
+class OpenInvite(Open):
+    created_at: float
+    expires_at: float
+
+
+class Moderator(Open):
+    username: str
+    role: str
+    servers: list[str] | None = Field(None, description="null: every server, now and later")
+    all_servers: bool
+    new_server: Described = Field(description="What a new server gives an all-servers moderator")
+    access: list[ServerAccess] = Field(description="What they may do on each server")
+    pc: list[str] = Field(default_factory=list, description="PC-wide permissions")
+    invite_waiting: bool = Field(description="True until they choose a password with an invite")
+    invite: OpenInvite | None = None
+    created_at: float
+    active_sessions: int
+    last_used: float | None = None
+    last_sign_in: float | None = None
+
+
+class PermissionLevel(Open):
+    id: str
+    permissions: list[str]
+
+
+class PermissionGroup(Open):
+    id: str
+    permissions: list[str]
+
+
+class PermissionCatalogue(Open):
+    levels: list[PermissionLevel] = Field(description="Smallest first")
+    default_level: str
+    groups: list[PermissionGroup] = Field(description="The switches, as the apps group them")
+    technical: list[str] = Field(description="Switches shown only in Technical mode")
+    warn: list[str] = Field(description="Switches that let someone do anything in the game")
+    needs: dict[str, list[str]] = Field(description="A switch brings these along")
+    pc: list[str] = Field(default_factory=list, description="Switches for the whole PC")
+
+
+class ServerName(Open):
+    id: str
+    name: str
+
+
+class ModeratorList(Open):
+    owner: str
+    helpers: list[Moderator]
+    permissions: PermissionCatalogue
+    servers: list[ServerName]
+
+
+class InviteCode(Open):
+    ok: bool = Field(description="False when the PC has no pairing code; reason says why")
+    username: str
+    expires_at: float
+    url: str | None = Field(None, description="The pairing link with the one-time invite")
+    qr: list[str] | None = Field(None, description="QR rows, 1 = dark square, no border")
+    reason: str | None = None
+    tailscale: bool = Field(
+        False, description="this PC is in Tailscale mode, so a Tailscale share link can help"
+    )
+
+
+class ModeratorAdded(Open):
+    ok: bool
+    username: str
+    invite: InviteCode | None = Field(None, description="Present when no password was given")
+
+
+class ModeratorChanged(Open):
+    ok: bool
+    username: str
+
+
+class ModeratorRemoved(Open):
+    ok: bool
+    removed: str
 
 
 def _servers(core, ids: list[str] | None) -> list[str] | None:

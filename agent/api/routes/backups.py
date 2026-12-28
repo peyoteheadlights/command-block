@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 
 from ...backups import offsite
 from ...config import PROJECT_ROOT
@@ -21,21 +23,123 @@ from ..deps import (
     audit,
 )
 from ..errors import audit_failure, respond_as
-from ..responses import (
-    BackupCheck,
-    BackupCopied,
-    BackupDeleted,
-    BackupKept,
-    BackupList,
-    BackupMade,
-    BackupSize,
-    Offsite,
-    OffsiteSaved,
-    Restored,
-)
-from .models import BackupRequest, KeepRequest, OffsiteRequest, RestoreRequest
+from ..models import Open, Restored
 
 router = APIRouter()
+
+
+class BackupRequest(BaseModel):
+    name: str | None = Field(default=None, max_length=40)
+    includes: list[str] | None = None
+    note: str | None = Field(default=None, max_length=300)
+
+
+class RestoreRequest(BaseModel):
+    confirm: bool = False
+    start_after: bool = False
+
+
+class KeepRequest(BaseModel):
+    keep: bool = True
+
+
+class OffsiteRequest(BaseModel):
+    # The folder for the second copies; empty turns them off.
+    directory: str = Field(default="", max_length=400)
+
+
+class BackupCopy(Open):
+    """A backup's second copy off the PC, as found on the drive just now."""
+
+    state: str = Field(description="ok, failed, unreachable, missing or none")
+    reason: str | None = None
+    path: str | None = None
+    checked_at: float | None = None
+
+
+class Backup(Open):
+    id: int
+    name: str
+    kind: str | None = Field(None, description="manual, scheduled or safety")
+    created_at: float | None = None
+    size_bytes: int | None = None
+    status: str | None = Field(None, description="ok (checked), unverified or failed")
+    note: str | None = None
+    includes: str | None = Field(None, description="Its top-level folders, comma-separated")
+    exists: bool | None = Field(None, description="Whether its file is still on disk")
+    copy_: BackupCopy | None = Field(None, alias="copy")
+    kept: bool | None = Field(None, description="Keep this backup: the clean-up never deletes it")
+    excludes: str | None = Field(None, description="Folders it left out, comma-separated")
+
+
+class Retention(Open):
+    daily: int
+    weekly: int
+    monthly: int
+
+
+class BackupList(Open):
+    backups: list[Backup] = Field(description="Newest first")
+    directory: str | None = None
+    retention: Retention | None = None
+
+
+class BackupMade(Open):
+    ok: bool
+    id: int | None = None
+    name: str
+    size_bytes: int | None = None
+    verified: bool | None = None
+    verification: dict[str, Any] | None = None
+    job_id: str | None = None
+
+
+class BackupKept(Open):
+    ok: bool
+    id: int
+    name: str
+    kept: bool
+
+
+class BackupSize(Open):
+    """What a manual or scheduled backup would hold, measured now."""
+
+    folders: list[dict[str, Any]] = Field(description="path, size_bytes, left_out")
+    excluded: list[dict[str, Any]] = Field(description="path, exists, size_bytes, in_backup")
+    suggested: list[dict[str, Any]] = Field(description="Map tile folders: path, name, size_bytes")
+    total_bytes: int
+    free_bytes: int
+
+
+class BackupCheck(Open):
+    """Opening the archive and checking it now. ``reason`` says why it failed."""
+
+    ok: bool
+    reason: str | None = None
+    entries: int | None = None
+    size_bytes: int | None = None
+    checks: list[str] = []
+
+
+class BackupDeleted(Open):
+    ok: bool
+    deleted: str
+
+
+class Offsite(Open):
+    directory: str = Field(description="Where second copies go; empty when they're off")
+    unavailable: str | None = Field(None, description="Why that folder can't be reached now")
+    subfolder: str | None = None
+
+
+class OffsiteSaved(Open):
+    ok: bool
+    directory: str
+
+
+class BackupCopied(Open):
+    ok: bool
+    copy_: BackupCopy = Field(alias="copy")
 
 
 @router.get("/backups", response_model=BackupList)

@@ -13,9 +13,21 @@ from ...security.permissions import (
 )
 from ..deps import CanRestoreBackups, CanViewServer, Core, audit
 from ..errors import audit_failure
-from ..responses import Job, JobList, JobUndone
+from ..models import Job, Open, SafetyBackup, Undo
 
 router = APIRouter()
+
+
+class JobList(Open):
+    jobs: list[Job]
+
+
+class JobUndone(Open):
+    ok: bool
+    restored: str
+    safety_backup: SafetyBackup | None = None
+    undo: Undo | None = None
+    job_id: str | None = None
 
 
 @router.get("/jobs", response_model=JobList)

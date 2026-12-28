@@ -4,27 +4,98 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from ... import protection, tailscale_share
 from ...databridge import FROM as RELAY_APP
 from ...tailscale import tailscale_status
 from ...tailscale_watch import TAILSCALE_RANGE
 from ..deps import CanChangePcSettings, CanManageSecurity, CanViewSecurity, Core, audit
-from ..responses import (
-    AppsReach,
-    AuditLog,
-    FractureiserCheck,
-    SecurityOverview,
-    SessionsRevoked,
-    ShareKey,
-    ShareLink,
-    TailscaleState,
-)
-from .models import AppsReachRequest, ShareKeyRequest
+from ..models import Open
 
 router = APIRouter()
+
+
+class ShareKeyRequest(BaseModel):
+    kind: Literal["oauth", "token"]
+    secret: str = Field(min_length=10, max_length=300)
+    client_id: str | None = Field(default=None, max_length=100)
+
+
+class AppsReachRequest(BaseModel):
+    relay: bool | None = None
+    tailscale: bool | None = None
+    moderators_direct: bool | None = None
+
+
+class ShareKey(Open):
+    saved: bool
+    kind: str | None = Field(None, description="oauth or token")
+    expires_at: float | None = Field(None, description="When an API token runs out, if known")
+    expiring: bool = Field(False, description="Runs out within a week")
+    revoke_page: str | None = Field(None, description="After Remove key: where to revoke it")
+
+
+class ShareLink(Open):
+    url: str = Field(description="A one-time Tailscale share link for this PC")
+
+
+class FractureiserCheck(Open):
+    found: list[str] = Field(description="Known markers found on this PC; empty: none found")
+    checked: list[str] = Field(description="What was looked at")
+
+
+class SecurityOverview(Open):
+    agent_connected: bool
+    tls: dict[str, Any] = Field(description="The certificate as read from disk")
+    https_enabled: bool
+    hostname: str | None = None
+    tailscale: dict[str, Any]
+    authentication: dict[str, Any]
+    active_sessions: list[dict[str, Any]]
+    failed_logins_24h: int
+    bind_address: str
+
+
+class AuditLog(Open):
+    entries: list[dict[str, Any]] = Field(description="Newest first")
+
+
+class SessionsRevoked(Open):
+    ok: bool
+    revoked: int
+
+
+class TailscaleState(Open):
+    moving: bool = Field(description="the desktop app's Tailscale step asked the agent to move")
+    skipped: bool
+    moved: bool = Field(description="the agent listens on its Tailscale address")
+    restarting: bool = Field(False, description="it just moved and is restarting to listen there")
+    address: str | None = None
+    installed: bool | None = None
+    connected: bool | None = Field(None, description="what Tailscale says; null when unknown")
+    account: str | None = None
+    error: str | None = None
+
+
+class AppsReach(Open):
+    relay: bool = Field(description="apps reach this PC through the meeting point")
+    tailscale: bool = Field(description="the agent listens on its Tailscale address")
+    tailscale_moving: bool
+    moderators_direct: bool = Field(
+        description="moderators' apps may get this PC's own addresses, not only relay ones"
+    )
+    meeting_point_set: bool = Field(description="network.meeting_point has an address")
+    state: str = Field(
+        description="the meeting point: off, connecting, connected, cant_reach, "
+        "wrong_secret, replaced or broken"
+    )
+    usage: dict[str, Any] | None = Field(
+        None, description="the meeting point's count for today: connections, turn, resetAt"
+    )
 
 
 @router.get("/security", response_model=SecurityOverview)

@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import base64
 import binascii
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from ... import store
 from ...discord import layout
@@ -18,19 +20,130 @@ from ...security.auth import AuthError, Principal
 from ...security.permissions import SERVER_PERMISSIONS
 from ..deps import CanManageDiscord, CanManageQuests, Core, audit
 from ..errors import respond_as
-from ..responses import DiscordLevels, DiscordSetupDone, DiscordStatus
-from .models import (
-    DiscordAddress,
-    DiscordGuildOptions,
-    DiscordLevelSettings,
-    DiscordProfile,
-    DiscordRoleGrants,
-    DiscordSetup,
-    DiscordTie,
-    DiscordToken,
-)
+from ..models import Open
 
 router = APIRouter(prefix="/discord")
+
+
+class DiscordToken(BaseModel):
+    # A bot token is three dot-separated parts of base64; never logged.
+    token: str = Field(
+        min_length=50,
+        max_length=120,
+        pattern=r"^[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+$",
+    )
+
+
+class DiscordProfile(BaseModel):
+    name: str | None = Field(None, min_length=2, max_length=32)
+    # A PNG or JPEG as base64, or "logo" for the Command Block logo.
+    avatar: str | None = Field(None, max_length=11_000_000)
+
+
+class DiscordSetup(BaseModel):
+    servers: list[str] = Field(min_length=1, max_length=50)
+
+
+class DiscordTie(BaseModel):
+    kind: Literal["alerts", "quests", "levels", "events", "chat", "status", "console"]
+    server_id: str = Field(default="", max_length=100)  # "survival@<pc>" on another PC
+    channel_id: str | None = Field(None, pattern=r"^\d{1,25}$")
+
+
+class DiscordRoleGrants(BaseModel):
+    role_name: str = Field(default="", max_length=100)
+    grants: dict[str, list[str]] = Field(max_length=50)
+
+
+class DiscordLevelRole(BaseModel):
+    level: int = Field(ge=1, le=1000)
+    role_id: str = Field(pattern=r"^\d{1,25}$")
+
+
+class DiscordStoreRole(BaseModel):
+    rank: str = Field(pattern=r"^[a-z]{1,20}$")  # a Store rank id (agent/store.py)
+    role_id: str = Field(pattern=r"^\d{1,25}$")
+
+
+class DiscordLevelSettings(BaseModel):
+    announce: bool = True
+    # 0 (Monday) to 6 (Sunday); null: no weekly leaderboard.
+    leaderboard_day: int | None = Field(None, ge=0, le=6)
+    # Left out: the Level roles stay as they are.
+    roles: list[DiscordLevelRole] | None = Field(None, max_length=20)
+    # Left out: the Store rank roles stay as they are.
+    store_roles: list[DiscordStoreRole] | None = Field(None, max_length=10)
+
+
+class DiscordAddress(BaseModel):
+    server_id: str = Field(max_length=100)
+    # A name or address and maybe a port, as friends type it into Minecraft.
+    address: str | None = Field(None, max_length=253, pattern=r"^[A-Za-z0-9.\-]+(:\d{1,5})?$")
+
+
+class DiscordGuildOptions(BaseModel):
+    # Left out: stays as it is.
+    remove_on_leave: bool | None = None
+    reminders: Literal["ping", "private"] | None = None
+
+
+class DiscordStatus(Open):
+    token_set: bool
+    state: str = Field(
+        description="off (no token), connecting, connected, token_rejected, intents_refused, refused, "
+        "stopped, or elsewhere (another of the owner's PCs runs the bot)"
+    )
+    bot_pc: dict[str, Any] | None = Field(
+        None,
+        description="With several PCs: the Bot PC's id, name, this, and its reach "
+        "(another PC) or each PC's Bot link (this PC)",
+    )
+    servers: list[dict[str, Any]] = Field(
+        default_factory=list, description="Servers a Discord server can be set up for, every PC's"
+    )
+    detail: str = ""
+    connected_at: float | None = None
+    name: str | None = Field(None, description="The bot's name on Discord, once connected")
+    application_id: str | None = None
+    invite_url: str | None = None
+    switches: dict[str, bool | None] = Field(
+        default_factory=dict,
+        description="message_content and members: on, off, or null until read from Discord",
+    )
+    features_off: list[str] = Field(default_factory=list)
+    no_game_chat: list[str] = Field(
+        default_factory=list,
+        description="Servers whose game chat can't reach Discord (their console prints none)",
+    )
+    addresses: dict[str, str] = Field(
+        default_factory=dict, description="The address to share in Discord, per server id"
+    )
+    webhook_with_bot: bool = Field(False, description="The webhook too while the bot posts alerts")
+    guilds: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description="Each Discord server: id, name, servers it's for, grants, and report "
+        "(problems, roles, channels, tied, checked_at) once checked",
+    )
+
+
+class DiscordLevels(Open):
+    announce: bool = Field(description="Level-ups are posted in the quests channel")
+    leaderboard_day: int | None = Field(
+        description="The weekly leaderboard's day, 0 (Monday) to 6, or null for none"
+    )
+    roles: list[dict[str, Any]] = Field(
+        description="Each Level role: level, role_id and name (null until the bot has read it)"
+    )
+    store_ranks: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description="The Store ranks and their paired role_id, when a server here has a store",
+    )
+
+
+class DiscordSetupDone(Open):
+    made: list[str]
+    status: DiscordStatus
+
 
 OFF = {"token_set": False, "state": "off"}
 

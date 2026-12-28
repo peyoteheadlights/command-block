@@ -8,8 +8,10 @@ a join code and the owner's password), never with a sign-in.
 from __future__ import annotations
 
 import asyncio
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from ... import waysin
 from ...discord.botpc import LINK_HEADER
@@ -18,26 +20,121 @@ from ...security.auth import AccountError
 from ...security.permissions import check_bot_link
 from ...yourpcs import KEY_HEADER, PC_HEADER, PcError, Refused
 from ..deps import CanManageSecurity, CanUseAccount, Core, audit, client_ip
-from ..responses import (
-    BotLinkAnswer,
-    JoinAnswer,
-    JoinLink,
-    Ok,
-    PcList,
-    SyncChanges,
-    SyncHello,
-    SyncPing,
-    SyncTaken,
-)
-from .models import (
-    BotLinkRequest,
-    PcJoinRequest,
-    SyncChangesRequest,
-    SyncJoinRequest,
-    SyncPingRequest,
-)
+from ..models import Ok, Open
 
 router = APIRouter()
+
+
+class PcJoinRequest(BaseModel):
+    """On the new PC: join the account the link is from."""
+
+    link: str = Field(max_length=1024)
+    username: str = Field(max_length=64)
+    password: str = Field(max_length=256)
+
+
+class SyncJoinRequest(BaseModel):
+    """From a new PC to a PC already in the account (agent/yourpcs.py)."""
+
+    code: str = Field(max_length=128)
+    username: str = Field(max_length=64)
+    password: str = Field(max_length=256)
+    pc: dict[str, Any]
+    sync_key: str = Field(max_length=128)
+
+
+class SyncChangesRequest(BaseModel):
+    records: list[dict[str, Any]] = Field(max_length=5000)
+
+
+class SyncPingRequest(BaseModel):
+    """From another of the owner's PCs, for Diagnose server: does this game
+    port answer from here? Home network and Tailscale addresses only."""
+
+    protocol: Literal["tcp", "raknet"]
+    host: str = Field(max_length=15)
+    port: int = Field(ge=1, le=65535)
+
+
+class BotLinkRequest(BaseModel):
+    """From the Bot PC, over a Bot link (agent/discord/botpc.py)."""
+
+    interaction: dict[str, Any] | None = None
+    server: str | None = Field(None, max_length=100)
+    message: dict[str, Any] | None = None
+    data: dict[str, Any] | None = None
+    member: str | None = Field(None, max_length=25)
+    name: str | None = Field(None, max_length=20)
+    servers: list[str] = Field(default_factory=list, max_length=50)
+    until: float | None = None
+
+
+class PcReach(Open):
+    state: str = Field(description="this, ok, sending, unreachable or unknown")
+    since: float | None = Field(None, description="out of reach since; null when it answers")
+    last_reached: float | None = None
+    waiting: bool = Field(description="changes saved here that it hasn't got yet")
+
+
+class PcRow(Open):
+    id: str
+    name: str
+    address: str | None = None
+    port: int | None = None
+    fingerprint: str | None = None
+    this: bool
+    reach: PcReach
+
+
+class PcList(Open):
+    this_pc: str
+    joined: bool
+    pcs: list[PcRow]
+    joins: list[dict[str, Any]] | None = Field(None, description="owner only: PCs asking to join")
+    resets: list[dict[str, Any]] | None = Field(None, description="owner only: resets to confirm")
+    joining: bool | None = None
+
+
+class JoinLink(Open):
+    ok: bool
+    url: str
+    qr: list[str]
+    expires_at: float
+
+
+class JoinAnswer(Open):
+    ok: bool
+    waiting: bool | None = None
+    allowed: bool | None = None
+
+
+class SyncChanges(Open):
+    records: list[dict[str, Any]]
+    seq: int
+
+
+class BotLinkAnswer(Open):
+    ok: bool
+    done: bool | None = None
+    played: list[dict[str, Any]] | None = None
+    members: list[str] | None = None
+
+
+class SyncTaken(Open):
+    ok: bool
+    taken: int
+
+
+class SyncPing(Open):
+    connected: bool | None = Field(description="TCP took the connection; null for UDP")
+    answer: dict[str, Any] | None = Field(description="The server's own reply, null for none")
+
+
+class SyncHello(Open):
+    pc: str
+    signing_key: str
+    records: list[dict[str, Any]]
+    seq: int
 
 
 def _said(exc: Exception) -> HTTPException:

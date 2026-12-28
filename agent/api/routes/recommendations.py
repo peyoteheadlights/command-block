@@ -4,15 +4,25 @@ from rules over measured data (agent/recommendations.py)."""
 from __future__ import annotations
 
 import asyncio
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel
 
 from ... import recommendations, suggestions
 from ..deps import CanChangeServerSettings, CanViewServer, Server, audit
-from ..responses import Recommendations
-from .models import RecommendationActionRequest
+from ..models import Open
 
 router = APIRouter()
+
+
+class RecommendationActionRequest(BaseModel):
+    action: Literal["dismiss", "snooze", "restore"]
+
+
+class Recommendations(Open):
+    recommendations: list[dict[str, Any]]
+    hidden: list[dict[str, Any]] = []
 
 
 async def _found(ctx) -> list[recommendations.Recommendation]:

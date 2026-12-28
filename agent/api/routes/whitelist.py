@@ -5,14 +5,41 @@ permission (players.manage), like Linked accounts."""
 
 from __future__ import annotations
 
+from typing import Any, Literal
+
 from fastapi import APIRouter, Request
+from pydantic import BaseModel, Field
 
 from ... import whitelist
 from ..deps import CanManagePlayers, Server, audit
-from ..responses import WhitelistHelp
-from .models import AddressAnswer, WhitelistAnswer
+from ..models import Open, PlayerAction
 
 router = APIRouter(prefix="/whitelist")
+
+
+class WhitelistAnswer(BaseModel):
+    answer: Literal["approve", "refuse"]
+
+
+class AddressAnswer(BaseModel):
+    answer: Literal["allow", "ignore"]
+
+
+class WhitelistHelp(Open):
+    """The Players page's whitelist help for one server."""
+
+    online_mode: bool | None = Field(None, description="null when server.properties isn't there")
+    addon: str | None = Field(None, description="The whitelist add-on used (offline mode only)")
+    suggested: list[str] = Field(description="Whitelist add-ons for an offline-mode server")
+    ip_addon: str | None = Field(None, description="The IP whitelist add-on installed, if any")
+    forms: list[dict[str, Any]] = Field(
+        description="Requests to join: id, name, why, discord_name, created_at"
+    )
+    addresses: list[dict[str, Any]] = Field(
+        description="Addresses turned away: id, name, masked (never the whole address), why "
+        "(changed or new), state (new, allowed, ignored), seen_at, answered_by, answered_at"
+    )
+    action: PlayerAction | None = Field(None, description="The command an answer sent")
 
 
 def help_of(ctx, action=None) -> dict:

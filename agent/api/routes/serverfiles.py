@@ -7,13 +7,38 @@ import asyncio
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
+from pydantic import Field
 
 from ... import serverfiles
 from ...security.paths import PathSafetyError
 from ..deps import CanBrowseFiles, Server, audit
-from ..responses import ServerFiles, ServerFileUploaded
+from ..models import Open
 
 router = APIRouter()
+
+
+class ServerFileEntry(Open):
+    name: str
+    folder: bool
+    size: int | None = Field(None, description="Bytes; null for a folder")
+    changed: float
+
+
+class ServerFiles(Open):
+    """One folder inside a server's folder. Paths use / and are relative
+    to the server folder ("" is the server folder itself)."""
+
+    path: str
+    parent: str | None = Field(description="null in the server folder itself")
+    entries: list[ServerFileEntry]
+    truncated: bool = False
+
+
+class ServerFileUploaded(Open):
+    ok: bool = True
+    path: str
+    name: str
+    size: int
 
 
 @router.get("/files", response_model=ServerFiles)

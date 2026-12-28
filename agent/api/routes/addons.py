@@ -6,14 +6,56 @@ from __future__ import annotations
 import asyncio
 
 from fastapi import APIRouter, File, Request, UploadFile
+from pydantic import BaseModel, Field
 
 from ... import addons
 from ..deps import CanManageMods, CanViewServer, Server, audit
 from ..errors import audit_failure
-from ..responses import AddonList, AddonRequired, AddonResult
-from .models import AddonRequiredRequest, AddonToggleRequest
+from ..models import Open, Undo
 
 router = APIRouter()
+
+
+class AddonToggleRequest(BaseModel):
+    enabled: bool
+
+
+class AddonRequiredRequest(BaseModel):
+    required: bool
+
+
+class Addon(Open):
+    uuid: str
+    version: str
+    name: str
+    description: str | None = None
+    kind: str = Field(description="behavior or resource")
+    folder: str
+    enabled: bool
+
+
+class AddonList(Open):
+    addons: list[Addon]
+    world: str | None = Field(None, description="The world the packs are enabled in")
+    required: bool = Field(
+        False, description="texturepack-required: players must take the packs to join"
+    )
+    running: bool
+    restart_needed: bool | None = None
+
+
+class AddonRequired(Open):
+    ok: bool
+    required: bool
+    undo: Undo | None = None
+    running: bool
+    restart_needed: bool
+
+
+class AddonResult(Open):
+    ok: bool
+    installed: list[Addon] = []
+    restart_needed: bool | None = None
 
 
 def _bedrock_only(ctx) -> None:
