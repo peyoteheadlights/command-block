@@ -64,7 +64,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from . import __version__, downloads, savedlists
-from .files import write_file
+from .files import file_hash, write_file
 from .servertypes import JAVA_TYPES, TYPES
 
 log = logging.getLogger("msc.notes")
@@ -480,11 +480,6 @@ def check(
 
 
 # ---------------------------------------------------------------- the agent's side
-def sha512_of(path: Path) -> str:
-    with open(path, "rb") as fh:
-        return hashlib.file_digest(fh, "sha512").hexdigest()
-
-
 def known_bad(data: bytes) -> dict[str, Any] | None:
     """The known bad file entry these bytes match, or None."""
     if not BAD_FILES:
@@ -630,7 +625,7 @@ class SafetyNotes:
         hits = []
         for mod in ctx.mods.scan():
             try:
-                entry = BAD_FILES.get(sha512_of(mod.path))
+                entry = BAD_FILES.get(file_hash(mod.path, "sha512"))
             except OSError:
                 continue
             if entry:

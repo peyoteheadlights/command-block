@@ -28,7 +28,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ..files import write_file
+from ..files import file_hash, write_file
 from ..security.paths import PathSafetyError, assert_not_symlink, is_inside, system_folders
 
 if TYPE_CHECKING:
@@ -105,14 +105,6 @@ def unavailable_reason(root: Path) -> str | None:
     return None
 
 
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with open(path, "rb") as fh:
-        while chunk := fh.read(CHUNK):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def copy_file(
     source: Path, destination: Path, expected_sha256: str, job: JobHandle | None = None
 ) -> None:
@@ -144,7 +136,7 @@ def copy_file(
         if job:
             job.step("Checking the copy")
         # Read back from the other drive: what was written is what counts.
-        if _sha256(part) != expected_sha256:
+        if file_hash(part) != expected_sha256:
             raise OffsiteError("the copy didn't match the backup when read back")
         os.replace(part, destination)
     except OffsiteError:

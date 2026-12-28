@@ -31,6 +31,7 @@ from collections import deque
 from typing import TYPE_CHECKING, Any
 
 from ..events import Event
+from ..joinguard import varint
 from ..minecraft import nethernet, raknet
 from ..minecraft.analyzer import analyze
 from ..minecraft.console import BEDROCK_LIST_RE, PLAYER_LIST_RE
@@ -50,19 +51,6 @@ CONSOLE_WAIT = 20.0  # seconds a "list" answer may take
 MAX_FIXES = 3
 FIX_WINDOW = 6 * 3600
 CANT_KEEP_UP_RE = re.compile(r"Can't keep up!")
-
-
-def _varint(value: int) -> bytes:
-    value &= 0xFFFFFFFF
-    out = bytearray()
-    while True:
-        byte = value & 0x7F
-        value >>= 7
-        if value:
-            out.append(byte | 0x80)
-        else:
-            out.append(byte)
-            return bytes(out)
 
 
 def _read_varint(stream: Any) -> int:
@@ -96,9 +84,9 @@ def java_ping(host: str, port: int, timeout: float = 3.0) -> dict[str, Any]:
             name = host.encode("utf-8")
             # Handshake (protocol -1: "just asking"), next state 1 (status),
             # then the status request.
-            body = b"\x00" + _varint(-1) + _varint(len(name)) + name
-            body += struct.pack(">H", port) + _varint(1)
-            sock.sendall(_varint(len(body)) + body + b"\x01\x00")
+            body = b"\x00" + varint(-1) + varint(len(name)) + name
+            body += struct.pack(">H", port) + varint(1)
+            sock.sendall(varint(len(body)) + body + b"\x01\x00")
             if not 0 < _read_varint(stream) <= 1 << 20 or _read_varint(stream) != 0:
                 return result
             size = _read_varint(stream)

@@ -1,12 +1,14 @@
-"""Saving a small file so a crash or a power cut can't leave half of it.
+"""Saving a small file, and a file's hash.
 
-The new text goes into a temporary file next to the real one, is pushed out
+write_file saves so a crash or a power cut can't leave half of the file: the
+new text goes into a temporary file next to the real one, is pushed out
 of Windows' memory onto the disk, and only then takes the real name. Whoever
 reads the file sees the old one or the new one, never a piece of either.
 """
 
 from __future__ import annotations
 
+import hashlib
 import os
 from collections.abc import Callable
 from pathlib import Path
@@ -34,3 +36,9 @@ def write_file(
     except BaseException:
         temp.unlink(missing_ok=True)
         raise
+
+
+def file_hash(path: str | Path, algorithm: str = "sha256") -> str:
+    """The file's hash as hex, read piece by piece so a big file fits in memory."""
+    with open(path, "rb") as file:
+        return hashlib.file_digest(file, algorithm).hexdigest()

@@ -39,8 +39,8 @@ from typing import TYPE_CHECKING, Any
 
 from . import modpack
 from .events import Event
-from .files import write_file
-from .mods.jarinfo import DISABLED_SUFFIX, sha256_file
+from .files import file_hash, write_file
+from .mods.jarinfo import DISABLED_SUFFIX
 from .mods.sides import from_pack
 from .security.paths import EXECUTABLE_EXTENSIONS, PathSafetyError, check_archive_member
 
@@ -123,7 +123,7 @@ def _file_entry(folder: Path, item: modpack.PackFile) -> dict[str, Any] | None:
         "path": item.path.replace("\\", "/"),
         "key": item.key,
         "project": item.project,
-        "sha256": sha256_file(path),
+        "sha256": file_hash(path),
     }
     # The pack's own Server / Players / Both for it (agent/mods/sides.py).
     side = from_pack({"client": item.client, "server": item.server})
@@ -194,7 +194,7 @@ async def _look_up(core: AgentCore, pack: modpack.Pack, archive: Path) -> dict[s
     from .mods.modrinth import ModrinthClient
 
     if pack.site == "Modrinth":
-        sha512 = await asyncio.to_thread(_sha512, archive)
+        sha512 = await asyncio.to_thread(file_hash, archive, "sha512")
         client = ModrinthClient(core.config)
         try:
             version = await client.version_by_hash(sha512)
@@ -207,14 +207,6 @@ async def _look_up(core: AgentCore, pack: modpack.Pack, archive: Path) -> dict[s
     print_ = fingerprint(data)
     version = (await CurseForgeClient(core.config).by_fingerprint([print_])).get(print_)
     return origin("curseforge", version) if version else None
-
-
-def _sha512(path: Path) -> str:
-    digest = hashlib.sha512()
-    with path.open("rb") as source:
-        while chunk := source.read(1024 * 1024):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def unlink(ctx: ServerContext) -> bool:
@@ -379,7 +371,7 @@ def _changed_by_you(folder: Path, link: dict[str, Any], incoming: dict[str, str]
             path = check_archive_member(folder, relative)
         except PathSafetyError:
             continue
-        if path.is_file() and sha256_file(path) != before:
+        if path.is_file() and file_hash(path) != before:
             changed.append(relative)
     return changed
 
@@ -501,7 +493,7 @@ def _remove(folder: Path, dropping: list[dict[str, Any]]) -> list[str]:
             continue
         for candidate in (path, path.with_name(path.name + DISABLED_SUFFIX)):
             if candidate.is_file() and not candidate.is_symlink():
-                if sha256_file(candidate) == entry["sha256"]:
+                if file_hash(candidate) == entry["sha256"]:
                     candidate.unlink()
                     removed.append(candidate.name)
     return removed

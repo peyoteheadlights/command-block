@@ -50,7 +50,7 @@ from typing import Any
 
 from .. import downloads
 from ..events import Event
-from ..files import write_file
+from ..files import file_hash, write_file
 from ..security import antivirus
 from ..security.paths import is_inside
 from . import scanprograms, virustotal
@@ -258,14 +258,6 @@ def _same(a: Path, b: Path) -> bool:
         return a.resolve() == b.resolve()
     except OSError:
         return False
-
-
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 @contextlib.contextmanager
@@ -730,7 +722,7 @@ class DeepScanner:
         done = unknown = 0
         for _root, path, _rel in wanted:
             try:
-                sha256 = await asyncio.to_thread(_sha256, path)
+                sha256 = await asyncio.to_thread(file_hash, path)
             except OSError:
                 done += 1  # the YARA-X pass already said it couldn't be read
                 handle.advance(1)
@@ -791,7 +783,7 @@ class DeepScanner:
                 if len(result["found"]) >= MAX_FOUND:
                     continue
                 try:
-                    sha256 = _sha256(path)
+                    sha256 = file_hash(path)
                 except OSError:
                     continue
                 item = {
@@ -990,7 +982,7 @@ class DeepScanner:
             if item is None or item["state"] == "quarantined":
                 raise DeepScanError("That file isn't on the deep scan's list.")
             path = self.roots().get(root, Path("/nonexistent")) / rel
-            if path.is_file() and await asyncio.to_thread(_sha256, path) != item["sha256"]:
+            if path.is_file() and await asyncio.to_thread(file_hash, path) != item["sha256"]:
                 raise DeepScanError("That file changed since the scan. Scan it again first.")
             if not await self._move(item, user):
                 self.save(saved)

@@ -54,12 +54,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .. import downloads, serveruser
-from ..files import write_file
+from ..files import file_hash, write_file
 from ..minecraft.properties import FormError
 from ..security.auth import AuthError
 from ..security.paths import assert_not_symlink, is_inside, safe_filename, safe_join
 from .addfrom import known_source
-from .jarinfo import DISABLED_SUFFIX, ModInfo, read_mod_jar, sha256_file, wrong_loader_reason
+from .jarinfo import DISABLED_SUFFIX, ModInfo, read_mod_jar, wrong_loader_reason
 from .manager import MAX_FILE_BYTES, OWN_JAR_NEEDED, UNKNOWN_FILE, ModError, refuse_known_bad
 from .modrinth import ModrinthError
 
@@ -313,7 +313,7 @@ def _note(ctx: ServerContext, path: Path, site: str | None, sha512: str | None =
         sha512 = hashlib.sha512(path.read_bytes()).hexdigest()
     stat = path.stat()
     record[path.name] = {
-        "sha256": sha256_file(path),
+        "sha256": file_hash(path),
         "sha512": sha512,
         "site": site,
         "size": stat.st_size,
@@ -339,7 +339,7 @@ def _changed(ctx: ServerContext, path: Path, known: dict[str, Any] | None) -> bo
     stat = path.stat()
     if stat.st_size == known.get("size") and stat.st_mtime == known.get("mtime"):
         return False
-    if sha256_file(path) != known.get("sha256"):
+    if file_hash(path) != known.get("sha256"):
         return True
     _note(ctx, path, known.get("site"), known.get("sha512"))  # only touched
     return False

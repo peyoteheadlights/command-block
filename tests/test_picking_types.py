@@ -16,6 +16,7 @@ import yaml
 from agent import downloads, gamesettings, notes, servertypes, signing
 from agent.config import Config
 from agent.core import AgentCore
+from agent.files import file_hash
 from agent.minecraft.console import ConsoleLine, extract_signals
 from agent.servertypes import create as create_module
 from agent.servertypes import custom
@@ -299,7 +300,7 @@ def test_a_file_that_isnt_a_jar_is_refused(multi_client, tmp_path):
 def test_a_jar_on_the_bad_file_list_is_refused(tmp_path, monkeypatch):
     path = tmp_path / "bad.jar"
     a_jar(path)
-    monkeypatch.setitem(notes.BAD_FILES, notes.sha512_of(path), {"why": "It steals accounts"})
+    monkeypatch.setitem(notes.BAD_FILES, file_hash(path, "sha512"), {"why": "It steals accounts"})
     with pytest.raises(custom.InstallError, match="steals accounts"):
         custom.check_jar(str(path))
 

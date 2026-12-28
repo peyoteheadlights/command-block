@@ -42,7 +42,6 @@ from __future__ import annotations
 
 import asyncio
 import functools
-import hashlib
 import logging
 import re
 import secrets
@@ -55,6 +54,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 from . import companion, gamesettings, internet, modpackmake, upnp
+from .files import file_hash
 from .joinguard import address_key
 from .minecraft import properties
 from .modpack import ModpackError
@@ -252,11 +252,7 @@ def check_pack(path: Path) -> str:
                 )
     except zipfile.BadZipFile:
         raise ModpackError("That file isn't a zip, so it can't be a resource pack.") from None
-    sha1 = hashlib.sha1()
-    with path.open("rb") as f:
-        while chunk := f.read(1024 * 1024):
-            sha1.update(chunk)
-    return sha1.hexdigest()
+    return file_hash(path, "sha1")
 
 
 async def set_pack_file(

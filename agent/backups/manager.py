@@ -19,7 +19,6 @@ A copy that fails is reported; the local backup stands either way.
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import logging
 import os
 import shutil
@@ -31,6 +30,7 @@ from typing import TYPE_CHECKING, Any
 from .. import farview
 from ..changes import ChangeHistory
 from ..events import Event, EventBus
+from ..files import file_hash
 from ..minecraft.properties import world_folders
 from ..mods import sides
 from ..safechange import SafeChange, note_moved, put_back_moved, run_safe_change
@@ -230,13 +230,7 @@ class BackupManager:
                 found.append(path)
         return found
 
-    @staticmethod
-    def _sha256(path: Path) -> str:
-        digest = hashlib.sha256()
-        with open(path, "rb") as fh:
-            while chunk := fh.read(1024 * 1024):
-                digest.update(chunk)
-        return digest.hexdigest()
+    _sha256 = staticmethod(file_hash)
 
     @staticmethod
     def _collect(sources: list[Path]) -> list[Path]:

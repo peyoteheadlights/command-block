@@ -46,7 +46,7 @@ from typing import TYPE_CHECKING, Any
 
 from .. import downloads
 from ..downloads import DownloadError, FileSpec
-from ..files import write_file
+from ..files import file_hash, write_file
 from ..security.paths import PathSafetyError, check_archive_member, zip_member_is_symlink
 
 if TYPE_CHECKING:
@@ -281,7 +281,7 @@ async def fetch(plan: Plan, job: JobHandle | None = None) -> dict[str, Any]:
         entry = _index(root).get(plan.minecraft) or {}
         if not archive.is_file():
             raise BedrockError(f"The kept copy of Bedrock {plan.minecraft} is no longer there.")
-        sha256 = await asyncio.to_thread(_sha256, archive)
+        sha256 = await asyncio.to_thread(file_hash, archive)
         if entry.get("sha256") and entry["sha256"] != sha256:
             raise BedrockError(
                 f"The kept copy of Bedrock {plan.minecraft} has changed since it was "
@@ -317,16 +317,6 @@ async def fetch(plan: Plan, job: JobHandle | None = None) -> dict[str, Any]:
         # log and the result: Mojang changed the file, or it was damaged.
         "matches_earlier": None if not earlier else earlier == fetched.sha256,
     }
-
-
-def _sha256(path: Path) -> str:
-    import hashlib
-
-    digest = hashlib.sha256()
-    with open(path, "rb") as fh:
-        while chunk := fh.read(1024 * 1024):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 # ----------------------------------------------------------------------
