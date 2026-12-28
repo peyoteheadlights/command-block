@@ -571,4 +571,3 @@ def test_event_tables_go_in_export_everything():
     assert {"game_events", "event_rsvps", "event_attendance", "polls", "poll_votes"} <= set(
         DATA_TABLES
     )
-    assert game_events.TRACKING_ADDONS == {}  # the hook is there; no add-on is needed

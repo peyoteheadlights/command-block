@@ -65,10 +65,6 @@ MIN_ANSWERS, MAX_ANSWERS = 2, 5
 POLL_SHORTEST = 10 * 60.0
 POLL_LONGEST = 7 * 86400.0
 MAX_OPEN_POLLS = 10  # per server
-# A tracking add-on (one that records who did what during an event) would
-# go here: add-on id -> a function giving the members who came. None is
-# supported yet; attendance works without one.
-TRACKING_ADDONS: dict[str, Any] = {}
 
 
 def parse_time(value: Any) -> float:
