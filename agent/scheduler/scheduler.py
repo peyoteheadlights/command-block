@@ -29,6 +29,8 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
+from cronsim import CronSim, CronSimError
+
 from ..events import Event, EventBus
 from ..minecraft.chat import ChatError, check_message, say
 from ..minecraft.commands import CommandError, describe_danger, validate
@@ -87,7 +89,11 @@ EVENTS = {
     "server_crashed": "crashed",
 }
 EVENT_RE = re.compile(r"^(?:started|stopped|crashed|first_join|(?:empty|tps) (?P<n>\d{1,4}))$")
-CRON_FIELDS = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 7))
+# One cron part (*, 5, 1-5, */15 or 1-30/5, with commas), five of them in a line.
+CRON_PART = r"(?:\*|\d+(?:-\d+)?)(?:/\d+)?"
+CRON_RE = re.compile(
+    rf"{CRON_PART}(?:,{CRON_PART})*(?:\s+{CRON_PART}(?:,{CRON_PART})*){{4}}", re.ASCII
+)
 
 
 class ScheduleError(ValueError):
@@ -99,53 +105,24 @@ class NeedsConfirmation(ScheduleError):
     save again with "confirm" on that step."""
 
 
-def _cron_field(text: str, low: int, high: int) -> set[int]:
-    """One cron field: *, 5, 1-5, 1,3,5, */15 or 1-30/5."""
-    values: set[int] = set()
-    for part in text.split(","):
-        rng, _, step_text = part.partition("/")
-        step = int(step_text) if step_text.isdigit() else (1 if not step_text else 0)
-        if rng == "*":
-            start, end = low, high
-        elif "-" in rng:
-            a, _, b = rng.partition("-")
-            start, end = (int(a), int(b)) if a.isdigit() and b.isdigit() else (-1, -1)
-        else:
-            start = int(rng) if rng.isdigit() else -1
-            end = high if step_text else start
-        if step < 1 or not low <= start <= end <= high:
-            raise ScheduleError(
-                "A cron line is 5 parts: minute hour day month weekday, like */15 * * * *"
-            )
-        values.update(range(start, end + 1, step))
-    return values
-
-
 def cron_next(expr: str, now: datetime) -> datetime:
-    parts = expr.split()
-    if len(parts) != 5:
-        raise ScheduleError(
-            "A cron line is 5 parts: minute hour day month weekday, like */15 * * * *"
-        )
-    minutes, hours, days, months, weekdays = (
-        _cron_field(part, *bounds) for part, bounds in zip(parts, CRON_FIELDS, strict=True)
-    )
-    weekdays = {d % 7 for d in weekdays}  # 0 and 7 are both Sunday
-    # As in cron: when both day and weekday are limited, either one matching is enough.
-    either = parts[2] != "*" and parts[4] != "*"
-    start = now.replace(second=0, microsecond=0) + timedelta(minutes=1)
-    day = start.replace(hour=0, minute=0)
-    for _ in range(366 * 5):  # 5 years covers every 29 February
-        on_day = day.day in days
-        on_weekday = (day.weekday() + 1) % 7 in weekdays
-        if day.month in months and ((on_day or on_weekday) if either else on_day and on_weekday):
-            for hour in sorted(hours):
-                for minute in sorted(minutes):
-                    when = day.replace(hour=hour, minute=minute)
-                    if when >= start:
-                        return when
-        day += timedelta(days=1)
-    raise ScheduleError("That cron line never runs.")
+    wrong = "A cron line is 5 parts: minute hour day month weekday, like */15 * * * *"
+    expr = re.sub(r"/(?=[,\s]|$)", "", expr)  # "5/" was always taken as "5"
+    if not CRON_RE.fullmatch(expr):
+        raise ScheduleError(wrong)
+    minute, hour, day, month, weekday = expr.split()
+    days, weekdays = day.replace("*", "1-31"), weekday.replace("*", "0-7")
+    try:
+        times = CronSim(f"{minute} {hour} {days} {month} {weekdays}", now)
+    except CronSimError:
+        raise ScheduleError(wrong) from None
+    # When both day and weekday are limited, either one matching is enough.
+    # CronSim also counts */2 as "not limited", so it is told which one it is.
+    times.day_and = "*" in (day, weekday)
+    when = next(times, None)
+    if when is None:
+        raise ScheduleError("That cron line never runs.")
+    return when
 
 
 def next_run(kind: str, expr: str, after: float | None = None) -> float | None:

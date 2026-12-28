@@ -100,7 +100,6 @@ LONG_FILES = {
     "agent/joinguard.py",
     "agent/minecraft/process.py",
     "agent/modpack.py",
-    "agent/mods/deepscan.py",
     "agent/mods/manager.py",
     "agent/quests.py",
     "agent/security/auth.py",

@@ -85,10 +85,22 @@ def test_cron_lines():
     assert cron_next("0 0 29 2 *", now) == datetime(2028, 2, 29, 0, 0)
     # Day and weekday both limited: either one is enough, as in cron.
     assert cron_next("0 12 25 * 1", now) == datetime(2026, 11, 23, 12, 0)
+    # */10 is a limit too, only a plain * isn't: the 21st, or Monday the 23rd.
+    assert cron_next("0 12 */10 * 1", now) == datetime(2026, 11, 21, 12, 0)
+    assert cron_next("0/30 11/ * * *", now) == datetime(2026, 11, 19, 11, 0)
 
 
 @pytest.mark.parametrize(
-    "expr", ["* * * *", "61 * * * *", "*/0 * * * *", "a * * * *", "5-1 * * * *", "0 0 31 2 *"]
+    "expr",
+    [
+        "* * * *",
+        "61 * * * *",
+        "*/0 * * * *",
+        "a * * * *",
+        "5-1 * * * *",
+        "0 0 31 2 *",
+        "0 0 * * mon",
+    ],
 )
 def test_bad_cron_lines_are_refused(expr):
     with pytest.raises(ScheduleError):

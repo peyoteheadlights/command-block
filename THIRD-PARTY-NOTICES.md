@@ -89,6 +89,14 @@ x264 and x265, which are under the GNU GPL 2.0 or later. Their source is at
 https://github.com/PyAV-Org/pyav-ffmpeg. Command Block only uses data
 channels and never decodes audio or video.
 
+## PyJWT and cronsim
+
+Phone alerts sign in to Google and Apple with PyJWT
+(https://github.com/jpadilla/pyjwt), Copyright (c) 2015-2022 José Padilla,
+under the MIT License (`licenses/PyJWT-MIT.txt`). Cron schedules use cronsim
+(https://github.com/cuu508/cronsim), Copyright (c) 2021 Pēteris Caune, under
+the BSD 3-Clause License (`licenses/cronsim-BSD-3-Clause.txt`).
+
 ## YARA-X and YARA Forge
 
 Deep scan checks files with YARA-X 1.25 by VirusTotal

@@ -23,7 +23,6 @@ the network (``TRANSPORT`` is swapped for a mock).
 
 from __future__ import annotations
 
-import base64
 import json
 import logging
 import time
@@ -32,8 +31,9 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import padding, rsa
+import jwt
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 
 log = logging.getLogger("msc.fcm")
 
@@ -101,14 +101,9 @@ def configured(config) -> bool:
     return True
 
 
-def _b64(data: bytes) -> str:
-    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
-
-
 def assertion(account: ServiceAccount, now: float | None = None) -> str:
     """The signed request for an access token (RFC 7523, RS256)."""
     now = int(now if now is not None else time.time())
-    header = {"alg": "RS256", "typ": "JWT"}
     claims = {
         "iss": account.client_email,
         "scope": SCOPE,
@@ -116,15 +111,7 @@ def assertion(account: ServiceAccount, now: float | None = None) -> str:
         "iat": now,
         "exp": now + 3600,
     }
-    signing_input = (
-        _b64(json.dumps(header, separators=(",", ":")).encode())
-        + "."
-        + _b64(json.dumps(claims, separators=(",", ":")).encode())
-    )
-    signature = account.private_key.sign(
-        signing_input.encode(), padding.PKCS1v15(), hashes.SHA256()
-    )
-    return signing_input + "." + _b64(signature)
+    return jwt.encode(claims, account.private_key, algorithm="RS256")
 
 
 @dataclass

@@ -25,7 +25,6 @@ the two addresses below are ever contacted, and no test touches the network
 
 from __future__ import annotations
 
-import base64
 import json
 import logging
 import re
@@ -34,9 +33,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
-from cryptography.hazmat.primitives import hashes, serialization
+import jwt
+from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
 from .fcm import SendResult
 
@@ -122,23 +121,12 @@ def configured(config) -> bool:
     return True
 
 
-def _b64(data: bytes) -> str:
-    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
-
-
 def sign_in_token(key: AppleKey, now: float | None = None) -> str:
     """Apple's provider token: a JWT signed with the key (ES256)."""
-    header = {"alg": "ES256", "kid": key.key_id}
     claims = {"iss": key.team_id, "iat": int(now if now is not None else time.time())}
-    signing_input = (
-        _b64(json.dumps(header, separators=(",", ":")).encode())
-        + "."
-        + _b64(json.dumps(claims, separators=(",", ":")).encode())
-    )
-    r, s = decode_dss_signature(
-        key.private_key.sign(signing_input.encode(), ec.ECDSA(hashes.SHA256()))
-    )
-    return signing_input + "." + _b64(r.to_bytes(32, "big") + s.to_bytes(32, "big"))
+    # Apple asks for only "alg" and "kid" in the header, so PyJWT's "typ" is left out.
+    headers = {"kid": key.key_id, "typ": None}
+    return jwt.encode(claims, key.private_key, algorithm="ES256", headers=headers)
 
 
 class Sender:
