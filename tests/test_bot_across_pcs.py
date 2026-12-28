@@ -89,16 +89,21 @@ def on_pc(pc: PC, work):
     return asyncio.run_coroutine_threadsafe(work, pc.core.pcs._loop).result(10)
 
 
+def answered(fake, token: str) -> list[dict]:
+    """What the bot answered, past the "Still waiting" that a slow runner can
+    bring first (the answer then replaces it)."""
+
+    def answers():
+        sent = [body.get("data", body) for body in fake.answers(token)]
+        return [
+            d for d in sent if not d.get("content", "Still waiting").startswith("Still waiting")
+        ]
+
+    return wait_for(answers, 15)
+
+
 def run(fake, name, options=None, **kwargs) -> list[str]:
-    token = fake.command(name, options, **kwargs)
-    return wait_for(lambda: fake.replies(token), 15)
-
-
-def run_until_off(fake, name, options=None, **kwargs) -> list[str]:
-    """Like run, but waits for "That PC is off". A slow runner can say
-    "Still waiting" first and then edit it into the off answer."""
-    token = fake.command(name, options, **kwargs)
-    return wait_for(lambda: [w for w in fake.replies(token) if "That PC is off" in w], 15)
+    return [d["content"] for d in answered(fake, fake.command(name, options, **kwargs))]
 
 
 async def minute(pc: PC) -> None:
@@ -200,10 +205,10 @@ def test_alerts_from_the_other_pc_reach_discord_with_buttons_for_it(pcs, fake):
     assert posted[0]["channel_id"] == alerts
     # Pressed on A: B answers it, and asks "Are you sure?" with its own buttons.
     token = fake.press(f"backup:{ref}:", roles=[ROLE])
-    assert "Your Discord roles don't allow" in wait_for(lambda: fake.replies(token), 15)[-1]
+    assert "Your Discord roles don't allow" in answered(fake, token)[-1]["content"]
     grant(a, owner, ref, "server.view", "backups.create", there=b)
     token = fake.press(f"backup:{ref}:", roles=[ROLE])
-    asked = wait_for(lambda: fake.answers(token), 15)[-1]["data"]
+    asked = answered(fake, token)[-1]
     assert asked["content"] == "Back up Test Server now?"
     assert asked["components"][0]["components"][0]["custom_id"] == f"sure:backup:{ref}:"
     # The chat bridge: a line in B's game reaches B's chat channel.
@@ -243,9 +248,9 @@ def test_that_pc_is_off_and_start_tries_help_wake_first(pcs, fake, monkeypatch):
     sent = []
     monkeypatch.setattr(wake, "send_wake", lambda mac, broadcast: sent.append((mac, broadcast)))
     b.off()
-    words = run_until_off(fake, "status", {"server": ref})[-1]
+    words = run(fake, "status", {"server": ref})[-1]
     assert words.startswith("That PC is off") and "Asked" not in words
-    words = run_until_off(fake, "start", {"server": ref}, roles=[ROLE])[-1]
+    words = run(fake, "start", {"server": ref}, roles=[ROLE])[-1]
     assert "That PC is off" in words and "Asked" in words and "wake up" in words
     assert sent == [("aa:bb:cc:dd:ee:ff", "192.168.1.255")]
 

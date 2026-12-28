@@ -343,6 +343,7 @@ class FakeDiscord:
         if path.startswith("/interactions/"):
             with self.lock:
                 if path.split("/")[2] in self.acknowledged:
+                    self.calls.remove((request.method, path, body))  # nobody saw it
                     return httpx.Response(
                         400,
                         json={
