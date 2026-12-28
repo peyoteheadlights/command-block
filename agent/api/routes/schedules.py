@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
+from ...core import ServerContext
 from ...scheduler.scheduler import steps_of
 from ...security.auth import Principal
 from ...security.permissions import (
@@ -58,7 +59,7 @@ class ScheduleRan(Open):
     result: str = Field(description="What the task said, in its own words")
 
 
-def may_save(principal: Principal, ctx, payload: ScheduleRequest) -> None:
+def may_save(principal: Principal, ctx: ServerContext, payload: ScheduleRequest) -> None:
     """A schedule that types in the console or chat needs that permission
     too, so a schedule is never a way around it."""
     for task, _step in steps_of(payload.task, payload.payload):
@@ -69,14 +70,14 @@ def may_save(principal: Principal, ctx, payload: ScheduleRequest) -> None:
 
 
 @router.get("/schedules", response_model=ScheduleList)
-async def list_schedules(principal: CanViewServer, ctx: Server):
+async def list_schedules(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     return {"schedules": ctx.scheduler.list_schedules(), "tasks": list(ctx.scheduler.handlers)}
 
 
 @router.post("/schedules", response_model=ScheduleSaved)
 async def create_schedule(
     payload: ScheduleRequest, request: Request, principal: CanManageSchedules, ctx: Server
-):
+) -> dict[str, Any]:
     may_save(principal, ctx, payload)
     row = ctx.scheduler.add(
         payload.name, payload.task, payload.kind, payload.expr, payload.payload, payload.enabled
@@ -92,7 +93,7 @@ async def update_schedule(
     request: Request,
     principal: CanManageSchedules,
     ctx: Server,
-):
+) -> dict[str, Any]:
     may_save(principal, ctx, payload)
     row = ctx.scheduler.update(
         schedule_id,
@@ -110,7 +111,7 @@ async def update_schedule(
 @router.delete("/schedules/{schedule_id}", response_model=Ok)
 async def delete_schedule(
     schedule_id: int, request: Request, principal: CanManageSchedules, ctx: Server
-):
+) -> dict[str, Any]:
     with respond_as(404):
         ctx.scheduler.delete(schedule_id)
     audit(ctx, request, "schedule_delete", target=str(schedule_id))
@@ -120,7 +121,7 @@ async def delete_schedule(
 @router.post("/schedules/{schedule_id}/run", response_model=ScheduleRan)
 async def run_schedule(
     schedule_id: int, request: Request, principal: CanManageSchedules, ctx: Server
-):
+) -> dict[str, Any]:
     with respond_as(404):
         row = ctx.scheduler.get(schedule_id)
         result = await ctx.scheduler.run_task(row)

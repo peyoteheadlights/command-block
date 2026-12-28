@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from ... import colors
 from ...config import PROJECT_ROOT, ConfigError
+from ...core import AgentCore, ServerContext
 from ...minecraft.state import ExitReason
 from ...ports import read_properties_port
 from ...security.auth import Principal
@@ -128,7 +129,7 @@ DEFAULT_JARS = ("fabric-server-launch.jar", "server.jar")
 
 
 @router.get("/servers", response_model=ServerList)
-async def servers(principal: CanViewServer, core: Core):
+async def servers(principal: CanViewServer, core: Core) -> dict[str, Any]:
     """Every registered server with its measured state, players and uptime."""
     rows = []
     for row in _ordered(core):
@@ -144,7 +145,7 @@ async def servers(principal: CanViewServer, core: Core):
     }
 
 
-def _ordered(core) -> list[dict]:
+def _ordered(core: AgentCore) -> list[dict]:
     """Every server's summary in the owner's order; servers never moved
     keep the order they were added in, after the moved ones."""
     rows = [ctx.summary() for ctx in core.servers.values()]
@@ -154,7 +155,7 @@ def _ordered(core) -> list[dict]:
 @router.put("/servers/order", response_model=Ok)
 async def set_order(
     payload: ServerOrderRequest, request: Request, principal: CanManageServers, core: Core
-):
+) -> dict[str, Any]:
     """The order of All servers, dragged by the owner. The same on every app."""
     ids = list(dict.fromkeys(payload.ids))
     unknown = [i for i in ids if i not in core.servers]
@@ -169,7 +170,7 @@ async def set_order(
     return {"ok": True}
 
 
-def _controlled(principal: Principal, core, ids: list[str] | None) -> list:
+def _controlled(principal: Principal, core: AgentCore, ids: list[str] | None) -> list:
     """The servers this account may start and stop, of the ones asked for
     (all of them when none are named), in the list's order."""
     chosen = [core.servers[r["id"]] for r in _ordered(core) if ids is None or r["id"] in ids]
@@ -179,7 +180,7 @@ def _controlled(principal: Principal, core, ids: list[str] | None) -> list:
 @router.post("/servers/start-all", response_model=AllServersAction)
 async def start_all(
     payload: ServerIdsRequest, request: Request, principal: CanViewServer, core: Core
-):
+) -> dict[str, Any]:
     """Start every stopped server the account may start, one after another
     (each is only launched here; "Online" comes on the live feed later)."""
     results = []
@@ -202,12 +203,12 @@ async def start_all(
 @router.post("/servers/stop-all", response_model=AllServersAction)
 async def stop_all(
     payload: ServerIdsRequest, request: Request, principal: CanViewServer, core: Core
-):
+) -> dict[str, Any]:
     """Stop every running server the account may stop, all at once, and
     wait for each to save and exit."""
     running = [ctx for ctx in _controlled(principal, core, payload.ids) if ctx.server.running]
 
-    async def stop(ctx) -> dict:
+    async def stop(ctx: ServerContext) -> dict:
         row = {"id": ctx.server_id, "name": ctx.name}
         try:
             await ctx.server.stop(actor=principal.user, reason=ExitReason.USER_STOP)
@@ -236,7 +237,7 @@ def _new_id(name: str, taken: list[str]) -> str:
 @router.post("/servers", response_model=ServerAdded)
 async def add_server(
     payload: ServerAddRequest, request: Request, principal: CanManageServers, core: Core
-):
+) -> dict[str, Any]:
     """Register an existing Minecraft server folder. Nothing in the folder is
     changed and Minecraft is not started."""
     color = None
@@ -316,14 +317,18 @@ async def add_server(
 
 
 @router.delete("/servers/{server_id}", response_model=ServerRemoved)
-async def remove_server(server_id: str, request: Request, principal: CanManageServers, core: Core):
+async def remove_server(
+    server_id: str, request: Request, principal: CanManageServers, core: Core
+) -> dict[str, Any]:
     """Take a server off the list. Its folder, world and backups stay."""
     result = await core.remove_server(server_id, user=principal.user)
     return {"ok": True, **result}
 
 
 @router.get("/ports/suggest", response_model=PortSuggestion)
-async def suggest_port(principal: CanViewServer, core: Core, protocol: str = "tcp"):
+async def suggest_port(
+    principal: CanViewServer, core: Core, protocol: str = "tcp"
+) -> dict[str, Any]:
     if protocol not in ("tcp", "udp"):
         raise HTTPException(status_code=400, detail="Pick tcp or udp.")
     port = core.ports.suggest(protocol)
@@ -335,7 +340,7 @@ async def suggest_port(principal: CanViewServer, core: Core, protocol: str = "tc
 
 
 @router.get("/system/startup", response_model=StartupReport)
-async def windows_startup_test(principal: CanViewSystem):
+async def windows_startup_test(principal: CanViewSystem) -> dict[str, Any]:
     """Test Windows Startup.
 
     Reads the registered scheduled task back from Windows, compares it with
@@ -354,7 +359,7 @@ async def windows_startup_test(principal: CanViewSystem):
 
 
 @router.get("/power", response_model=PowerStatus)
-async def power(principal: CanViewSystem, core: Core):
+async def power(principal: CanViewSystem, core: Core) -> dict[str, Any]:
     """Whether the PC is being kept awake, and what can still make it sleep."""
     import asyncio
 

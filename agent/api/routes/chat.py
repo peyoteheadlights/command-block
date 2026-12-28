@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
@@ -37,7 +39,7 @@ class ChatSent(Open):
 
 
 @router.get("/chat", response_model=ChatLog)
-async def chat_log(principal: CanReadConsole, ctx: Server, lines: int = 100):
+async def chat_log(principal: CanReadConsole, ctx: Server, lines: int = 100) -> dict[str, Any]:
     """The recent chat this server's console printed. Live messages arrive
     on the websocket as "chat" events."""
     return {
@@ -48,7 +50,9 @@ async def chat_log(principal: CanReadConsole, ctx: Server, lines: int = 100):
 
 
 @router.post("/chat", response_model=ChatSent)
-async def send_chat(payload: ChatRequest, request: Request, principal: CanSendChat, ctx: Server):
+async def send_chat(
+    payload: ChatRequest, request: Request, principal: CanSendChat, ctx: Server
+) -> dict[str, Any]:
     """Say something to everyone in the game, as "Server"."""
     message = await say(ctx.server, payload.message)
     audit(ctx, request, "chat_send", detail=message[:200])

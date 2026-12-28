@@ -14,6 +14,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ... import waysin
+from ...core import AgentCore
 from ...discord.botpc import LINK_HEADER
 from ...monitoring import answering
 from ...security.auth import AccountError
@@ -142,12 +143,12 @@ def _said(exc: Exception) -> HTTPException:
 
 
 @router.get("/pcs", response_model=PcList)
-async def list_pcs(principal: CanUseAccount, core: Core):
+async def list_pcs(principal: CanUseAccount, core: Core) -> dict[str, Any]:
     return core.pcs.listing(principal)
 
 
 @router.post("/pcs/link", response_model=JoinLink)
-async def join_link(request: Request, principal: CanManageSecurity, core: Core):
+async def join_link(request: Request, principal: CanManageSecurity, core: Core) -> dict[str, Any]:
     """A join link for another PC: works once, for 10 minutes."""
     try:
         made = core.pcs.join_link()
@@ -158,7 +159,9 @@ async def join_link(request: Request, principal: CanManageSecurity, core: Core):
 
 
 @router.post("/pcs/join", response_model=JoinAnswer)
-async def join(payload: PcJoinRequest, request: Request, principal: CanManageSecurity, core: Core):
+async def join(
+    payload: PcJoinRequest, request: Request, principal: CanManageSecurity, core: Core
+) -> dict[str, Any]:
     """On the new PC: ask the PC the link is from to take this one in."""
     try:
         answer = await core.pcs.join(payload.link, payload.username, payload.password)
@@ -171,7 +174,7 @@ async def join(payload: PcJoinRequest, request: Request, principal: CanManageSec
 @router.post("/pcs/joins/{join_id}/{answer}", response_model=JoinAnswer)
 async def answer_join(
     join_id: str, answer: str, request: Request, principal: CanManageSecurity, core: Core
-):
+) -> dict[str, Any]:
     """ "Allow <PC> to join your account?": allow or refuse."""
     if answer not in ("allow", "refuse"):
         raise HTTPException(status_code=404, detail="Answer allow or refuse.")
@@ -182,7 +185,9 @@ async def answer_join(
 
 
 @router.post("/pcs/resets/{pc}/confirm", response_model=Ok)
-async def confirm_reset(pc: str, request: Request, principal: CanManageSecurity, core: Core):
+async def confirm_reset(
+    pc: str, request: Request, principal: CanManageSecurity, core: Core
+) -> dict[str, Any]:
     """A password reset made on another PC becomes the owner's password on
     every PC."""
     try:
@@ -194,7 +199,9 @@ async def confirm_reset(pc: str, request: Request, principal: CanManageSecurity,
 
 
 @router.delete("/pcs/{pc}", response_model=Ok)
-async def remove_pc(pc: str, request: Request, principal: CanManageSecurity, core: Core):
+async def remove_pc(
+    pc: str, request: Request, principal: CanManageSecurity, core: Core
+) -> dict[str, Any]:
     """Remove a PC: its sync key stops working at once."""
     try:
         return core.pcs.remove(principal, pc)
@@ -203,7 +210,7 @@ async def remove_pc(pc: str, request: Request, principal: CanManageSecurity, cor
 
 
 # -- from the owner's other PCs --------------------------------------------
-def _peer(request: Request, core) -> str:
+def _peer(request: Request, core: AgentCore) -> str:
     core.auth.api_rate.check(f"api:{client_ip(request)}")
     pc = request.headers.get(PC_HEADER, "")
     try:
@@ -214,7 +221,7 @@ def _peer(request: Request, core) -> str:
 
 
 @router.post("/sync/join", response_model=JoinAnswer)
-async def sync_join(payload: SyncJoinRequest, request: Request, core: Core):
+async def sync_join(payload: SyncJoinRequest, request: Request, core: Core) -> dict[str, Any]:
     try:
         return core.pcs.request_join(payload.model_dump(), client_ip(request))
     except PcError as exc:
@@ -222,7 +229,7 @@ async def sync_join(payload: SyncJoinRequest, request: Request, core: Core):
 
 
 @router.post("/sync/ping", response_model=SyncPing)
-async def sync_ping(payload: SyncPingRequest, request: Request, core: Core):
+async def sync_ping(payload: SyncPingRequest, request: Request, core: Core) -> dict[str, Any]:
     """Diagnose server on another of the owner's PCs: does this game port
     answer from here? Only home network and Tailscale addresses."""
     _peer(request, core)
@@ -232,7 +239,7 @@ async def sync_ping(payload: SyncPingRequest, request: Request, core: Core):
 
 
 @router.get("/sync/hello", response_model=SyncHello)
-async def sync_hello(request: Request, core: Core):
+async def sync_hello(request: Request, core: Core) -> dict[str, Any]:
     """A new PC asks whether it was allowed in. 404 tells it to stop asking:
     its request ran out or was refused here."""
     try:
@@ -247,20 +254,22 @@ async def sync_hello(request: Request, core: Core):
 
 
 @router.get("/sync/changes", response_model=SyncChanges)
-async def sync_changes(request: Request, core: Core, since: int = 0):
+async def sync_changes(request: Request, core: Core, since: int = 0) -> dict[str, Any]:
     """What changed here since ``since``, for one of the owner's PCs."""
     return core.pcs.changes_for(_peer(request, core), max(since, 0))
 
 
 @router.post("/sync/changes", response_model=SyncTaken)
-async def sync_receive(payload: SyncChangesRequest, request: Request, core: Core):
+async def sync_receive(payload: SyncChangesRequest, request: Request, core: Core) -> dict[str, Any]:
     """Changes made on (or passed on by) one of the owner's PCs."""
     pc = _peer(request, core)
     return {"ok": True, "taken": core.pcs.receive(pc, payload.records)}
 
 
 @router.post("/sync/bot/{what}", response_model=BotLinkAnswer)
-async def bot_link_call(what: str, payload: BotLinkRequest, request: Request, core: Core):
+async def bot_link_call(
+    what: str, payload: BotLinkRequest, request: Request, core: Core
+) -> dict[str, Any]:
     """What Discord asked about one of this PC's servers, passed on by the
     Bot PC over its Bot link: only what Discord can do (BOT_LINK_CALLS)."""
     core.auth.api_rate.check(f"api:{client_ip(request)}")

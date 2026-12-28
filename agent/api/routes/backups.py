@@ -143,7 +143,7 @@ class BackupCopied(Open):
 
 
 @router.get("/backups", response_model=BackupList)
-async def list_backups(principal: CanViewServer, ctx: Server):
+async def list_backups(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     return {
         "backups": ctx.backups.list_backups(),
         "directory": str(ctx.config.backup_dir),
@@ -158,7 +158,7 @@ async def list_backups(principal: CanViewServer, ctx: Server):
 @router.post("/backups", response_model=BackupMade)
 async def create_backup(
     payload: BackupRequest, request: Request, principal: CanCreateBackups, ctx: Server
-):
+) -> dict[str, Any]:
     with audit_failure(ctx, request, "backup_create"):
         result = await ctx.backups.create(
             name=payload.name, includes=payload.includes, user=principal.user, note=payload.note
@@ -167,7 +167,7 @@ async def create_backup(
 
 
 @router.get("/backups/size", response_model=BackupSize)
-async def backup_size(principal: CanViewServer, ctx: Server):
+async def backup_size(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     """How big a backup would be now, folder by folder, with what is left
     out and the map tile folders that could be. Walks the world, so it runs
     in a worker thread."""
@@ -178,7 +178,7 @@ async def backup_size(principal: CanViewServer, ctx: Server):
 @router.post("/backups/{backup_id}/keep", response_model=BackupKept)
 async def keep_backup(
     backup_id: int, payload: KeepRequest, request: Request, principal: CanDeleteBackups, ctx: Server
-):
+) -> dict[str, Any]:
     """Keep this backup (or stop keeping it): the clean-up never deletes a
     kept one. Needs the right to delete backups, as it decides what goes."""
     with respond_as(404):
@@ -188,13 +188,15 @@ async def keep_backup(
 
 
 @router.get("/backups/{backup_id}/verify", response_model=BackupCheck)
-async def verify_backup(backup_id: int, principal: CanViewServer, ctx: Server):
+async def verify_backup(backup_id: int, principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     with respond_as(404):
         return ctx.backups.verify(backup_id)
 
 
 @router.get("/backups/{backup_id}/download")
-async def download_backup(backup_id: int, principal: CanDownloadBackups, ctx: Server):
+async def download_backup(
+    backup_id: int, principal: CanDownloadBackups, ctx: Server
+) -> FileResponse:
     with respond_as(404):
         path = ctx.backups.path_for_download(backup_id)
     return FileResponse(path, media_type="application/zip", filename=path.name)
@@ -207,7 +209,7 @@ async def restore_backup(
     request: Request,
     principal: CanRestoreBackups,
     ctx: Server,
-):
+) -> dict[str, Any]:
     if not payload.confirm:
         with respond_as(404):
             target = ctx.backups.get(backup_id)
@@ -234,14 +236,16 @@ async def restore_backup(
 
 
 @router.delete("/backups/{backup_id}", response_model=BackupDeleted)
-async def delete_backup(backup_id: int, request: Request, principal: CanDeleteBackups, ctx: Server):
+async def delete_backup(
+    backup_id: int, request: Request, principal: CanDeleteBackups, ctx: Server
+) -> dict[str, Any]:
     with respond_as(404):
         result = await ctx.backups.delete(backup_id, user=principal.user)
     return {"ok": True, **result}
 
 
 @router.get("/backups/offsite", response_model=Offsite)
-async def offsite_status(principal: CanViewServer, ctx: Server):
+async def offsite_status(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     """Where second copies go, and whether that folder can be reached now."""
     root = ctx.backups.offsite_root
     return {
@@ -254,7 +258,7 @@ async def offsite_status(principal: CanViewServer, ctx: Server):
 @router.put("/backups/offsite", response_model=OffsiteSaved)
 async def set_offsite(
     payload: OffsiteRequest, request: Request, principal: CanChangePcSettings, ctx: Server
-):
+) -> dict[str, Any]:
     """Choose (or clear) the folder for second copies. Existing backups are
     not copied by this; new ones are, and any one can be copied from the list."""
     value = ""
@@ -280,7 +284,9 @@ async def set_offsite(
 
 
 @router.post("/backups/{backup_id}/copy", response_model=BackupCopied)
-async def copy_backup(backup_id: int, request: Request, principal: CanCreateBackups, ctx: Server):
+async def copy_backup(
+    backup_id: int, request: Request, principal: CanCreateBackups, ctx: Server
+) -> dict[str, Any]:
     """Copy one backup off the PC now (again, if the last try failed)."""
     with audit_failure(ctx, request, "backup_copy", target=str(backup_id)):
         result = await ctx.backups.copy_again(backup_id, user=principal.user)

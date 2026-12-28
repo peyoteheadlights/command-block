@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Awaitable, Callable
 from functools import partial
 from itertools import zip_longest
 from typing import Any, Literal
@@ -12,6 +13,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 
 from ... import linkedpack, protection, roleplay_mods, suggestions
+from ...core import AgentCore, ServerContext
 from ...jobs import JobConflict
 from ...mods import copy as copy_module
 from ...mods import fit, live, sides, virustotal
@@ -101,7 +103,7 @@ global_router = APIRouter()
 
 
 @global_router.get("/mod-sides", response_model=ModSides)
-async def mod_sides(principal: CanViewServer, core: Core):
+async def mod_sides(principal: CanViewServer, core: Core) -> dict[str, Any]:
     """ "On all servers" on the Mods page: who needs each mod (Server,
     Players or Both) and on which servers, for the servers this account
     may see."""
@@ -110,7 +112,7 @@ async def mod_sides(principal: CanViewServer, core: Core):
 
 
 @router.get("/mods", response_model=ModList)
-async def list_mods(principal: CanViewServer, ctx: Server):
+async def list_mods(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     # Opening the Mods page asks Modrinth about a linked modpack, at most
     # once an hour and never for long (CurseForge waits for Check).
     try:
@@ -155,7 +157,7 @@ async def list_mods(principal: CanViewServer, ctx: Server):
 @router.post("/mods/side", response_model=ModSideChanged)
 async def set_mod_side(
     payload: ModSideRequest, request: Request, principal: CanManageMods, ctx: Server
-):
+) -> dict[str, Any]:
     """Server / Players / Both. Players moves the jar out of the mods
     folder into the player-only folder; leaving Players moves it back."""
     with audit_failure(ctx, request, "mod_side", target=payload.filename):
@@ -175,7 +177,7 @@ async def add_player_file(
     ctx: Server,
     file: UploadFile = File(...),
     confirm: bool = False,
-):
+) -> dict[str, Any]:
     """A mod, resource pack or shader pack for players only. The server
     never loads it; it's kept for the modpack."""
     data = await file.read(320 * 1024 * 1024)
@@ -199,7 +201,7 @@ async def add_player_file(
 @router.post("/mods/player-only/fetch", response_model=PlayerFileAdded)
 async def fetch_player_file(
     payload: ModFileRequest, request: Request, principal: CanManageMods, ctx: Server
-):
+) -> dict[str, Any]:
     """Get a missing player-only file again from Modrinth, by its hash."""
     with audit_failure(ctx, request, "mod_player_fetch", target=payload.filename):
         result = await ctx.mod_change(
@@ -217,7 +219,7 @@ async def player_only_options(
     request: Request,
     principal: CanChangeServerSettings,
     ctx: Server,
-):
+) -> dict[str, bool]:
     """Back up the player-only folder or not, and leave out the files
     Modrinth lists (got again by hash after a restore)."""
     result = sides.set_options(ctx, payload.backup, payload.skip_listed)
@@ -233,7 +235,7 @@ async def player_only_options(
 @router.post("/mods/player-only/remove", response_model=Ok)
 async def remove_player_file(
     payload: ModFileRequest, request: Request, principal: CanManageMods, ctx: Server
-):
+) -> dict[str, Any]:
     with audit_failure(ctx, request, "mod_player_remove", target=payload.filename):
         await ctx.mod_change(
             f"Removing {payload.filename} from Players",
@@ -245,7 +247,7 @@ async def remove_player_file(
 
 
 @router.post("/mods/fit/hide", response_model=Ok)
-async def hide_fit(request: Request, principal: CanManageMods, ctx: Server):
+async def hide_fit(request: Request, principal: CanManageMods, ctx: Server) -> dict[str, Any]:
     """Hide the "Still fit?" card until the next change checks again."""
     ctx.db.set_setting(fit.SETTING, None)
     audit(ctx, request, "mod_fit_hide")
@@ -260,7 +262,7 @@ async def search_mods(
     minecraft_version: str = "",
     limit: int = 20,
     offset: int = 0,
-):
+) -> dict[str, Any]:
     version = minecraft_version or ctx.server.mc_version or None
     mods = ctx.mods
     other: HangarClient | CurseForgeClient | None = (
@@ -317,7 +319,7 @@ async def side_by_side(searches: list[tuple[str, Any]], limit: int, offset: int)
 
 
 @router.get("/mods/project/{project}", response_model=ModProject)
-async def mod_project(project: str, principal: CanViewServer, ctx: Server):
+async def mod_project(project: str, principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     source, plain = split(project)
     if source not in ("modrinth", "hangar", "curseforge"):
         raise HTTPException(status_code=404, detail="That add-on source isn't known.")
@@ -332,7 +334,7 @@ async def mod_project(project: str, principal: CanViewServer, ctx: Server):
     }
 
 
-def may_change_running(principal: Principal, ctx, how: str | None) -> None:
+def may_change_running(principal: Principal, ctx: ServerContext, how: str | None) -> None:
     """ "Reload live" needs "Reload plugins"; "Install and restart" needs
     "Start and stop" as well as the mods permission the route asks for."""
     held = on_server(principal, ctx.server_id)
@@ -345,7 +347,7 @@ def may_change_running(principal: Principal, ctx, how: str | None) -> None:
 @router.post("/mods/install", response_model=ModInstalled)
 async def install_mod(
     payload: ModInstallRequest, request: Request, principal: CanManageMods, ctx: Server
-):
+) -> dict[str, Any]:
     may_change_running(principal, ctx, payload.how)
     if payload.how == "live" and payload.allow_replace:
         # Replacing a loaded jar needs it unloaded first, which Update does.
@@ -385,7 +387,7 @@ async def upload_mod(
     file: UploadFile = File(...),
     confirm: bool = False,
     how: Literal["live", "restart"] | None = None,
-):
+) -> dict[str, Any]:
     may_change_running(principal, ctx, how)
     data = await file.read(320 * 1024 * 1024)
     with audit_failure(ctx, request, "mod_upload", target=file.filename):
@@ -403,7 +405,9 @@ async def upload_mod(
 
 
 @router.post("/mods/link", response_model=ModLink)
-async def mod_link(payload: ModLinkRequest, principal: CanManageMods, ctx: Server):
+async def mod_link(
+    payload: ModLinkRequest, principal: CanManageMods, ctx: Server
+) -> dict[str, Any]:
     """What a pasted link offers: a GitHub release's files to pick from, or
     "download it in your browser". Nothing is downloaded."""
     with respond_as(400):
@@ -413,7 +417,7 @@ async def mod_link(payload: ModLinkRequest, principal: CanManageMods, ctx: Serve
 @router.post("/mods/link/add", response_model=ModUploaded)
 async def mod_link_add(
     payload: ModLinkAddRequest, request: Request, principal: CanManageMods, ctx: Server
-):
+) -> dict[str, Any]:
     may_change_running(principal, ctx, payload.how)
     with audit_failure(ctx, request, "mod_link_add", target=payload.version_id):
         result = await add_from_link(
@@ -429,7 +433,9 @@ async def mod_link_add(
 
 
 @router.post("/mods/needs-you/dismiss", response_model=Ok)
-async def dismiss_needs_you(payload: ModProjectRequest, principal: CanManageMods, ctx: Server):
+async def dismiss_needs_you(
+    payload: ModProjectRequest, principal: CanManageMods, ctx: Server
+) -> dict[str, Any]:
     """Take a mod off "Needs you" without adding it."""
     if not ctx.mods.done_needing(payload.project):
         raise HTTPException(status_code=404, detail="That mod isn't under Needs you.")
@@ -437,7 +443,7 @@ async def dismiss_needs_you(payload: ModProjectRequest, principal: CanManageMods
 
 
 @router.get("/mods/impact", response_model=ModImpact)
-async def mod_impact(filename: str, principal: CanViewServer, ctx: Server):
+async def mod_impact(filename: str, principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     with respond_as(404):
         impact = ctx.mods.removal_impact(filename)
     roleplay = roleplay_mods.removal_warning(ctx, impact["mod"]["mod_id"])
@@ -446,7 +452,9 @@ async def mod_impact(filename: str, principal: CanViewServer, ctx: Server):
     return impact
 
 
-async def without_roleplay(ctx, filename: str, change, user: str) -> Any:
+async def without_roleplay(
+    ctx: ServerContext, filename: str, change: Callable[[], Awaitable[Any]], user: str
+) -> Any:
     """Removes or turns off a mod, and turns off the Roleplay and Quests
     features that used it (their quests pause, their data folders stay)."""
     mod_id = ctx.mods.find(filename).mod_id
@@ -458,7 +466,7 @@ async def without_roleplay(ctx, filename: str, change, user: str) -> Any:
 @router.post("/mods/remove", response_model=ModRemoved)
 async def remove_mod(
     payload: ModFileChangeRequest, request: Request, principal: CanManageMods, ctx: Server
-):
+) -> dict[str, Any]:
     may_change_running(principal, ctx, payload.how)
     with audit_failure(ctx, request, "mod_remove", target=payload.filename):
         result = await ctx.mod_change(
@@ -480,7 +488,7 @@ async def remove_mod(
 @router.post("/mods/enable", response_model=ModChanged)
 async def enable_mod(
     payload: ModFileChangeRequest, request: Request, principal: CanManageMods, ctx: Server
-):
+) -> dict[str, Any]:
     may_change_running(principal, ctx, payload.how)
     result = await ctx.mod_change(
         f"Turning on {payload.filename}",
@@ -496,7 +504,7 @@ async def enable_mod(
 @router.post("/mods/disable", response_model=ModChanged)
 async def disable_mod(
     payload: ModFileChangeRequest, request: Request, principal: CanManageMods, ctx: Server
-):
+) -> dict[str, Any]:
     may_change_running(principal, ctx, payload.how)
     result = await ctx.mod_change(
         f"Turning off {payload.filename}",
@@ -515,7 +523,9 @@ async def disable_mod(
 
 
 @router.get("/mods/updates", response_model=ModUpdates)
-async def mod_updates(principal: CanViewServer, ctx: Server, refresh: bool = False):
+async def mod_updates(
+    principal: CanViewServer, ctx: Server, refresh: bool = False
+) -> dict[str, Any]:
     if refresh:
         await linkedpack.check_quietly(ctx, relay=True)
         updates = await ctx.mods.check_updates()
@@ -531,7 +541,7 @@ async def mod_updates(principal: CanViewServer, ctx: Server, refresh: bool = Fal
 @router.post("/mods/update", response_model=ModUpdated)
 async def update_mod(
     payload: ModUpdateChangeRequest, request: Request, principal: CanManageMods, ctx: Server
-):
+) -> dict[str, Any]:
     may_change_running(principal, ctx, payload.how)
     with respond_as(400), audit_failure(ctx, request, "mod_update", target=payload.filename):
         result = await ctx.mod_change(
@@ -548,7 +558,7 @@ async def update_mod(
 
 
 @router.get("/mods/update-all", response_model=UpdateAllPlan)
-async def update_all_plan(principal: CanViewServer, ctx: Server):
+async def update_all_plan(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     """What Update all would change: every mod or plugin with a newer
     version on Modrinth (turned-off ones marked), asked just now."""
     plan = await ctx.mods.update_plan()
@@ -558,7 +568,7 @@ async def update_all_plan(principal: CanViewServer, ctx: Server):
 @router.post("/mods/update-all", response_model=UpdateAllResult)
 async def update_all_mods(
     payload: UpdateAllRequest, request: Request, principal: CanManageMods, ctx: Server
-):
+) -> dict[str, Any]:
     """Update the ticked ones as one change: one backup first, and all of
     them put back from it if any update fails."""
     with respond_as(400), audit_failure(ctx, request, "mod_update_all"):
@@ -570,7 +580,9 @@ async def update_all_mods(
 
 
 @router.get("/suggestions", response_model=Suggestions)
-async def addon_suggestions(principal: CanViewServer, ctx: Server, technical: bool = False):
+async def addon_suggestions(
+    principal: CanViewServer, ctx: Server, technical: bool = False
+) -> dict[str, Any]:
     """Good to have, often used with your mods, speed-ups (only with a
     measured reason), For your players and the live map link. Checked
     against this server; nothing is installed here."""
@@ -586,7 +598,9 @@ def _may_change_mods(principal: Principal, server_id: str) -> bool:
     return True
 
 
-def _target(core, principal: Principal, ctx, server_id: str):
+def _target(
+    core: AgentCore, principal: Principal, ctx: ServerContext, server_id: str
+) -> ServerContext:
     target = core.servers.get(server_id)
     if target is None or target is ctx:
         raise HTTPException(status_code=404, detail="Pick another server to copy to.")
@@ -598,7 +612,7 @@ def _target(core, principal: Principal, ctx, server_id: str):
 
 
 @router.get("/mods/copy", response_model=CopyTargets)
-async def copy_targets(principal: CanManageMods, ctx: Server, core: Core):
+async def copy_targets(principal: CanManageMods, ctx: Server, core: Core) -> dict[str, Any]:
     """The servers this account may copy add-ons to: others with add-ons
     where it can change them too."""
     return {
@@ -613,7 +627,9 @@ async def copy_targets(principal: CanManageMods, ctx: Server, core: Core):
 
 
 @router.post("/mods/copy/check", response_model=CopyCheck)
-async def check_copy(payload: CopyAddonsRequest, principal: CanManageMods, ctx: Server, core: Core):
+async def check_copy(
+    payload: CopyAddonsRequest, principal: CanManageMods, ctx: Server, core: Core
+) -> dict[str, Any]:
     """What would come and what can't, and why. Changes nothing."""
     target = _target(core, principal, ctx, payload.target)
     with respond_as(400):
@@ -623,7 +639,7 @@ async def check_copy(payload: CopyAddonsRequest, principal: CanManageMods, ctx: 
 @router.post("/mods/copy", response_model=CopyDone)
 async def copy_addons(
     payload: CopyAddonsRequest, request: Request, principal: CanManageMods, ctx: Server, core: Core
-):
+) -> dict[str, Any]:
     """Copy the ticked add-ons and their settings to the other server, as
     one change there: one backup first, one Undo."""
     target = _target(core, principal, ctx, payload.target)
@@ -639,14 +655,14 @@ async def copy_addons(
 
 
 @router.get("/mods/versions/{mod_id}", response_model=ModVersions)
-async def mod_versions(mod_id: str, principal: CanViewServer, ctx: Server):
+async def mod_versions(mod_id: str, principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     return {"versions": ctx.mods.versions_for(mod_id)}
 
 
 @router.post("/mods/rollback", response_model=ModRolledBack)
 async def rollback_mod(
     payload: ModRollbackRequest, request: Request, principal: CanManageMods, ctx: Server
-):
+) -> dict[str, Any]:
     with audit_failure(ctx, request, "mod_rollback", target=payload.mod_id):
         result = await ctx.mod_change(
             f"Rolling back {payload.mod_id}",
@@ -658,18 +674,18 @@ async def rollback_mod(
 
 
 @router.get("/mods/history", response_model=ModHistory)
-async def mod_history(principal: CanViewServer, ctx: Server, limit: int = 100):
+async def mod_history(principal: CanViewServer, ctx: Server, limit: int = 100) -> dict[str, Any]:
     return {"history": ctx.mods.history(max(1, min(limit, 500)))}
 
 
 @router.get("/mods/scan", response_model=JarScanReport)
-async def jar_scan(principal: CanViewServer, ctx: Server):
+async def jar_scan(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     """The jar check's last results. Asks nothing."""
     return ctx.jarscan.report()
 
 
 @router.post("/mods/scan", response_model=JarScanReport)
-async def jar_scan_again(request: Request, principal: CanManageMods, ctx: Server):
+async def jar_scan_again(request: Request, principal: CanManageMods, ctx: Server) -> dict[str, Any]:
     """Check every jar again, looking each one up on Modrinth and CurseForge."""
     report = await ctx.jarscan.scan(everything=True)
     audit(ctx, request, "jar_scan")
@@ -679,7 +695,7 @@ async def jar_scan_again(request: Request, principal: CanManageMods, ctx: Server
 @router.post("/mods/scan/undo", response_model=JarScanUndone)
 async def jar_scan_undo(
     payload: JarScanUndoRequest, request: Request, principal: CanManageMods, ctx: Server
-):
+) -> dict[str, Any]:
     with audit_failure(ctx, request, "jar_scan_undo", target=payload.id):
         result = await ctx.mod_change(
             f"Putting back {payload.id}",
@@ -693,7 +709,7 @@ async def jar_scan_undo(
 @router.post("/mods/scan/changed", response_model=JarScanReport)
 async def jar_changed_ok(
     payload: JarChangedOkRequest, request: Request, principal: CanManageMods, ctx: Server
-):
+) -> dict[str, Any]:
     """ "That was me": clear the changed-outside warning of one jar, or all."""
     report = await ctx.jarscan.said_ok(payload.filename, principal.user)
     audit(ctx, request, "jar_changed_ok", target=payload.filename or "all")
@@ -701,7 +717,7 @@ async def jar_changed_ok(
 
 
 @router.get("/mods/deepscan", response_model=DeepScanReport)
-async def deep_scan(principal: CanViewServer, ctx: Server):
+async def deep_scan(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     """The deep scan's scanners and its last results."""
     return ctx.deepscan.status()
 
@@ -709,7 +725,7 @@ async def deep_scan(principal: CanViewServer, ctx: Server):
 @router.post("/mods/deepscan", response_model=DeepScanReport)
 async def deep_scan_start(
     payload: DeepScanRequest, request: Request, principal: CanDeepScan, ctx: Server
-):
+) -> dict[str, Any]:
     """Start a deep scan. It runs as a job; poll GET for the results."""
     target = payload.filename or payload.scope
     with audit_failure(ctx, request, "deep_scan", target=target):
@@ -723,7 +739,7 @@ async def deep_scan_start(
 @router.post("/mods/deepscan/quarantine", response_model=DeepScanReport)
 async def deep_scan_quarantine(
     payload: DeepScanQuarantineRequest, request: Request, principal: CanDeepScan, ctx: Server
-):
+) -> dict[str, Any]:
     """Move a file the deep scan listed into quarantine."""
     with audit_failure(ctx, request, "deep_scan_quarantine", target=payload.path):
         report = await ctx.mod_change(
@@ -747,7 +763,7 @@ VIRUSTOTAL_SAID = {
 @router.post("/mods/deepscan/virustotal", response_model=DeepScanReport)
 async def virustotal_key(
     payload: VirusTotalKeyRequest, request: Request, principal: CanDeepScan, ctx: Server
-):
+) -> dict[str, Any]:
     """Save the owner's own VirusTotal key, after one lookup shows it works.
     It is kept encrypted on the agent's PC and never sent back."""
     if not principal.is_owner:
@@ -769,7 +785,9 @@ async def virustotal_key(
 
 
 @router.delete("/mods/deepscan/virustotal", response_model=DeepScanReport)
-async def virustotal_key_remove(request: Request, principal: CanDeepScan, ctx: Server):
+async def virustotal_key_remove(
+    request: Request, principal: CanDeepScan, ctx: Server
+) -> dict[str, Any]:
     if not principal.is_owner:
         raise HTTPException(403, "Only the owner can remove the VirusTotal key.")
     ctx.deepscan.virustotal.remove_key()
@@ -780,7 +798,7 @@ async def virustotal_key_remove(request: Request, principal: CanDeepScan, ctx: S
 @router.post("/mods/scan/options", response_model=JarScanReport)
 async def jar_scan_options(
     payload: JarScanOptionsRequest, request: Request, principal: CanManageMods, ctx: Server
-):
+) -> dict[str, Any]:
     if payload.ask_first is not None and not principal.is_owner:
         raise HTTPException(403, "Only the owner can change Ask me first.")
     if payload.update_hold_days is not None and not principal.is_owner:
@@ -800,7 +818,7 @@ async def jar_scan_options(
 @router.post("/mods/deepscan/options", response_model=DeepScanReport)
 async def deep_scan_options(
     payload: DeepScanOptionsRequest, request: Request, principal: CanDeepScan, ctx: Server
-):
+) -> dict[str, Any]:
     """Deep scan before each start, and the daily or weekly deep scan."""
     _set_options(
         ctx,
@@ -814,7 +832,7 @@ async def deep_scan_options(
     return ctx.deepscan.status()
 
 
-def _set_options(ctx, **values) -> None:
+def _set_options(ctx: ServerContext, **values: Any) -> None:
     for key, value in values.items():
         if value is not None:
             ctx.config.set(f"mods.{key}", value)
@@ -822,7 +840,7 @@ def _set_options(ctx, **values) -> None:
 
 
 @router.get("/mods/dependencies", response_model=DependencyReport)
-async def mod_dependencies(principal: CanViewServer, ctx: Server):
+async def mod_dependencies(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     """Every declared dependency, with readable names, ranges and status."""
     report = ctx.mods.deps.analyse()
     try:
@@ -835,7 +853,7 @@ async def mod_dependencies(principal: CanViewServer, ctx: Server):
 @router.post("/mods/dependencies/plan", response_model=DependencyPlan)
 async def plan_dependencies(
     payload: DependencyInstallRequest, principal: CanViewServer, ctx: Server
-):
+) -> dict[str, Any]:
     """What would be downloaded, including dependencies of dependencies. Downloads nothing."""
     return await ctx.mods.deps.plan(payload.mod_ids)
 
@@ -843,7 +861,7 @@ async def plan_dependencies(
 @router.post("/mods/dependencies/install", response_model=DependencyInstall)
 async def install_dependencies(
     payload: DependencyInstallRequest, request: Request, principal: CanManageMods, ctx: Server
-):
+) -> dict[str, Any]:
     with audit_failure(ctx, request, "dependencies_install"):
         result = await ctx.mod_change(
             "Installing dependencies",
@@ -855,6 +873,6 @@ async def install_dependencies(
     return result
 
 
-@router.get("/mods/check", deprecated=True)
-async def mod_check(principal: CanViewServer, ctx: Server):
+@router.get("/mods/check", deprecated=True, response_model=None)
+async def mod_check(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     return ctx.mods.check_all()

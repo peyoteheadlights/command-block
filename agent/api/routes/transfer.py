@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 
 from ... import filebrowse, transfer
 from ...config import PROJECT_ROOT
+from ...jobs import JobHandle
 from ..deps import CanExportData, Core, audit
 from ..models import Open
 
@@ -55,7 +56,7 @@ TOKEN_RE = re.compile(transfer.TOKEN_RE_TEXT)
 
 
 @router.get("/export", response_model=ExportSizes)
-async def export_sizes(principal: CanExportData, core: Core):
+async def export_sizes(principal: CanExportData, core: Core) -> dict[str, Any]:
     """How big each part would be, measured from disk, before choosing."""
     return await asyncio.to_thread(transfer.estimate, core)
 
@@ -63,7 +64,7 @@ async def export_sizes(principal: CanExportData, core: Core):
 @router.post("/export", response_model=ExportStarted)
 async def start_export(
     payload: ExportRequest, request: Request, principal: CanExportData, core: Core
-):
+) -> dict[str, Any]:
     """Start writing the export file as a job. Its result has the token to
     download it with, or, with ``folder`` (picked with the PC folder picker),
     where on the PC it was saved: the phones never download it."""
@@ -98,7 +99,7 @@ async def start_export(
     else:
         target = exports / f"{token}.zip"
 
-    async def run(job) -> dict[str, Any]:
+    async def run(job: JobHandle) -> dict[str, Any]:
         if save_in is not None:
             # Left by an export the agent was stopped in the middle of.
             parts = save_in.glob("command-block-export-*.zip.*.part")
@@ -138,7 +139,7 @@ async def start_export(
 @router.get("/export/{token}")
 async def download_export(
     token: str, principal: CanExportData, core: Core, filename: str = "export.zip"
-):
+) -> FileResponse:
     path = transfer.folder(core.config) / f"{token}.zip"
     if not TOKEN_RE.match(token) or not path.is_file():
         raise HTTPException(status_code=404, detail="That file isn't there any more. Export again.")

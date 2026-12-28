@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
@@ -34,7 +34,7 @@ class DuplicateOptions(Open):
 
 
 @router.get("/duplicate", response_model=DuplicateOptions)
-async def duplicate_options(principal: CanManageServers, ctx: Server):
+async def duplicate_options(principal: CanManageServers, ctx: Server) -> dict[str, Any]:
     """A suggested name and folder for a copy of this server."""
     return duplicate_module.suggestion(ctx.core, ctx)
 
@@ -42,7 +42,7 @@ async def duplicate_options(principal: CanManageServers, ctx: Server):
 @router.post("/duplicate", response_model=DuplicateStarted)
 async def duplicate_server(
     payload: DuplicateRequest, request: Request, principal: CanManageServers, ctx: Server
-):
+) -> dict[str, Any]:
     """Start copying this server into a new one. Runs as a job; the new
     server appears on the list when the copy has been checked."""
     job = await duplicate_module.start_duplicate(

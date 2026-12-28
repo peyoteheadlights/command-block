@@ -65,7 +65,7 @@ class CleanupEmptied(Open):
 
 
 @router.get("/cleanup", response_model=CleanupList)
-async def cleanup_list(principal: CanViewServer, ctx: Server):
+async def cleanup_list(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     """What could go, with sizes. Measured now in a worker thread."""
     return await asyncio.to_thread(cleanup.scan, ctx)
 
@@ -73,7 +73,7 @@ async def cleanup_list(principal: CanViewServer, ctx: Server):
 @router.post("/cleanup", response_model=CleanupDone)
 async def cleanup_remove(
     payload: CleanupRequest, request: Request, principal: CanDeleteBackups, ctx: Server
-):
+) -> dict[str, Any]:
     """Move the picked items into the clean-up bin, as one batch Undo puts back."""
     with audit_failure(ctx, request, "cleanup"):
         result = await asyncio.to_thread(cleanup.remove, ctx, payload.paths, principal.user)
@@ -84,7 +84,7 @@ async def cleanup_remove(
 @router.post("/cleanup/undo", response_model=CleanupUndone)
 async def cleanup_undo(
     payload: CleanupBatchRequest, request: Request, principal: CanDeleteBackups, ctx: Server
-):
+) -> dict[str, Any]:
     with audit_failure(ctx, request, "cleanup_undo"):
         result = await asyncio.to_thread(cleanup.undo, ctx, payload.batch or "", principal.user)
     request.state.audited = True
@@ -94,7 +94,7 @@ async def cleanup_undo(
 @router.post("/cleanup/empty", response_model=CleanupEmptied)
 async def cleanup_empty(
     payload: CleanupBatchRequest, request: Request, principal: CanDeleteBackups, ctx: Server
-):
+) -> dict[str, Any]:
     """Empty one batch (or the whole bin, with no batch) for good."""
     with audit_failure(ctx, request, "cleanup_empty"):
         result = await asyncio.to_thread(cleanup.empty, ctx, payload.batch, principal.user)

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
@@ -62,7 +64,7 @@ class GuideAnswer(Open):
 
 
 @router.get("/guides", response_model=GuideList)
-async def list_guides(principal: CanViewServer, ctx: Server):
+async def list_guides(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     """The guides for this server's installed add-ons, each with the buttons
     this account may press."""
     return {"guides": guides.for_server(ctx, on_server(principal, ctx.server_id))}
@@ -76,7 +78,7 @@ async def press_button(
     request: Request,
     principal: CanViewServer,
     ctx: Server,
-):
+) -> dict[str, Any]:
     """Send one button's command. Each button needs its own permission
     (console, players or operators), checked here."""
     result = await guides.press(

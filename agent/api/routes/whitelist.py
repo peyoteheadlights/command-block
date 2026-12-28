@@ -11,6 +11,8 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
 from ... import whitelist
+from ...core import ServerContext
+from ...minecraft.playeractions import PendingAction
 from ..deps import CanManagePlayers, Server, audit
 from ..models import Open, PlayerAction
 
@@ -42,7 +44,7 @@ class WhitelistHelp(Open):
     action: PlayerAction | None = Field(None, description="The command an answer sent")
 
 
-def help_of(ctx, action=None) -> dict:
+def help_of(ctx: ServerContext, action: PendingAction | None = None) -> dict:
     return {
         **whitelist.state(ctx),
         "forms": ctx.core.whitelist.forms(ctx.server_id),
@@ -52,7 +54,7 @@ def help_of(ctx, action=None) -> dict:
 
 
 @router.get("", response_model=WhitelistHelp)
-async def whitelist_help(principal: CanManagePlayers, ctx: Server):
+async def whitelist_help(principal: CanManagePlayers, ctx: Server) -> dict[str, Any]:
     return help_of(ctx)
 
 
@@ -63,7 +65,7 @@ async def answer_form(
     request: Request,
     principal: CanManagePlayers,
     ctx: Server,
-):
+) -> dict[str, Any]:
     """Approve sends the whitelist command ("Sent" until the console says so)."""
     form, pending = await ctx.core.whitelist.answer(ctx, form_id, payload.answer == "approve")
     audit(ctx, request, "whitelist_request_" + payload.answer, target=form["name"])
@@ -77,7 +79,7 @@ async def answer_address(
     request: Request,
     principal: CanManagePlayers,
     ctx: Server,
-):
+) -> dict[str, Any]:
     """Allow adds the address to the IP whitelist add-on; Ignore stops asking."""
     found = ctx.core.whitelist
     pending = None
@@ -92,7 +94,7 @@ async def answer_address(
 @router.delete("/addresses/{address_id}", response_model=WhitelistHelp)
 async def remove_address(
     address_id: int, request: Request, principal: CanManagePlayers, ctx: Server
-):
+) -> dict[str, Any]:
     """Off the add-on's list (if it was allowed) and deleted."""
     await ctx.core.whitelist.drop(ctx, address_id)
     audit(ctx, request, "ip_remove", target=str(address_id))

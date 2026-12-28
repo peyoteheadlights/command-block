@@ -4,6 +4,7 @@ everything checked by agent/serverfiles.py."""
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
@@ -42,7 +43,7 @@ class ServerFileUploaded(Open):
 
 
 @router.get("/files", response_model=ServerFiles)
-async def server_files(principal: CanBrowseFiles, ctx: Server, path: str = ""):
+async def server_files(principal: CanBrowseFiles, ctx: Server, path: str = "") -> dict[str, Any]:
     """What's in one folder of the server's folder."""
     try:
         return await asyncio.to_thread(serverfiles.listing, ctx, path)
@@ -51,7 +52,9 @@ async def server_files(principal: CanBrowseFiles, ctx: Server, path: str = ""):
 
 
 @router.get("/files/download")
-async def download_server_file(path: str, request: Request, principal: CanBrowseFiles, ctx: Server):
+async def download_server_file(
+    path: str, request: Request, principal: CanBrowseFiles, ctx: Server
+) -> FileResponse:
     """One file from the server's folder, as it is (no JSON answer)."""
     try:
         found = await asyncio.to_thread(serverfiles.for_download, ctx, path)
@@ -68,7 +71,7 @@ async def upload_server_file(
     ctx: Server,
     path: str = "",
     file: UploadFile = File(...),
-):
+) -> dict[str, Any]:
     """Puts a file into a folder of the server's folder. Never replaces one."""
     data = await file.read(serverfiles.MAX_UPLOAD_BYTES + 1)
     try:

@@ -5,7 +5,7 @@ view"."""
 from __future__ import annotations
 
 import asyncio
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
@@ -74,7 +74,7 @@ class FarViewRebuilt(Open):
 
 
 @router.get("/far-view", response_model=FarView)
-async def far_view(principal: CanViewServer, ctx: Server):
+async def far_view(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     """Each choice with what it adds here, or why it can't."""
     return await farview.card(ctx, MODS_MANAGE in on_server(principal, ctx.server_id))
 
@@ -82,7 +82,7 @@ async def far_view(principal: CanViewServer, ctx: Server):
 @router.post("/far-view", response_model=FarViewChanged)
 async def far_view_choose(
     payload: FarViewChoiceRequest, request: Request, principal: CanManageMods, ctx: Server
-):
+) -> dict[str, Any]:
     """Turn far view off or to a choice: the mods it needs on the server
     and in Players only. The server has to be stopped."""
     result = await ctx.mod_change(
@@ -100,7 +100,7 @@ async def far_view_options(
     request: Request,
     principal: CanChangeServerSettings,
     ctx: Server,
-):
+) -> dict[str, Any]:
     await asyncio.to_thread(
         farview.set_options,
         ctx,
@@ -114,7 +114,9 @@ async def far_view_options(
 
 
 @router.post("/far-view/rebuild", response_model=FarViewRebuilt)
-async def far_view_rebuild(request: Request, principal: CanChangeServerSettings, ctx: Server):
+async def far_view_rebuild(
+    request: Request, principal: CanChangeServerSettings, ctx: Server
+) -> dict[str, Any]:
     """Delete the far-view data (it is built again from the world). The
     server has to be stopped."""
     result = await asyncio.to_thread(farview.rebuild, ctx, principal.user)

@@ -62,7 +62,7 @@ class ConfigFileSaved(Open):
 
 
 @router.get("/config-files", response_model=ConfigFileList)
-async def list_files(principal: CanManageMods, ctx: Server, addon: str = ""):
+async def list_files(principal: CanManageMods, ctx: Server, addon: str = "") -> dict[str, Any]:
     """One add-on's files (``addon`` = its jar's file name), or every other
     config file in the server folder."""
     if addon:
@@ -71,7 +71,7 @@ async def list_files(principal: CanManageMods, ctx: Server, addon: str = ""):
 
 
 @router.get("/config-files/file", response_model=ConfigFile)
-async def read_file(path: str, principal: CanManageMods, ctx: Server):
+async def read_file(path: str, principal: CanManageMods, ctx: Server) -> dict[str, Any]:
     """The file's text with its hidden values as ••••••."""
     return await asyncio.to_thread(configfiles.read, ctx, path)
 
@@ -79,7 +79,7 @@ async def read_file(path: str, principal: CanManageMods, ctx: Server):
 @router.post("/config-files/show", response_model=ConfigFile)
 async def show_hidden(
     payload: ConfigFileRequest, request: Request, principal: CanManageMods, ctx: Server
-):
+) -> dict[str, Any]:
     """The file with its hidden values in it. Each look is in the audit log."""
     result = await asyncio.to_thread(configfiles.read, ctx, payload.path, True)
     audit(ctx, request, "config_file_show", target=payload.path)
@@ -89,7 +89,7 @@ async def show_hidden(
 @router.post("/config-files/save", response_model=ConfigFileSaved)
 async def save_file(
     payload: ConfigFileSaveRequest, request: Request, principal: CanManageMods, ctx: Server
-):
+) -> dict[str, Any]:
     """Check the text as its format, back up the file, write it, read it
     back. One Undo."""
     result = await configfiles.save(

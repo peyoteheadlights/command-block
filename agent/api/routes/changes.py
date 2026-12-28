@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import time
+from typing import Any
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
+from ...core import ServerContext
 from ...worldundo import played_seconds
 from ..deps import CanRestoreBackups, CanViewServer, Server, audit
 from ..errors import audit_failure
@@ -54,13 +56,13 @@ class ChangeMoved(Open):
     job_id: str | None = None
 
 
-def _with_play(ctx, entries: list[dict], now: float) -> list[dict]:
+def _with_play(ctx: ServerContext, entries: list[dict], now: float) -> list[dict]:
     """What putting each one back would lose: the play since its backup."""
     return [{**e, "played_seconds": played_seconds(ctx, e["backup_at"], now)} for e in entries]
 
 
 @router.get("/changes", response_model=Changes)
-async def list_changes(principal: CanViewServer, ctx: Server):
+async def list_changes(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     now = time.time()
     return {
         "undo": _with_play(ctx, ctx.backups.changes.undo_stack(), now),
@@ -73,7 +75,7 @@ async def list_changes(principal: CanViewServer, ctx: Server):
 @router.post("/changes/undo", response_model=ChangeMoved)
 async def undo_change(
     payload: UndoRequest, request: Request, principal: CanRestoreBackups, ctx: Server
-):
+) -> dict[str, Any]:
     """Reverse the newest change. Pressing it again reverses the one before."""
     with audit_failure(ctx, request, "change_undo"):
         result = await ctx.backups.changes.undo(
@@ -86,7 +88,7 @@ async def undo_change(
 @router.post("/changes/redo", response_model=ChangeMoved)
 async def redo_change(
     payload: UndoRequest, request: Request, principal: CanRestoreBackups, ctx: Server
-):
+) -> dict[str, Any]:
     """Put back the change undone last."""
     with audit_failure(ctx, request, "change_redo"):
         result = await ctx.backups.changes.redo(

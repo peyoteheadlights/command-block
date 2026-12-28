@@ -8,10 +8,13 @@ not managed here at all: it is reset on the PC (installer/reset_password.py).
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ... import pairing
+from ...core import AgentCore
 from ...events import Event
 from ...security.auth import AccountError
 from ...security.permissions import (
@@ -154,7 +157,7 @@ class ModeratorRemoved(Open):
     removed: str
 
 
-def _servers(core, ids: list[str] | None) -> list[str] | None:
+def _servers(core: AgentCore, ids: list[str] | None) -> list[str] | None:
     if ids is None:
         return None
     unknown = [i for i in ids if i not in core.server_names()]
@@ -176,7 +179,7 @@ def _described(permissions: frozenset[str]) -> dict:
     return {"permissions": sorted(permissions), "level": level_of(permissions)}
 
 
-def _moderator(core, account: dict) -> dict:
+def _moderator(core: AgentCore, account: dict) -> dict:
     """One moderator as the owner's screens show them: what they may do on
     each server, and what new servers give them."""
     access = account.pop("access")
@@ -193,7 +196,7 @@ def _moderator(core, account: dict) -> dict:
 
 
 @router.get("/accounts", response_model=ModeratorList)
-async def list_accounts(principal: CanManageUsers, core: Core):
+async def list_accounts(principal: CanManageUsers, core: Core) -> dict[str, Any]:
     return {
         "owner": core.auth.owner_username,
         "helpers": [_moderator(core, account) for account in core.auth.accounts()],
@@ -205,7 +208,7 @@ async def list_accounts(principal: CanManageUsers, core: Core):
 @router.post("/accounts", response_model=ModeratorAdded)
 async def add_account(
     payload: AccountCreateRequest, request: Request, principal: CanManageUsers, core: Core
-):
+) -> dict[str, Any]:
     servers = _servers(core, payload.servers)
     given = _grant(payload.permissions) if payload.permissions is not None else None
     if given is not None and not given:
@@ -234,7 +237,7 @@ async def add_account(
     return {"ok": True, "username": account["username"], "invite": invite}
 
 
-def _invite_code(core, made: dict) -> dict:
+def _invite_code(core: AgentCore, made: dict) -> dict:
     code = pairing.invite_code(core.config, made["token"], made["username"])
     return {
         "ok": code["ok"],
@@ -254,7 +257,7 @@ async def new_invite(
     principal: CanManageUsers,
     core: Core,
     payload: InviteRequest | None = None,
-):
+) -> dict[str, Any]:
     """A new invite for a moderator who hasn't chosen a password, or, with
     ``forget_password``, for one who forgot theirs: that also signs them
     out everywhere. Older invites stop working."""
@@ -271,7 +274,9 @@ async def new_invite(
 
 
 @router.delete("/accounts/{username}/invite", response_model=Ok)
-async def cancel_invite(username: str, request: Request, principal: CanManageUsers, core: Core):
+async def cancel_invite(
+    username: str, request: Request, principal: CanManageUsers, core: Core
+) -> dict[str, Any]:
     with respond_as(404):
         core.auth.cancel_invite(username, by=principal.user)
     audit(core, request, "helper_invite_cancel", target=username)
@@ -285,7 +290,7 @@ async def change_account(
     request: Request,
     principal: CanManageUsers,
     core: Core,
-):
+) -> dict[str, Any]:
     """Change a moderator. Their next request already follows the change:
     nobody is signed out, except by a new password."""
     servers: list[str] | None | bool = False
@@ -331,7 +336,9 @@ async def change_account(
 
 
 @router.delete("/accounts/{username}", response_model=ModeratorRemoved)
-async def remove_account(username: str, request: Request, principal: CanManageUsers, core: Core):
+async def remove_account(
+    username: str, request: Request, principal: CanManageUsers, core: Core
+) -> dict[str, Any]:
     with respond_as(404):
         name = core.auth.delete_account(username, by=principal.user)
     audit(core, request, "helper_remove", target=name)

@@ -9,7 +9,8 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ... import colors, memory
-from ...config import SERVER_OVERRIDES, ConfigError
+from ...config import SERVER_OVERRIDES, Config, ConfigError, ServerConfig
+from ...core import ServerContext
 from ...events import Event
 from ...minecraft import cpu, java
 from ..deps import CanChangeServerSettings, CanViewSettings, Server, audit
@@ -166,7 +167,7 @@ SERVER_SETTABLE = (
 
 
 @router.get("/settings", response_model=ServerSettings)
-async def get_server_settings(principal: CanViewSettings, ctx: Server):
+async def get_server_settings(principal: CanViewSettings, ctx: Server) -> dict[str, Any]:
     return {
         "server_id": ctx.server_id,
         "server": ctx.config.server.to_dict(),
@@ -184,7 +185,7 @@ async def get_server_settings(principal: CanViewSettings, ctx: Server):
     }
 
 
-def _cpu_overview(ctx) -> dict:
+def _cpu_overview(ctx: ServerContext) -> dict:
     """What the CPU core picker needs: this PC's cores, whether limits work
     here, and which cores every other server is set to use."""
     supported, why = cpu.supported()
@@ -212,7 +213,7 @@ async def update_server_settings(  # noqa: C901
     request: Request,
     principal: CanChangeServerSettings,
     ctx: Server,
-):
+) -> dict[str, Any]:
     applied, rejected = {}, {}
     for key, value in payload.updates.items():
         if not any(key == p or key.startswith(p) for p in SERVER_SETTABLE):
@@ -309,7 +310,7 @@ async def update_server_settings(  # noqa: C901
     return result
 
 
-def _join_limits(value) -> dict | None:
+def _join_limits(value: Any) -> dict | None:
     from ...joinguard import LIMIT_KEYS
 
     if not isinstance(value, dict) or not set(value) <= set(LIMIT_KEYS):
@@ -321,7 +322,7 @@ def _join_limits(value) -> dict | None:
     return found if all(1 <= v <= 10000 for v in found.values()) else None
 
 
-def _where(ctx, key: str):
+def _where(ctx: ServerContext, key: str) -> Config | ServerConfig:
     """Where a setting is saved. With one server, its crash, backup and mod
     settings stay the app-wide ones (unless it already has its own), so a
     config.yaml with a single server: block keeps its shape."""
@@ -335,7 +336,7 @@ def _where(ctx, key: str):
 @router.put("/color", response_model=ColorSaved)
 async def set_color(
     payload: ServerColorRequest, request: Request, principal: CanChangeServerSettings, ctx: Server
-):
+) -> dict[str, Any]:
     """Set this server's color: a palette color or the person's own hex."""
     color = colors.normalise(payload.color)
     ctx.core.db.set_server_color(ctx.server_id, color)
@@ -347,7 +348,7 @@ async def set_color(
 @router.put("/group", response_model=ServerGroupSaved)
 async def set_group(
     payload: ServerGroupRequest, request: Request, principal: CanChangeServerSettings, ctx: Server
-):
+) -> dict[str, Any]:
     """The heading this server is under on All servers. Empty: no group."""
     group = " ".join(payload.group.split())  # one line, single spaces
     ctx.core.db.set_server_group(ctx.server_id, group)
@@ -358,7 +359,7 @@ async def set_group(
     return {"ok": True, "group": group}
 
 
-async def _announce_change(ctx, message: str) -> None:
+async def _announce_change(ctx: ServerContext, message: str) -> None:
     """Tells every open app to reload the server list (name, color)."""
     await ctx.bus.publish(
         Event(type="server_changed", message=message, data={"color": ctx.color, "name": ctx.name})
@@ -366,7 +367,7 @@ async def _announce_change(ctx, message: str) -> None:
 
 
 @router.get("/memory", response_model=MemoryOverview)
-async def get_memory(principal: CanViewSettings, ctx: Server):
+async def get_memory(principal: CanViewSettings, ctx: Server) -> dict[str, Any]:
     """The memory slider: the PC's measured total and this server's limit."""
     return memory.overview(ctx)
 
@@ -374,7 +375,7 @@ async def get_memory(principal: CanViewSettings, ctx: Server):
 @router.put("/memory", response_model=MemorySaved)
 async def set_memory(
     payload: MemoryRequest, request: Request, principal: CanChangeServerSettings, ctx: Server
-):
+) -> dict[str, Any]:
     """Set the -Xmx limit, leaving every other launch flag as it is. Takes
     effect the next time the server starts."""
     mb = memory.check_limit(ctx, payload.memory_mb)

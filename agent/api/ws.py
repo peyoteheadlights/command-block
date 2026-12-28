@@ -27,7 +27,8 @@ import time
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from ..events import OWNER_ONLY_EVENTS
+from ..core import ServerContext
+from ..events import OWNER_ONLY_EVENTS, Event
 from ..security.auth import AuthError
 from ..security.permissions import (
     CONSOLE_READ,
@@ -107,7 +108,7 @@ async def websocket_endpoint(ws: WebSocket) -> None:  # noqa: C901
         await ws.close(code=1008)
         return
 
-    def server_for(message: dict):
+    def server_for(message: dict) -> ServerContext | None:
         """The server a message is about; the first one this account may see
         if it names none (or names one it may not see)."""
         ctx = core.servers.get(str(message.get("server_id") or ""))
@@ -122,7 +123,7 @@ async def websocket_endpoint(ws: WebSocket) -> None:  # noqa: C901
     # oldest messages, and those must never push out another server's crash.
     watching = {"server_id": selected.server_id}
 
-    def accept(event) -> bool:
+    def accept(event: Event) -> bool:
         if event.server_id is not None and not can_see_server(who["principal"], event.server_id):
             return False  # a helper limited to other servers hears nothing of this one
         if event.type in OWNER_ONLY_EVENTS and not who["principal"].is_owner:

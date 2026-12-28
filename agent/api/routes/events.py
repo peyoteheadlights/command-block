@@ -10,6 +10,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
+from ...core import ServerContext
 from ...game_events import allowed_kinds
 from ..deps import CanManageQuests, Server, audit
 from ..models import Open, QuestReward
@@ -61,7 +62,7 @@ class EventsPage(Open):
     bot: bool = Field(description="The Discord bot is connected (events are answered there)")
 
 
-def page_of(ctx, changed: bool = True) -> dict:
+def page_of(ctx: ServerContext, changed: bool = True) -> dict:
     found, bot = ctx.core.game_events, ctx.core.discord
     if bot is not None and changed:
         bot.spawn(bot.update_events())  # Discord's posts follow the change
@@ -74,12 +75,14 @@ def page_of(ctx, changed: bool = True) -> dict:
 
 
 @router.get("/events", response_model=EventsPage)
-async def list_events(principal: CanManageQuests, ctx: Server):
+async def list_events(principal: CanManageQuests, ctx: Server) -> dict[str, Any]:
     return page_of(ctx, changed=False)
 
 
 @router.post("/events", response_model=EventsPage)
-async def make_event(payload: NewEvent, request: Request, principal: CanManageQuests, ctx: Server):
+async def make_event(
+    payload: NewEvent, request: Request, principal: CanManageQuests, ctx: Server
+) -> dict[str, Any]:
     """Rewards only from the templates (ADR 0004)."""
     rewards = await checked_rewards(ctx, payload.rewards)
     made = await ctx.core.game_events.make(
@@ -90,14 +93,16 @@ async def make_event(payload: NewEvent, request: Request, principal: CanManageQu
 
 
 @router.delete("/events/{event_id}", response_model=EventsPage)
-async def call_off(event_id: int, request: Request, principal: CanManageQuests, ctx: Server):
+async def call_off(
+    event_id: int, request: Request, principal: CanManageQuests, ctx: Server
+) -> dict[str, Any]:
     event = ctx.core.game_events.cancel(ctx.server_id, event_id)
     audit(ctx, request, "event_cancel", target=event["title"])
     return page_of(ctx)
 
 
 @router.post("/events/{event_id}/approve", response_model=EventsPage)
-async def approve(event_id: int, principal: CanManageQuests, ctx: Server):
+async def approve(event_id: int, principal: CanManageQuests, ctx: Server) -> dict[str, Any]:
     """The suggested list of an approval event is right: rewards go out."""
     ctx.core.game_events.approve(ctx, event_id, principal.user)
     return page_of(ctx)
@@ -106,21 +111,25 @@ async def approve(event_id: int, principal: CanManageQuests, ctx: Server):
 @router.put("/events/{event_id}/attendance/{discord_id}", response_model=EventsPage)
 async def fix_attendance(
     event_id: int, discord_id: str, payload: EventFix, principal: CanManageQuests, ctx: Server
-):
+) -> dict[str, Any]:
     """Tick or untick one member, up to 7 days after the end (audited)."""
     ctx.core.game_events.fix(ctx, event_id, discord_id, payload.attended, principal.user)
     return page_of(ctx)
 
 
 @router.post("/polls", response_model=EventsPage)
-async def make_poll(payload: NewPoll, request: Request, principal: CanManageQuests, ctx: Server):
+async def make_poll(
+    payload: NewPoll, request: Request, principal: CanManageQuests, ctx: Server
+) -> dict[str, Any]:
     made = await ctx.core.game_events.make_poll(ctx, payload.model_dump(), principal.user)
     audit(ctx, request, "poll_make", target=made["question"])
     return page_of(ctx)
 
 
 @router.delete("/polls/{poll_id}", response_model=EventsPage)
-async def close_poll(poll_id: int, request: Request, principal: CanManageQuests, ctx: Server):
+async def close_poll(
+    poll_id: int, request: Request, principal: CanManageQuests, ctx: Server
+) -> dict[str, Any]:
     """Closes it now; the result is posted."""
     poll = ctx.core.game_events.close_poll(ctx.server_id, poll_id)
     audit(ctx, request, "poll_close", target=poll["question"])

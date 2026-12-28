@@ -124,7 +124,7 @@ class JoinProtection(Open):
 
 
 @router.get("/protection", response_model=ProtectionCard)
-async def protection_card(principal: CanViewServer, ctx: Server):
+async def protection_card(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     """How this server is set up, read from its own files, with the fixes
     this account may use."""
     return await protection.card(ctx, on_server(principal, ctx.server_id))
@@ -133,7 +133,7 @@ async def protection_card(principal: CanViewServer, ctx: Server):
 @router.post("/protection/fix", response_model=ProtectionFixed)
 async def protection_fix(
     payload: ProtectionFixRequest, request: Request, principal: CanViewServer, ctx: Server
-):
+) -> dict[str, Any]:
     """One fix from the card. Each fix needs its own permission, checked here."""
     body = {"port": payload.port} if payload.port else {}
     result = await protection.fix(
@@ -144,7 +144,7 @@ async def protection_fix(
 
 
 @router.get("/anticheat", response_model=AntiCheat)
-async def anticheat_picker(principal: CanViewServer, ctx: Server):
+async def anticheat_picker(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     """The anti-cheat picker: free ones to install, paid ones to buy on the
     seller's site (a price read at most once a day), or your own jar.
     Installing goes through /mods/install
@@ -155,7 +155,7 @@ async def anticheat_picker(principal: CanViewServer, ctx: Server):
 
 # ---------------------------------------------------------------- Join protection
 @router.get("/join-protection", response_model=JoinProtection)
-async def join_protection(principal: CanChangeServerSettings, ctx: Server):
+async def join_protection(principal: CanChangeServerSettings, ctx: Server) -> dict[str, Any]:
     """What Join protection is doing, its block list and the name-to-address
     log (addresses masked). Turning it on and off is in Server settings."""
     hub = ctx.core.guard
@@ -166,7 +166,7 @@ async def join_protection(principal: CanChangeServerSettings, ctx: Server):
 @router.post("/join-protection/launch", response_model=Ok)
 async def start_launch(
     payload: JoinLaunchRequest, request: Request, principal: CanChangeServerSettings, ctx: Server
-):
+) -> dict[str, Any]:
     if not await asyncio.to_thread(joinguard.set_up, ctx):
         raise HTTPException(
             status_code=400,
@@ -179,7 +179,9 @@ async def start_launch(
 
 
 @router.delete("/join-protection/launch", response_model=Ok)
-async def end_launch(request: Request, principal: CanChangeServerSettings, ctx: Server):
+async def end_launch(
+    request: Request, principal: CanChangeServerSettings, ctx: Server
+) -> dict[str, Any]:
     await ctx.core.guard.end_launch(ctx)
     audit(ctx, request, "launch_mode_end")
     return {"ok": True}
@@ -193,7 +195,9 @@ def _address(text: str) -> str:
 
 
 @router.post("/join-protection/blocks", response_model=Ok)
-async def add_block(payload: JoinBlockRequest, principal: CanChangeServerSettings, ctx: Server):
+async def add_block(
+    payload: JoinBlockRequest, principal: CanChangeServerSettings, ctx: Server
+) -> dict[str, Any]:
     """A block the owner adds: it stays until removed."""
     address = _address(payload.address)
     await asyncio.to_thread(ctx.core.guard.block, ctx, address, principal.user)
@@ -201,7 +205,9 @@ async def add_block(payload: JoinBlockRequest, principal: CanChangeServerSetting
 
 
 @router.delete("/join-protection/blocks", response_model=Ok)
-async def remove_block(payload: JoinBlockRequest, principal: CanChangeServerSettings, ctx: Server):
+async def remove_block(
+    payload: JoinBlockRequest, principal: CanChangeServerSettings, ctx: Server
+) -> dict[str, Any]:
     address = _address(payload.address)
     await asyncio.to_thread(ctx.core.guard.unblock, ctx, address, principal.user)
     return {"ok": True}

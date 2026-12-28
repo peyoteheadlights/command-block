@@ -50,7 +50,7 @@ class SupportAsk(Open):
 
 
 @router.get("/help-bundle", response_model=HelpBundleList)
-async def help_bundle_contents(principal: CanMakeHelpFile, core: Core):
+async def help_bundle_contents(principal: CanMakeHelpFile, core: Core) -> dict[str, Any]:
     items = await asyncio.to_thread(helpbundle.plan, core.config)
     return {"files": [item.to_dict() for item in items]}
 
@@ -58,7 +58,7 @@ async def help_bundle_contents(principal: CanMakeHelpFile, core: Core):
 @router.post("/help-bundle", response_model=HelpBundleMade)
 async def make_help_bundle(
     payload: HelpBundleRequest, request: Request, principal: CanMakeHelpFile, core: Core
-):
+) -> dict[str, Any]:
     if not payload.confirm:
         raise HTTPException(status_code=400, detail="Look over the file list, then confirm.")
     token, target = helpbundle.new_target(core.config)
@@ -75,7 +75,7 @@ async def make_help_bundle(
 @router.get("/help-bundle/{token}")
 async def download_help_bundle(
     token: str, principal: CanMakeHelpFile, core: Core, filename: str = "help.zip"
-):
+) -> FileResponse:
     path = helpbundle.path_for(core.config, token)
     if path is None:
         raise HTTPException(
@@ -88,7 +88,7 @@ async def download_help_bundle(
 
 
 @router.get("/support-ask", response_model=SupportAsk)
-async def support_ask(principal: CanAnswerSupport, core: Core):
+async def support_ask(principal: CanAnswerSupport, core: Core) -> dict[str, Any]:
     # Reads every server's backups, mods and recommendations, so off the event loop.
     return await asyncio.to_thread(supportask.status, core)
 
@@ -96,7 +96,7 @@ async def support_ask(principal: CanAnswerSupport, core: Core):
 @router.post("/support-ask", response_model=SupportAsk)
 async def answer_support_ask(
     payload: SupportAskAnswer, request: Request, principal: CanAnswerSupport, core: Core
-):
+) -> dict[str, Any]:
     result = await asyncio.to_thread(supportask.answer, core, payload.answer)
     audit(core, request, "support_ask", target=payload.answer)
     return result

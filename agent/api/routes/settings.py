@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Sequence
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
@@ -11,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from ... import serveruser
 from ...config import ConfigError
+from ...core import ServerContext
 from ...events import Event
 from ...minecraft.java import jvm_args_problem
 from ...mods import store
@@ -127,7 +129,7 @@ SETTABLE_PREFIXES = (
 
 
 @router.get("/settings", response_model=SettingsView)
-async def get_settings(principal: CanChangePcSettings, core: Core):
+async def get_settings(principal: CanChangePcSettings, core: Core) -> dict[str, Any]:
     """The PC's own settings, the owner's alone. A moderator's screens read
     each server's settings (/api/servers/{id}/settings) instead."""
     usage = await asyncio.to_thread(store.for_config(core.db, core.config).usage)
@@ -146,7 +148,7 @@ async def get_settings(principal: CanChangePcSettings, core: Core):
 @router.put("/settings", response_model=SettingsSaved)
 async def update_settings(
     payload: SettingsRequest, request: Request, principal: CanChangePcSettings, core: Core
-):
+) -> dict[str, Any]:
     applied, rejected = {}, {}
     for key, value in payload.updates.items():
         if not any(key == p or key.startswith(p) for p in SETTABLE_PREFIXES):
@@ -190,7 +192,7 @@ _restarts: set[asyncio.Future] = set()
 
 
 @router.get("/settings/separate-windows-user", response_model=SeparateWindowsUser)
-async def separate_windows_user(principal: CanChangePcSettings, core: Core):
+async def separate_windows_user(principal: CanChangePcSettings, core: Core) -> dict[str, Any]:
     return await asyncio.to_thread(serveruser.status, core.config)
 
 
@@ -200,7 +202,7 @@ async def set_separate_windows_user(
     request: Request,
     principal: CanChangePcSettings,
     core: Core,
-):
+) -> dict[str, Any]:
     """Called by the desktop app after the installer made (Turn on, Repair)
     the account, and before it removes it (Turn off). Running servers
     restart, so they run as the account the setting now names."""
@@ -219,7 +221,7 @@ async def set_separate_windows_user(
         ) from exc
     audit(core, request, "separate_windows_user", detail="on" if payload.on else "off")
 
-    async def switch(ctx) -> None:
+    async def switch(ctx: ServerContext) -> None:
         # Restart first: a server's folder access is only taken away once
         # it runs as the owner again, never while it's writing its world.
         if ctx.server.running:
@@ -267,7 +269,7 @@ async def set_separate_windows_user(
     return {**await asyncio.to_thread(serveruser.status, core.config), "restarting": restarting}
 
 
-def _log_failures(servers, results) -> list[str]:
+def _log_failures(servers: Sequence[ServerContext], results: Sequence[object]) -> list[str]:
     failed = []
     for ctx, result in zip(servers, results, strict=True):
         if isinstance(result, BaseException):
@@ -279,7 +281,7 @@ def _log_failures(servers, results) -> list[str]:
 @router.post("/maintenance", response_model=MaintenanceSet)
 async def set_maintenance(
     payload: MaintenanceRequest, request: Request, principal: CanChangePcSettings, core: Core
-):
+) -> dict[str, Any]:
     result = core.set_maintenance(payload.enabled, user=principal.user)
     audit(core, request, "maintenance_mode", detail="on" if payload.enabled else "off")
     return {"ok": True, **result}
@@ -288,7 +290,7 @@ async def set_maintenance(
 @router.post("/notifications/test", response_model=TestAlert)
 async def test_notification(
     channel: str, request: Request, principal: CanChangePcSettings, core: Core
-):
+) -> dict[str, Any]:
     try:
         result = await core.notifier.test(channel)
     except ValueError as exc:
@@ -298,5 +300,7 @@ async def test_notification(
 
 
 @router.get("/notifications/history", response_model=AlertHistory)
-async def notification_history(principal: CanChangePcSettings, core: Core, limit: int = 50):
+async def notification_history(
+    principal: CanChangePcSettings, core: Core, limit: int = 50
+) -> dict[str, Any]:
     return {"history": core.notifier.history(max(1, min(limit, 200)))}

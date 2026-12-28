@@ -159,14 +159,14 @@ class WorldPacked(Open):
 
 
 @router.get("/world/timeline", response_model=WorldTimeline)
-async def world_timeline(principal: CanViewServer, ctx: Server):
+async def world_timeline(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     return worldundo.timeline(ctx)
 
 
 @router.post("/world/undo", response_model=Restored)
 async def world_undo(
     payload: WorldUndoRequest, request: Request, principal: CanRestoreBackups, ctx: Server
-):
+) -> dict[str, Any]:
     """Put the world back to one point on the timeline. A fresh backup of
     the world as it is now is always taken first, so this can be undone."""
     if not payload.confirm:
@@ -180,7 +180,7 @@ async def world_undo(
 
 
 @router.get("/getting-started", response_model=Checklist)
-async def getting_started(principal: CanViewServer, ctx: Server):
+async def getting_started(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     """The first-visit checklist, each item ticked from measured state."""
     return checklist.status(ctx)
 
@@ -188,7 +188,7 @@ async def getting_started(principal: CanViewServer, ctx: Server):
 @router.post("/getting-started/dismiss", response_model=Checklist)
 async def dismiss_getting_started(
     request: Request, principal: CanChangeServerSettings, ctx: Server
-):
+) -> dict[str, Any]:
     audit(ctx, request, "getting_started_dismiss")
     return checklist.dismiss(ctx)
 
@@ -196,7 +196,7 @@ async def dismiss_getting_started(
 @router.post("/world/import/upload", response_model=WorldRead)
 async def upload_world(
     request: Request, principal: CanReplaceWorld, ctx: Server, file: UploadFile = File(...)
-):
+) -> dict[str, Any]:
     """Upload a world zip and say what it is. Nothing changes until the
     import is confirmed."""
     if not (file.filename or "").lower().endswith(worldimport.UPLOAD_SUFFIXES):
@@ -224,7 +224,9 @@ async def upload_world(
 
 
 @router.post("/world/import/folder", response_model=WorldRead)
-async def pick_world_folder(payload: WorldFolderRequest, principal: CanReplaceWorld, ctx: Server):
+async def pick_world_folder(
+    payload: WorldFolderRequest, principal: CanReplaceWorld, ctx: Server
+) -> dict[str, Any]:
     """Read a world folder on the PC and say what it is."""
     info, path = await asyncio.to_thread(worldimport.inspect_folder, payload.path)
     token = worldimport.remember_folder(ctx.core, path)
@@ -232,7 +234,7 @@ async def pick_world_folder(payload: WorldFolderRequest, principal: CanReplaceWo
 
 
 @router.get("/world/saves", response_model=SavedWorlds)
-async def single_player_worlds(principal: CanReplaceWorld, ctx: Server):
+async def single_player_worlds(principal: CanReplaceWorld, ctx: Server) -> dict[str, Any]:
     """The worlds in single-player Minecraft's saves folder on this PC."""
     folder = await asyncio.to_thread(worldimport.saves_folder)
     worlds = await asyncio.to_thread(worldimport.saved_worlds)
@@ -242,7 +244,7 @@ async def single_player_worlds(principal: CanReplaceWorld, ctx: Server):
 @router.post("/world/import", response_model=WorldImported)
 async def import_world(
     payload: WorldImportRequest, request: Request, principal: CanReplaceWorld, ctx: Server
-):
+) -> dict[str, Any]:
     """Replace this server's world with the uploaded or picked one."""
     if not payload.confirm:
         raise HTTPException(
@@ -257,7 +259,7 @@ async def import_world(
 @router.post("/world/new-season", response_model=NewSeason)
 async def new_season(
     payload: NewSeasonRequest, request: Request, principal: CanReplaceWorld, ctx: Server
-):
+) -> dict[str, Any]:
     """A fresh world with the same settings, add-ons and whitelist. The old
     world is kept as a season backup the clean-up never deletes."""
     if not payload.confirm:
@@ -271,14 +273,16 @@ async def new_season(
 
 
 @router.delete("/world/import/{token}", response_model=Ok)
-async def forget_world(token: str, principal: CanReplaceWorld, ctx: Server):
+async def forget_world(token: str, principal: CanReplaceWorld, ctx: Server) -> dict[str, Any]:
     """Throw an uploaded world away without importing it."""
     worldimport.forget(ctx.core, token)
     return {"ok": True}
 
 
 @router.post("/world/download", response_model=WorldPacked)
-async def pack_world(request: Request, principal: CanDownloadBackups, ctx: Server):
+async def pack_world(
+    request: Request, principal: CanDownloadBackups, ctx: Server
+) -> dict[str, Any]:
     """Pack the world as a zip for single-player. Download it with the token."""
     result = await worldimport.prepare_download(ctx, user=principal.user)
     audit(ctx, request, "world_download")
@@ -288,7 +292,7 @@ async def pack_world(request: Request, principal: CanDownloadBackups, ctx: Serve
 @router.get("/world/download/{token}")
 async def download_world(
     token: str, principal: CanDownloadBackups, ctx: Server, filename: str = "world.zip"
-):
+) -> FileResponse:
     path = worldimport.download_path(ctx.core, token)
     safe = "".join(c for c in filename if c.isalnum() or c in " ._-").strip() or "world.zip"
     # A Bedrock world is a .mcworld, which Bedrock opens with a double-click.

@@ -4,6 +4,7 @@ internet" (agent/internet.py)."""
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from functools import partial
 from typing import Any, Literal
 
@@ -12,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from ... import internet, joininfo, playit, protection
 from ...config import ConfigError
+from ...core import AgentCore, ServerContext
 from ...security.auth import Principal
 from ..deps import (
     CanChangePcSettings,
@@ -217,7 +219,7 @@ class JoinInfo(Open):
 
 
 @router.get("/join", response_model=JoinInfo)
-async def how_to_join(principal: CanViewServer, ctx: Server):
+async def how_to_join(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     """The addresses and port friends type into Minecraft, read from this
     PC. Asking Tailscale runs its command, so not on the event loop."""
     return await asyncio.to_thread(joininfo.join_info, ctx)
@@ -229,14 +231,14 @@ def _owner(principal: Principal) -> None:
 
 
 @router.get("/internet", response_model=InternetReach)
-async def internet_status(principal: CanViewServer, ctx: Server):
+async def internet_status(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     return await asyncio.to_thread(internet.summary, ctx)
 
 
 @router.put("/internet", response_model=InternetReach)
 async def internet_switch(
     payload: InternetRequest, request: Request, principal: CanChangeServerSettings, ctx: Server
-):
+) -> dict[str, Any]:
     """On: the router opens the game ports now if the server runs, and on
     every start. Off: closed at once."""
     _owner(principal)
@@ -263,7 +265,7 @@ async def internet_switch(
     return await asyncio.to_thread(internet.summary, ctx)
 
 
-def _allow_mcsrvstat(ctx, payload: InternetTestRequest) -> None:
+def _allow_mcsrvstat(ctx: ServerContext, payload: InternetTestRequest) -> None:
     """The owner says yes once: the test sends the server's address there."""
     if payload.allow_mcsrvstat:
         ctx.core.db.set_setting(internet.MCSRVSTAT_OK, True)
@@ -274,7 +276,7 @@ def _allow_mcsrvstat(ctx, payload: InternetTestRequest) -> None:
 @router.post("/internet/test", response_model=InternetReach)
 async def internet_test(
     payload: InternetTestRequest, request: Request, principal: CanChangeServerSettings, ctx: Server
-):
+) -> dict[str, Any]:
     """Test from the internet through mcsrvstat.us. Asked once: it sends the
     server's internet address to that site (PRIVACY.md)."""
     _owner(principal)
@@ -291,7 +293,7 @@ async def internet_test(
 @router.post("/internet/phone-test", response_model=InternetReach)
 async def internet_phone_test(
     payload: PhoneTestRequest, principal: CanChangeServerSettings, ctx: Server
-):
+) -> dict[str, Any]:
     """The phone app pinged the internet address over mobile data (Wi-Fi off)."""
     internet.phone_test(ctx, payload.address, payload.port, payload.works)
     return await asyncio.to_thread(internet.summary, ctx)
@@ -299,7 +301,7 @@ async def internet_phone_test(
 
 # ---------------------------------------------------------------- playit.gg
 # One program for the whole PC; each server asks for its own tunnels.
-async def _playit(ctx, principal: Principal) -> dict:
+async def _playit(ctx: ServerContext, principal: Principal) -> dict:
     try:
         await ctx.core.playit.refresh()
     except TimeoutError:
@@ -314,7 +316,7 @@ async def _playit(ctx, principal: Principal) -> dict:
 
 
 @router.get("/playit", response_model=PlayitState)
-async def playit_status(principal: CanViewServer, ctx: Server):
+async def playit_status(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     return await _playit(ctx, principal)
 
 
@@ -324,7 +326,7 @@ async def playit_action(
     request: Request,
     principal: CanChangePcSettings,
     ctx: Server,
-):
+) -> dict[str, Any]:
     """use: link the installed program (or carry on if it is linked).
     reconnect: playit's own ``playit start``. stop: unlink it, its tunnels stop."""
     _owner(principal)
@@ -346,7 +348,7 @@ async def playit_action(
 @router.post("/playit-test", response_model=PlayitState)
 async def playit_test(
     payload: InternetTestRequest, request: Request, principal: CanChangeServerSettings, ctx: Server
-):
+) -> dict[str, Any]:
     """Test the tunnel from the internet through mcsrvstat.us (asked once, as above)."""
     _owner(principal)
     _allow_mcsrvstat(ctx, payload)
@@ -370,7 +372,7 @@ async def playit_test(
 @router.post("/playit-bedrock", response_model=PlayitState)
 async def playit_bedrock(
     payload: WaterdogRequest, request: Request, principal: CanChangeServerSettings, ctx: Server
-):
+) -> dict[str, Any]:
     """A plain Bedrock server goes behind WaterdogPE for playit's NetherNet
     tunnel: downloads WaterdogPE and the Companion's allow list plugin (the
     owner's click, house rule 2) and moves the server to the box's port."""
@@ -382,7 +384,9 @@ async def playit_bedrock(
 
 
 @router.delete("/playit-bedrock", response_model=PlayitState)
-async def playit_bedrock_off(request: Request, principal: CanChangeServerSettings, ctx: Server):
+async def playit_bedrock_off(
+    request: Request, principal: CanChangeServerSettings, ctx: Server
+) -> dict[str, Any]:
     """Back to the server's own port and allow list; WaterdogPE's folder goes."""
     _owner(principal)
     ctx.require_free()
@@ -393,11 +397,13 @@ async def playit_bedrock_off(request: Request, principal: CanChangeServerSetting
 
 # ---------------------------------------------------------------- DuckDNS and No-IP
 @global_router.get("/ddns", response_model=DdnsState)
-async def ddns_status(principal: CanViewServer, core: Core):
+async def ddns_status(principal: CanViewServer, core: Core) -> dict[str, Any]:
     return core.ddns.status()
 
 
-async def _ddns_save(core, request: Request, action: str, save):
+async def _ddns_save(
+    core: AgentCore, request: Request, action: str, save: Callable[[], Awaitable[dict[str, Any]]]
+) -> dict[str, Any]:
     found = await save()
     core.ddns.ensure_running()
     audit(core, request, action)
@@ -407,7 +413,7 @@ async def _ddns_save(core, request: Request, action: str, save):
 @global_router.put("/ddns/duckdns", response_model=DdnsState)
 async def ddns_duckdns(
     payload: DuckDnsRequest, request: Request, principal: CanChangePcSettings, core: Core
-):
+) -> dict[str, Any]:
     """Saved only after DuckDNS said OK to the name and token."""
     _owner(principal)
     save = partial(core.ddns.save_duckdns, payload.name, payload.token)
@@ -417,7 +423,7 @@ async def ddns_duckdns(
 @global_router.put("/ddns/noip", response_model=DdnsState)
 async def ddns_noip(
     payload: NoIpRequest, request: Request, principal: CanChangePcSettings, core: Core
-):
+) -> dict[str, Any]:
     """Saved only after No-IP said good (or nochg) to the name and sign-in."""
     _owner(principal)
     save = partial(core.ddns.save_noip, payload.name, payload.username, payload.password)
@@ -425,7 +431,7 @@ async def ddns_noip(
 
 
 @global_router.post("/ddns/noip/confirmed", response_model=DdnsState)
-async def ddns_noip_confirmed(principal: CanChangePcSettings, core: Core):
+async def ddns_noip_confirmed(principal: CanChangePcSettings, core: Core) -> dict[str, Any]:
     """The owner confirmed the name on noip.com: the 30 days start again."""
     _owner(principal)
     with respond_as(409):
@@ -433,7 +439,9 @@ async def ddns_noip_confirmed(principal: CanChangePcSettings, core: Core):
 
 
 @global_router.delete("/ddns/{kind}", response_model=DdnsState)
-async def ddns_remove(kind: str, request: Request, principal: CanChangePcSettings, core: Core):
+async def ddns_remove(
+    kind: str, request: Request, principal: CanChangePcSettings, core: Core
+) -> dict[str, Any]:
     """Forgets the name and its token or sign-in. The name stays on the site."""
     _owner(principal)
     if kind not in ("duckdns", "noip"):

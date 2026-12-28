@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 from fastapi import APIRouter
 from pydantic import Field
@@ -44,5 +45,5 @@ class FolderListing(Open):
 
 
 @router.get("/folders", response_model=FolderListing)
-async def browse_folders(principal: CanBrowseFiles, path: str = ""):
+async def browse_folders(principal: CanBrowseFiles, path: str = "") -> dict[str, Any]:
     return await asyncio.to_thread(filebrowse.listing, path or None)

@@ -95,7 +95,7 @@ class ServerIconSaved(Open):
 
 
 @router.get("/game-settings", response_model=GameSettings)
-async def get_game_settings(principal: CanViewSettings, ctx: Server):
+async def get_game_settings(principal: CanViewSettings, ctx: Server) -> dict[str, Any]:
     """What server.properties says for each known key, and the whole file."""
     return gamesettings.view(ctx)
 
@@ -103,7 +103,7 @@ async def get_game_settings(principal: CanViewSettings, ctx: Server):
 @router.put("/game-settings", response_model=GameSettingsSaved)
 async def save_game_settings(
     payload: GameSettingsRequest, request: Request, principal: CanChangeGameSettings, ctx: Server
-):
+) -> dict[str, Any]:
     """Change known keys. Every value is checked first; nothing is written
     unless all of them pass."""
     result = await gamesettings.save(ctx, updates=payload.values, user=principal.user)
@@ -114,7 +114,7 @@ async def save_game_settings(
 @router.put("/game-settings/raw", response_model=GameSettingsSaved)
 async def save_game_settings_raw(
     payload: GameSettingsRawRequest, request: Request, principal: CanChangeGameSettings, ctx: Server
-):
+) -> dict[str, Any]:
     """Replace the whole file with text typed in Technical mode. The known
     keys in it are still checked like the form's."""
     result = await gamesettings.save(ctx, raw_text=payload.text, user=principal.user)
@@ -123,7 +123,7 @@ async def save_game_settings_raw(
 
 
 @router.get("/server-icon", response_model=ServerIcon)
-async def get_server_icon(principal: CanViewSettings, ctx: Server):
+async def get_server_icon(principal: CanViewSettings, ctx: Server) -> dict[str, Any]:
     """The server's server-icon.png in base64, or null when it has none."""
     path = gamesettings.icon_path(ctx)
     return {"png": base64.b64encode(path.read_bytes()).decode() if path else None}
@@ -132,7 +132,7 @@ async def get_server_icon(principal: CanViewSettings, ctx: Server):
 @router.put("/server-icon", response_model=ServerIconSaved)
 async def save_server_icon(
     payload: ServerIconRequest, request: Request, principal: CanChangeGameSettings, ctx: Server
-):
+) -> dict[str, Any]:
     """A new icon: a 64 x 64 PNG, already resized by the app."""
     try:
         data = base64.b64decode(payload.png, validate=True)
@@ -144,14 +144,16 @@ async def save_server_icon(
 
 
 @router.delete("/server-icon", response_model=ServerIconSaved)
-async def remove_server_icon(request: Request, principal: CanChangeGameSettings, ctx: Server):
+async def remove_server_icon(
+    request: Request, principal: CanChangeGameSettings, ctx: Server
+) -> dict[str, Any]:
     result = await gamesettings.save_icon(ctx, None, user=principal.user)
     audit(ctx, request, "server_icon", detail="removed")
     return result
 
 
 @router.get("/gamerules", response_model=GameRules)
-async def get_game_rules(principal: CanViewSettings, ctx: Server):
+async def get_game_rules(principal: CanViewSettings, ctx: Server) -> dict[str, Any]:
     """Every game rule as the running server says it is. Stopped: none."""
     running = ctx.server.state.value == "ONLINE"
     rules = await gamerules.read(ctx) if running else []
@@ -161,7 +163,7 @@ async def get_game_rules(principal: CanViewSettings, ctx: Server):
 @router.put("/gamerules", response_model=GameRulesSaved)
 async def save_game_rules(
     payload: GameRulesRequest, request: Request, principal: CanChangeGameSettings, ctx: Server
-):
+) -> dict[str, Any]:
     """Change rules (or apply a preset) on the running server. They change
     at once; the answer is read back from the server."""
     wanted = dict(payload.rules)

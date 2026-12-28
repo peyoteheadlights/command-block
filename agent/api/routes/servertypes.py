@@ -8,12 +8,14 @@ change itself, rolling it back, and the Bedrock crossplay switch.
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
 from ... import bringin as bringin_module
 from ... import consolefriends, gamesettings, servertypes
 from ... import crossplay as crossplay_module
+from ...core import AgentCore, ServerContext
 from ...security.auth import Principal
 from ...security.permissions import (
     SERVERS_MANAGE,
@@ -77,7 +79,7 @@ router = APIRouter()
 
 # ---------------------------------------------------------------- the types
 @global_router.get("/server-types", response_model=ServerTypes)
-async def list_types(principal: CanViewServer):
+async def list_types(principal: CanViewServer) -> dict[str, Any]:
     """Every server type with its capabilities. The comparison
     table is generated from this, so it cannot drift from what the app does."""
     return {
@@ -90,7 +92,7 @@ async def list_types(principal: CanViewServer):
 @global_router.get("/server-types/recommend", response_model=TypeAdvice)
 async def recommend_types(
     goal: str, principal: CanViewServer, loaders: str = "", technical: bool = False
-):
+) -> dict[str, Any]:
     """Which types fit what someone wants (vanilla, plugins or mods), for
     the New server picker. ``loaders``: the loaders every picked mod
     supports, comma separated (Modrinth's names)."""
@@ -102,13 +104,13 @@ async def recommend_types(
 
 
 @global_router.get("/server-types/{type_id}/versions", response_model=TypeVersions)
-async def type_versions(type_id: str, principal: CanViewServer):
+async def type_versions(type_id: str, principal: CanViewServer) -> dict[str, Any]:
     """The Minecraft versions this type offers, from its official source."""
     return await versions_module.report(servertypes.get(type_id).id)
 
 
 @global_router.get("/new-server/options", response_model=NewServerOptions)
-async def new_server_options(principal: CanManageServers, core: Core):
+async def new_server_options(principal: CanManageServers, core: Core) -> dict[str, Any]:
     """What the New server panel needs before anything is chosen."""
     return await create_module.options(core, principal.user)
 
@@ -116,7 +118,7 @@ async def new_server_options(principal: CanManageServers, core: Core):
 @global_router.post("/new-server", response_model=ServerCreated)
 async def create_server(
     payload: CreateServerRequest, request: Request, principal: CanManageServers, core: Core
-):
+) -> dict[str, Any]:
     """Create a brand-new server: folder, settings, download and set-up.
     Minecraft is not started; the person presses Start themselves."""
     result = await create_module.create_server(
@@ -141,7 +143,7 @@ async def create_server(
 @global_router.post("/new-server/custom-jar", response_model=ServerCreated)
 async def create_custom_server(
     payload: CustomServerRequest, principal: CanManageServers, core: Core
-):
+) -> dict[str, Any]:
     """A new server that runs the owner's own jar (owner only: no moderator
     can hold SERVERS_MANAGE). The app never checks or updates it."""
     result = await custom_module.create_custom(
@@ -163,7 +165,7 @@ async def create_custom_server(
 @global_router.post("/bring-in/read", response_model=BringInFound)
 async def read_server_to_bring_in(
     payload: BringInReadRequest, principal: CanManageServers, core: Core
-):
+) -> dict[str, Any]:
     """What a server folder or zip on this PC holds. Nothing is copied or
     changed, and nothing in it is run."""
     found = await asyncio.to_thread(bringin_module.inspect, core, payload.path)
@@ -171,7 +173,9 @@ async def read_server_to_bring_in(
 
 
 @global_router.post("/bring-in", response_model=DuplicateStarted)
-async def bring_server_in(payload: BringInRequest, principal: CanManageServers, core: Core):
+async def bring_server_in(
+    payload: BringInRequest, principal: CanManageServers, core: Core
+) -> dict[str, Any]:
     """Copy a server folder or zip into a new folder and add it, as a job.
     The original is never changed."""
     job = await bringin_module.bring_in(
@@ -188,14 +192,18 @@ async def bring_server_in(payload: BringInRequest, principal: CanManageServers, 
 
 
 @global_router.post("/bring-back/read", response_model=BackupFolderServers)
-async def read_backup_folder(payload: BackupFolderRequest, principal: CanManageServers, core: Core):
+async def read_backup_folder(
+    payload: BackupFolderRequest, principal: CanManageServers, core: Core
+) -> dict[str, Any]:
     """The servers whose off-PC copies are in a folder. Only read."""
     found = await asyncio.to_thread(bringin_module.backup_folder, core, payload.folder)
     return {"servers": found}
 
 
 @global_router.post("/bring-back", response_model=DuplicateStarted)
-async def bring_server_back(payload: BringBackRequest, principal: CanManageServers, core: Core):
+async def bring_server_back(
+    payload: BringBackRequest, principal: CanManageServers, core: Core
+) -> dict[str, Any]:
     """Rebuild one server from its newest off-PC copy, as a job. The backup
     folder is never changed."""
     job = await bringin_module.bring_back(
@@ -212,7 +220,7 @@ async def bring_server_back(payload: BringBackRequest, principal: CanManageServe
 
 
 # ---------------------------------------------------------------- Bedrock
-def _terms(core) -> dict:
+def _terms(core: AgentCore) -> dict:
     record = bedrock_module.terms(core.db) or {}
     return {
         "accepted": bool(record),
@@ -224,7 +232,7 @@ def _terms(core) -> dict:
 
 
 @global_router.get("/bedrock/terms", deprecated=True, response_model=BedrockTerms)
-async def bedrock_terms(principal: CanViewServer, core: Core):
+async def bedrock_terms(principal: CanViewServer, core: Core) -> dict[str, Any]:
     """Whether Mojang's EULA and Privacy Policy were accepted. The Bedrock
     server is never downloaded before they are."""
     return _terms(core)
@@ -233,7 +241,7 @@ async def bedrock_terms(principal: CanViewServer, core: Core):
 @global_router.post("/bedrock/terms", deprecated=True, response_model=BedrockTerms)
 async def accept_bedrock_terms(
     payload: BedrockTermsRequest, request: Request, principal: CanManageServers, core: Core
-):
+) -> dict[str, Any]:
     """Record that the person ticked the box accepting Mojang's EULA and
     Privacy Policy. Only ever sent from their own tick."""
     if not payload.accepted:
@@ -243,7 +251,7 @@ async def accept_bedrock_terms(
 
 
 @global_router.get("/bedrock/versions", deprecated=True, response_model=BedrockVersions)
-async def bedrock_kept_versions(principal: CanViewServer):
+async def bedrock_kept_versions(principal: CanViewServer) -> dict[str, Any]:
     """The Bedrock versions this app downloaded and kept."""
     kept = await asyncio.to_thread(bedrock_module.kept_versions)
     return {"kept": kept, "folder": str(bedrock_module.kept_root())}
@@ -251,7 +259,7 @@ async def bedrock_kept_versions(principal: CanViewServer):
 
 # ---------------------------------------------------- one server's version
 @router.get("/version", response_model=ServerVersion)
-async def current_version(principal: CanViewServer, ctx: Server):
+async def current_version(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     """This server's type and version, as observed, plus what a change kept."""
     status = ctx.server.status()
     server_type = ctx.config.server_type
@@ -285,7 +293,9 @@ async def current_version(principal: CanViewServer, ctx: Server):
 
 
 @router.post("/version/preflight", response_model=VersionPreflight)
-async def version_preflight(payload: VersionChangeRequest, principal: CanViewServer, ctx: Server):
+async def version_preflight(
+    payload: VersionChangeRequest, principal: CanViewServer, ctx: Server
+) -> dict[str, Any]:
     """What a change would do, in plain words, before anything happens."""
     return await install_module.preflight(
         ctx,
@@ -298,7 +308,7 @@ async def version_preflight(payload: VersionChangeRequest, principal: CanViewSer
 @router.post("/version", response_model=VersionChanged)
 async def change_version(
     payload: VersionChangeRequest, request: Request, principal: CanChangeServerSettings, ctx: Server
-):
+) -> dict[str, Any]:
     """Change this server's version, or its type. Stops the server, takes a
     verified backup, installs, checks, and keeps the old files to go back to."""
     if not payload.confirm:
@@ -332,7 +342,9 @@ async def change_version(
 
 
 @router.post("/version/roll-back", response_model=VersionRolledBack)
-async def roll_back_version(request: Request, principal: CanChangeServerSettings, ctx: Server):
+async def roll_back_version(
+    request: Request, principal: CanChangeServerSettings, ctx: Server
+) -> dict[str, Any]:
     """Put the version that was there before the last change back."""
     result = await install_module.roll_back(ctx, user=principal.user)
     audit(ctx, request, "version_rollback")
@@ -341,7 +353,9 @@ async def roll_back_version(request: Request, principal: CanChangeServerSettings
 
 # ---------------------------------------------- Change server type (owner only)
 @router.get("/type-change", response_model=TypeChangeOptions)
-async def type_change_options(principal: CanManageServers, ctx: Server, technical: bool = False):
+async def type_change_options(
+    principal: CanManageServers, ctx: Server, technical: bool = False
+) -> dict[str, Any]:
     """The types this server can change to, and the version the change keeps."""
     return {
         **change_module.options(ctx, technical),
@@ -352,7 +366,7 @@ async def type_change_options(principal: CanManageServers, ctx: Server, technica
 @router.post("/type-change/preflight", response_model=VersionPreflight)
 async def type_change_preflight(
     payload: TypeChangeRequest, principal: CanManageServers, ctx: Server
-):
+) -> dict[str, Any]:
     """What comes along and what doesn't, before anything changes."""
     return await change_module.plan(ctx, payload.type, payload.technical)
 
@@ -360,7 +374,7 @@ async def type_change_preflight(
 @router.post("/type-change", response_model=VersionChanged)
 async def change_type(
     payload: TypeChangeRequest, request: Request, principal: CanManageServers, ctx: Server
-):
+) -> dict[str, Any]:
     """Change server type: a backup first, the version kept, Roll back after."""
     if not payload.confirm:
         raise HTTPException(
@@ -379,7 +393,7 @@ async def change_type(
 
 
 @router.get("/type-change/similar", response_model=SimilarAddons)
-async def similar_addons(principal: CanManageServers, ctx: Server):
+async def similar_addons(principal: CanManageServers, ctx: Server) -> dict[str, Any]:
     """After a type change: the same add-ons for the new type, then the notes
     file's look-alikes. Only offered; nothing is added here."""
     return await change_module.similar(ctx)
@@ -388,7 +402,7 @@ async def similar_addons(principal: CanManageServers, ctx: Server):
 @router.post("/type-change/copy", response_model=ServerCreated)
 async def copy_to_other_edition(
     payload: ConvertRequest, request: Request, principal: CanManageServers, ctx: Server
-):
+) -> dict[str, Any]:
     """A new server of the other edition from a copy of this world (Chunker).
     The original isn't changed."""
     result = await chunker_module.convert(
@@ -407,7 +421,9 @@ async def copy_to_other_edition(
 
 
 @router.post("/eula", response_model=EulaAccepted)
-async def accept_eula(request: Request, principal: CanChangeServerSettings, ctx: Server):
+async def accept_eula(
+    request: Request, principal: CanChangeServerSettings, ctx: Server
+) -> dict[str, Any]:
     """Record that the person accepted Minecraft's rules for this server.
     Only ever called from their own tick: nothing accepts them for them."""
     if not ctx.config.server_dir_configured:
@@ -421,7 +437,7 @@ async def accept_eula(request: Request, principal: CanChangeServerSettings, ctx:
 @router.post("/custom-jar", response_model=VersionChanged)
 async def replace_custom_jar(
     payload: ReplaceJarRequest, request: Request, principal: CanManageServers, ctx: Server
-):
+) -> dict[str, Any]:
     """Put a new version of the owner's own jar in place, with a backup and
     one Undo. Owner only."""
     result = await custom_module.replace_jar(ctx, payload.jar, user=principal.user)
@@ -430,7 +446,9 @@ async def replace_custom_jar(
 
 
 @router.post("/game-settings/vanilla-spawns", response_model=GameSettingsSaved)
-async def use_vanilla_spawns(request: Request, principal: CanChangeGameSettings, ctx: Server):
+async def use_vanilla_spawns(
+    request: Request, principal: CanChangeGameSettings, ctx: Server
+) -> dict[str, Any]:
     """Paper and its forks: the fixed spawn settings that keep vanilla farms
     working, as a safe change with one Undo."""
     result = await gamesettings.use_vanilla_spawns(ctx, user=principal.user)
@@ -440,12 +458,12 @@ async def use_vanilla_spawns(request: Request, principal: CanChangeGameSettings,
 
 # ---------------------------------------------------------------- crossplay
 @router.get("/crossplay", response_model=Crossplay)
-async def crossplay_status(principal: CanViewServer, ctx: Server):
+async def crossplay_status(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     """Whether Bedrock players can join, the port they use, and what differs."""
     return await _crossplay(ctx, principal)
 
 
-async def _crossplay(ctx, principal: Principal) -> dict:
+async def _crossplay(ctx: ServerContext, principal: Principal) -> dict:
     status = crossplay_module.status(ctx)
     port = ctx.core.ports.bedrock_port_of(ctx)
     return {
@@ -463,7 +481,7 @@ async def _crossplay(ctx, principal: Principal) -> dict:
 @router.put("/crossplay", response_model=CrossplaySaved)
 async def set_crossplay(
     payload: CrossplayRequest, request: Request, principal: CanChangeServerSettings, ctx: Server
-):
+) -> dict[str, Any]:
     """Turn "Let Bedrock players join" on or off."""
     if payload.enabled:
         result = await crossplay_module.enable(ctx, payload.port, user=principal.user)
@@ -479,7 +497,7 @@ async def set_console_friends(
     request: Request,
     principal: CanChangeServerSettings,
     ctx: Server,
-):
+) -> dict[str, Any]:
     """Let console friends join: the MCXboxBroadcast add-on (the owner's
     click after the risks, house rule 2). Off deletes it and its sign-in."""
     if not principal.is_owner:

@@ -9,6 +9,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from ...core import ServerContext
 from ..deps import CanManagePlayers, Server, audit
 from ..models import Open
 
@@ -27,7 +28,7 @@ class DiscordLinks(Open):
     reads_chat: bool
 
 
-def links_of(ctx) -> dict:
+def links_of(ctx: ServerContext) -> dict:
     from ...levels import all_xp, standing
 
     links = ctx.core.links
@@ -49,12 +50,14 @@ def links_of(ctx) -> dict:
 
 
 @router.get("", response_model=DiscordLinks)
-async def list_links(principal: CanManagePlayers, ctx: Server):
+async def list_links(principal: CanManagePlayers, ctx: Server) -> dict[str, Any]:
     return links_of(ctx)
 
 
 @router.delete("/{uuid}", response_model=DiscordLinks)
-async def remove_link(uuid: str, request: Request, principal: CanManagePlayers, ctx: Server):
+async def remove_link(
+    uuid: str, request: Request, principal: CanManagePlayers, ctx: Server
+) -> dict[str, Any]:
     found = next((r for r in ctx.core.links.of_server(ctx.server_id) if r["uuid"] == uuid), None)
     if found is None:
         raise HTTPException(status_code=404, detail="That account isn't linked here.")
@@ -70,7 +73,7 @@ async def answer_request(
     request: Request,
     principal: CanManagePlayers,
     ctx: Server,
-):
+) -> dict[str, Any]:
     links = ctx.core.links
     player = None
     if payload.answer == "approve":

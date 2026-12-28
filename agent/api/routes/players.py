@@ -121,7 +121,7 @@ OPERATOR_ACTIONS = ("op", "deop")
 
 
 @router.get("/players", response_model=Players)
-async def players(principal: CanViewServer, ctx: Server):
+async def players(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     return {
         "online": ctx.players.online(),
         "online_count": ctx.players.online_count(),
@@ -147,14 +147,14 @@ async def players(principal: CanViewServer, ctx: Server):
 
 
 @router.get("/players/hours", response_model=PlayerHours)
-async def player_hours(principal: CanViewServer, ctx: Server):
+async def player_hours(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     """Players online by hour of the day over 4 weeks, and the quietest hour
     (for restart and backup times). Hours never measured are null."""
     return playerhours.profile(ctx.core.db, ctx.server_id)
 
 
 @router.get("/players/{name}/stats", response_model=PlayerStats)
-async def player_stats(name: str, principal: CanViewServer, ctx: Server):
+async def player_stats(name: str, principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     """What /stats shows: from the world's stats files with the time they
     were saved, or (Bedrock) what the console showed."""
     from ...stats import player_stats as read
@@ -165,17 +165,17 @@ async def player_stats(name: str, principal: CanViewServer, ctx: Server):
     return found
 
 
-@router.get("/players/sessions", deprecated=True)
+@router.get("/players/sessions", deprecated=True, response_model=None)
 async def player_sessions(
     principal: CanReadConsole, ctx: Server, username: str = "", limit: int = 100
-):
+) -> dict[str, Any]:
     return {"sessions": ctx.players.sessions(username or None, max(1, min(limit, 500)))}
 
 
 @router.post("/players/actions", response_model=PlayerActionResult)
 async def player_action(
     payload: PlayerActionRequest, request: Request, principal: CanManagePlayers, ctx: Server
-):
+) -> dict[str, Any]:
     """Send whitelist, op, kick, ban or unban for one player. The answer is
     "sent"; it becomes "done" once the server's console confirms it."""
     if payload.action in OPERATOR_ACTIONS:
@@ -188,7 +188,9 @@ async def player_action(
 
 
 @router.get("/players/actions/{action_id}", response_model=PlayerActionStatus)
-async def player_action_status(action_id: str, principal: CanViewServer, ctx: Server):
+async def player_action_status(
+    action_id: str, principal: CanViewServer, ctx: Server
+) -> dict[str, Any]:
     """Whether the server has confirmed an action yet."""
     pending = ctx.player_actions.get(action_id)
     if pending is None:

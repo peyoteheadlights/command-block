@@ -40,14 +40,14 @@ class StoreKey(BaseModel):
 
 
 @router.get("/store", response_model=StoreView)
-async def store_tab(principal: CanManageServers, ctx: Server):
+async def store_tab(principal: CanManageServers, ctx: Server) -> dict[str, Any]:
     return store.view(ctx)
 
 
 @router.post("/store/connect", response_model=StoreView)
 async def connect_store(
     payload: StoreKey, request: Request, principal: CanManageServers, ctx: Server
-):
+) -> dict[str, Any]:
     """Check the secret key with Tebex, then install the plugin and
     LuckPerms and make the Store ranks (backup first, one Undo)."""
     result = await store.connect(ctx, payload.key, principal.user)
@@ -56,7 +56,7 @@ async def connect_store(
 
 
 @router.post("/store/check", response_model=StoreChecked)
-async def check_store(request: Request, principal: CanManageServers, ctx: Server):
+async def check_store(request: Request, principal: CanManageServers, ctx: Server) -> dict[str, Any]:
     result = await store.check_store(ctx)
     audit(ctx, request, "store_check")
     return result
