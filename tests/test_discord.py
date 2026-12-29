@@ -655,5 +655,10 @@ def test_the_bots_name_and_picture(agent, fake):
     assert put("not base64!").json()["detail"] == "That picture couldn't be read."
     assert put(base64.b64encode(b"GIF89a").decode()).json()["detail"].startswith("Use a PNG")
     assert len(sent()) == before
+    png = b"\x89PNG\r\n\x1a\n".ljust(8 * 1024 * 1024, b"\0")
+    assert put(base64.b64encode(png + b"\0").decode()).json()["detail"].startswith("Use a picture")
+    assert len(sent()) == before
+    assert put(base64.b64encode(png).decode()).status_code == 200
+    before = len(sent())
     assert put("logo").status_code == 200
     assert len(sent()) == before + 1 and sent()[-1][2]["username"] == "Blocky"
