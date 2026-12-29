@@ -15,7 +15,7 @@ Signing in: on start the extension prints a microsoft.com/link page and a
 code to the console. ``heard()`` picks them up so the apps can show them
 (owner only: whoever types the code first links their own account). The
 sign-in it keeps (cache.json in its folder) is deleted when it's turned
-off, and backups leave it out (agent/backups/manager.py).
+off, and backups leave it out (agent/backups/archive.py).
 """
 
 from __future__ import annotations
