@@ -33,7 +33,7 @@ def test_java_is_told_how_many_cores_it_has():
 
 def test_the_launch_command_carries_the_core_count(tmp_path):
     cfg = build_config(tmp_path, **{"server.raw_command": None, "server.cpu_cores": [0]})
-    command = MinecraftServer(cfg, EventBus()).build_command()
+    command = MinecraftServer(cfg, EventBus()).launch.build_command()
     assert "-XX:ActiveProcessorCount=1" in command
     assert command.index("-XX:ActiveProcessorCount=1") < command.index("-jar")
 
@@ -47,7 +47,7 @@ def test_a_nonsense_core_list_stops_startup(tmp_path, bad):
 def test_cores_this_pc_does_not_have_block_the_start(tmp_path):
     count = cpu.logical_cores()
     cfg = build_config(tmp_path, **{"server.cpu_cores": [0, count + 3]})
-    pre = MinecraftServer(cfg, EventBus()).preflight()
+    pre = MinecraftServer(cfg, EventBus()).launch.preflight()
     assert not pre.ok
     assert f"This PC has {count} cores" in " ".join(pre.problems)
 

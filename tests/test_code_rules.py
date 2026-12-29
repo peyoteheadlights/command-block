@@ -90,7 +90,6 @@ def test_routes_hold_no_database_queries():
 # --------------------------------------------------------------- file size
 MOST_LINES = 1000
 LONG_FILES = {
-    "agent/minecraft/process.py",
     "desktop/gear.py",
     "desktop/mods.py",
     "desktop/new_server.py",

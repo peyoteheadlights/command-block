@@ -363,7 +363,7 @@ async def preflight(
     else:
         await java_for(minecraft)
         if ctx.server.java_info is None:
-            await asyncio.to_thread(ctx.server.detect_java)
+            await asyncio.to_thread(ctx.server.launch.detect_java)
         java_info = ctx.server.java_info
         java = (
             check_compatibility(java_info, minecraft)
@@ -738,7 +738,7 @@ async def roll_back(ctx: ServerContext, user: str = "system") -> dict[str, Any]:
         ctx.config.set("server.custom_jar", bool(previous.get("custom_jar")))
         if previous_type.content_folder:
             ctx.config.set("mods.directory", previous_type.content_folder)
-        problem = ctx.server.launch_problem()
+        problem = ctx.server.launch.launch_problem()
         if problem:
             return False, problem
         return True, f"{previous_type.name} is back in place"

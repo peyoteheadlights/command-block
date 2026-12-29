@@ -266,7 +266,7 @@ async def test_a_failed_watchdog_restart_is_alerted(core, monkeypatch):
 async def test_a_manual_start_after_a_crash_wins_over_the_countdown(core):
     ctx = await online(core)  # someone pressed Start right after a crash
     core.config.set("monitor.auto_restart", True)
-    await ctx.server._maybe_auto_restart()  # the crash's restart task runs late
+    await ctx.server.restarts.after_crash()  # the crash's restart task runs late
     assert ctx.server.state.value == "ONLINE"
     assert ctx.server.restart_at is None
 

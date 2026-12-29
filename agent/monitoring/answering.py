@@ -304,7 +304,7 @@ class AnswerWatch:
     async def fix(self) -> str:
         """Backup, then restart, when automatic restart is on. Says what it did."""
         ctx, server = self.ctx, self.ctx.server
-        why = server.may_restart_by_itself()
+        why = server.restarts.may_restart_by_itself()
         if why:
             return why
         if self.recent_fixes() >= MAX_FIXES:
@@ -324,7 +324,7 @@ class AnswerWatch:
                 "server by itself. Press Restart to restart it anyway."
             )
         # The backup can take minutes: look again before acting on it.
-        if server.state.value != "ONLINE" or server.may_restart_by_itself():
+        if server.state.value != "ONLINE" or server.restarts.may_restart_by_itself():
             return (
                 "The server was stopped or changed while the backup ran, so the app "
                 "didn't restart it."

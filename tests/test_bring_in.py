@@ -276,7 +276,7 @@ async def test_a_server_being_brought_in_cant_start_until_it_is_in(core, tmp_pat
     real = BackupManager.create
 
     async def create(self, *args, **kwargs):
-        seen.append(self.server.preflight().problems)
+        seen.append(self.server.launch.preflight().problems)
         return await real(self, *args, **kwargs)
 
     monkeypatch.setattr(BackupManager, "create", create)
@@ -285,7 +285,7 @@ async def test_a_server_being_brought_in_cant_start_until_it_is_in(core, tmp_pat
     )
     assert (await finish(core, job)).state == SUCCEEDED
     assert "Bringing in Old SMP" in seen[0][0]
-    assert core.get_server("old-smp").server.preflight().problems == []
+    assert core.get_server("old-smp").server.launch.preflight().problems == []
 
 
 async def test_a_failed_bring_in_keeps_the_folder_of_a_server_it_cant_take_off(

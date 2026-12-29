@@ -372,7 +372,7 @@ class ServerContext:
                 )
             )
         # `java -version` can take seconds on a cold disk; don't block the loop.
-        await asyncio.to_thread(self.server.detect_java)
+        await asyncio.to_thread(self.server.launch.detect_java)
         if self.server.state.value == "OFFLINE":
             # Nothing is running, so "nobody is online" is a verified fact.
             # Sessions the last agent left open end when it was last alive,

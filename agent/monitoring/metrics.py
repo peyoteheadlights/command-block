@@ -337,7 +337,7 @@ class MetricsMonitor:
             )
         checks.append(
             health.recent_crashes(
-                self.server.recent_crash_count(), self.config.monitor.crash_window_minutes
+                self.server.restarts.recent_crash_count(), self.config.monitor.crash_window_minutes
             )
         )
         return {

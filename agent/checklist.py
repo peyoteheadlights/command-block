@@ -25,7 +25,7 @@ STATE_KEY = "getting_started"
 def _server_ready(ctx: ServerContext) -> dict[str, Any]:
     """Done once this server could actually be launched: its folder is
     there and its software (a jar, or Forge's start file) is in place."""
-    problem = ctx.server.launch_problem()
+    problem = ctx.server.launch.launch_problem()
     return {
         "id": "server_ready",
         "done": problem is None,

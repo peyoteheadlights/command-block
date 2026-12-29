@@ -125,9 +125,9 @@ def test_the_launch_command_is_mojangs_program_and_nothing_else(tmp_path):
     view = config.for_server("bedrock")
     view.set("server.raw_command", [])
     server = MinecraftServer(view, EventBus())
-    command = server.build_command()
+    command = server.launch.build_command()
     assert command == [str(view.server_dir / "bedrock_server.exe")]
-    assert server.launch_problem() is None
+    assert server.launch.launch_problem() is None
 
 
 @pytest.mark.parametrize("name", ["cmd.exe", "../bedrock_server.exe", "x/bedrock_server.exe"])
@@ -137,7 +137,7 @@ def test_another_program_name_is_refused(tmp_path, name):
     view = build_bedrock_config(tmp_path).for_server("bedrock")
     view.set("server.raw_command", [])
     view.set("server.jar", name)
-    problem = MinecraftServer(view, EventBus()).launch_problem()
+    problem = MinecraftServer(view, EventBus()).launch.launch_problem()
     assert problem and "wasn't started" in problem
 
 

@@ -111,7 +111,7 @@ async def test_after_a_power_cut_mid_restore_the_old_world_is_put_back(
     monkeypatch.undo()
 
     server, bus = _restarted(config)
-    assert "didn't finish" in " ".join(server.preflight().problems)
+    assert "didn't finish" in " ".join(server.launch.preflight().problems)
     seen = []
     bus.subscribe(seen.append)
     await safechange.recover(server)
@@ -135,7 +135,7 @@ async def test_a_power_cut_put_back_that_fails_keeps_the_server_from_starting(
 
     server, _ = _restarted(config)
     await safechange.recover(server)
-    problems = " ".join(server.preflight().problems)
+    problems = " ".join(server.launch.preflight().problems)
     assert "didn't finish" in problems and "safety-" in problems
     monkeypatch.undo()
 
@@ -143,7 +143,7 @@ async def test_a_power_cut_put_back_that_fails_keeps_the_server_from_starting(
     restarted = BackupManager(config, EventBus(), server.db, server)
     await restarted.restore(created["id"], user="tester")
     assert safechange.unfinished(server.db) is None
-    assert "didn't finish" not in " ".join(server.preflight().problems)
+    assert "didn't finish" not in " ".join(server.launch.preflight().problems)
 
 
 async def test_a_failed_put_back_at_runtime_keeps_the_server_from_starting(
@@ -154,7 +154,7 @@ async def test_a_failed_put_back_at_runtime_keeps_the_server_from_starting(
     _no_put_back(monkeypatch)
     with pytest.raises(BackupError):
         await backups.restore(created["id"], user="tester")
-    assert "didn't finish" in " ".join(backups.server.preflight().problems)
+    assert "didn't finish" in " ".join(backups.server.launch.preflight().problems)
 
 
 async def test_other_changes_wait_while_one_is_left_unfinished(backups, config, monkeypatch):
@@ -363,7 +363,7 @@ async def test_start_waits_for_a_backup_that_runs_without_a_job(core):
     ctx = core.get_server("survival")
     ctx.backups._running = True
     try:
-        assert "Backing up" in " ".join(ctx.server.preflight().problems)
+        assert "Backing up" in " ".join(ctx.server.launch.preflight().problems)
     finally:
         ctx.backups._running = False
 

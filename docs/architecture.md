@@ -251,7 +251,9 @@ agent/
                        the zip file itself (archive.py), copying a running
                        Bedrock world (hold.py) and second copies (offsite.py)
   database/            the tables (migrations.py) and reading them (db.py)
-  minecraft/           state, process, console, commands, chat, analyzer, crash,
+  minecraft/           state, process, launch (start command and checks), autorestart
+                       (after a crash), pidfile, ending (why a server stopped),
+                       console, commands, chat, analyzer, crash,
                        properties (server.properties reader/writer that keeps
                        comments and unknown keys), playeractions (the player
                        buttons and the console answers that confirm them)

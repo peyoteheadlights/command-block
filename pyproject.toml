@@ -156,7 +156,9 @@ disable_error_code = ["attr-defined"]
 # Every function here says what it takes and returns. Add to the list, never take off it.
 module = ["agent.api.*", "agent.backups.*", "agent.config", "agent.core",
     "agent.database.*",
-    "agent.discord.*", "agent.joining.*", "agent.modpack", "agent.modpackread",
+    "agent.discord.*", "agent.joining.*",
+    "agent.minecraft.autorestart", "agent.minecraft.ending", "agent.minecraft.launch",
+    "agent.minecraft.pidfile", "agent.minecraft.process", "agent.modpack", "agent.modpackread",
     "agent.mods.installer", "agent.mods.manager", "agent.mods.rules", "agent.mods.updates", "agent.quests.*",
     "agent.security.auth.*", "agent.servercontext", "agent.settings"]
 disallow_untyped_defs = true

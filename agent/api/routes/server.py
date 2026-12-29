@@ -320,9 +320,9 @@ async def server_info(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     return {
         "server": status,
         "java": ctx.server.java_info.to_dict() if ctx.server.java_info else None,
-        "java_compatibility": ctx.server.java_compatibility(),
-        "preflight": ctx.server.preflight().to_dict(),
-        "command": ctx.server.build_command(),
+        "java_compatibility": ctx.server.launch.java_compatibility(),
+        "preflight": ctx.server.launch.preflight().to_dict(),
+        "command": ctx.server.launch.build_command(),
         "storage": storage,
         "machine": {
             "os": f"{platform.system()} {platform.release()}",
@@ -377,7 +377,7 @@ def _can_start(ctx: ServerContext) -> None:
             "An automatic restart is already scheduled. "
             "Use Restart Now to start immediately, or Cancel to stay stopped.",
         )
-    pre = ctx.server.preflight()
+    pre = ctx.server.launch.preflight()
     if not pre.ok:
         raise HTTPException(409, "; ".join(pre.problems))
 
@@ -584,7 +584,7 @@ async def server_diagnosis(principal: CanDiagnoseServer, ctx: Server) -> dict[st
 async def restart_now(request: Request, principal: CanControlServer, ctx: Server) -> dict[str, Any]:
     """Skip the automatic-restart countdown and start immediately."""
     with audit_failure(ctx, request, "restart_now", result="refused"):
-        await ctx.server.restart_now(actor=principal.user)
+        await ctx.server.restarts.restart_now(actor=principal.user)
     audit(ctx, request, "restart_now")
     return {
         "result": "REQUESTED",
@@ -599,7 +599,7 @@ async def cancel_restart(
 ) -> dict[str, Any]:
     """Stop the automatic-restart countdown. The server stays stopped."""
     with audit_failure(ctx, request, "cancel_restart", result="refused"):
-        await ctx.server.cancel_pending_restart(actor=principal.user)
+        await ctx.server.restarts.cancel_pending_restart(actor=principal.user)
     audit(ctx, request, "cancel_restart")
     return {
         "result": "VERIFIED",
@@ -612,7 +612,7 @@ async def cancel_restart(
 async def clear_crash_block(
     request: Request, principal: CanControlServer, ctx: Server
 ) -> dict[str, Any]:
-    ctx.server.clear_crash_block()
+    ctx.server.restarts.clear_crash_block()
     audit(ctx, request, "clear_crash_block")
     return {"ok": True, "auto_restart_blocked": ctx.server.auto_restart_blocked}
 

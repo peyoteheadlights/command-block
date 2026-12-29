@@ -214,7 +214,7 @@ RUNS_CODE = (
     "-Djava.system.class.loader",
 )
 # Flags that change what gets launched. The app builds that part itself
-# (agent/minecraft/process.py build_command).
+# (agent/minecraft/launch.py build_command).
 LAUNCH_FLAGS = (
     "-jar",
     "-cp",

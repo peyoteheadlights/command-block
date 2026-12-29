@@ -171,7 +171,7 @@ async def test_the_server_cannot_start_while_a_change_holds_it(core):
     await run_safe_change(ctx.server, ctx.backups, SafeChange(title="Restoring x", change=change))
     assert refused and "Restoring x" in refused[0]
     assert ctx.server.held_by is None  # released afterwards
-    assert not any("Restoring" in p for p in ctx.server.preflight().problems)
+    assert not any("Restoring" in p for p in ctx.server.launch.preflight().problems)
 
 
 async def test_a_failed_change_releases_the_server(core):

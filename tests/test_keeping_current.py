@@ -216,8 +216,8 @@ async def test_picking_a_version_reads_the_java_mojang_asks_for(core):
     ctx = core.servers["survival"]
     ctx.server.java_info = java.JavaInfo(version_major=21)
     ctx.server.mc_version = MC
-    assert ctx.server.java_compatibility()["verdict"] == "incompatible"
-    assert ctx.server.java_compatibility()["required"] == 22
+    assert ctx.server.launch.java_compatibility()["verdict"] == "incompatible"
+    assert ctx.server.launch.java_compatibility()["required"] == 22
 
 
 async def test_snapshots_get_their_java_from_mojang(core):

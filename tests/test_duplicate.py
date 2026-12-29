@@ -242,7 +242,7 @@ async def test_a_stopped_source_cant_be_started_while_it_is_copied(core, tmp_pat
 
     def copy_and_look(*args, **kwargs):
         # Part way through the copy: starting the source must be refused.
-        seen.append(source.server.preflight().problems)
+        seen.append(source.server.launch.preflight().problems)
         return real(*args, **kwargs)
 
     monkeypatch.setattr(duplicate, "_copy_files", copy_and_look)

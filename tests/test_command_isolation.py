@@ -137,7 +137,7 @@ def test_launch_arguments_come_only_from_configuration(config):
     """Nothing an API caller controls can enter the launch command."""
     bus = EventBus()
     server = MinecraftServer(config, bus)
-    command = server.build_command()
+    command = server.launch.build_command()
     assert isinstance(command, list)
     assert all(isinstance(part, str) for part in command)
     from agent.api.routes import SETTABLE_PREFIXES
@@ -250,7 +250,7 @@ async def test_user_restarts_do_not_count_towards_the_crash_limit(config):
     for _ in range(4):
         await server.restart(actor="tester")
         assert await server.wait_online(timeout=20)
-    assert server.recent_crash_count() == 0
+    assert server.restarts.recent_crash_count() == 0
     assert server.auto_restart_blocked is False
     await server.stop()
 
@@ -277,7 +277,7 @@ async def test_five_crashes_stop_automatic_restarts(make_config):
             if server.auto_restart_blocked:
                 break
         assert server.auto_restart_blocked is True
-        assert server.recent_crash_count() >= 5
+        assert server.restarts.recent_crash_count() >= 5
         assert "crash_loop" in events
         # and it stays stopped rather than trying again
         assert events.count("crash_loop") >= 1
@@ -439,18 +439,18 @@ def test_a_bedrock_server_is_launched_as_one_fixed_path(tmp_path):
     docs/security.md: its full path inside the server folder, no arguments,
     no shell, and only by Mojang's own file name."""
     from agent.events import EventBus
-    from agent.minecraft.process import EXE_NAMES
+    from agent.minecraft.launch import EXE_NAMES
 
     from .conftest import build_bedrock_config
 
     view = build_bedrock_config(tmp_path).for_server("bedrock")
     view.set("server.raw_command", [])
     server = MinecraftServer(view, EventBus())
-    assert server.build_command() == [str(view.server_dir / "bedrock_server.exe")]
+    assert server.launch.build_command() == [str(view.server_dir / "bedrock_server.exe")]
     assert EXE_NAMES == {"bedrock_server.exe", "bedrock_server"}
     for name in ("powershell.exe", "..\\bedrock_server.exe", "C:/Windows/notepad.exe"):
         view.set("server.jar", name)
-        assert server.launch_problem(), name
+        assert server.launch.launch_problem(), name
 
 
 def test_the_bedrock_exception_is_documented():

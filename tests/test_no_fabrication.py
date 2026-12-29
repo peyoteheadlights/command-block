@@ -506,7 +506,7 @@ def test_starting_with_an_unset_folder_explains_what_to_do(tmp_path):
     server = MinecraftServer(
         Config(_deep_merge(DEFAULTS, {"paths": {"data_dir": str(tmp_path)}})), EventBus()
     )
-    result = server.preflight()
+    result = server.launch.preflight()
     assert result.ok is False
     assert "server.directory" in result.problems[0]
 
