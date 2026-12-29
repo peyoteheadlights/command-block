@@ -20,6 +20,7 @@ off, and backups leave it out (agent/backups/archive.py).
 
 from __future__ import annotations
 
+import asyncio
 import re
 import shutil
 from pathlib import Path
@@ -105,7 +106,7 @@ async def turn_off(ctx: ServerContext) -> None:
     where = folder(ctx)
     if where:
         (where / JAR).unlink(missing_ok=True)
-        shutil.rmtree(where / FOLDER, ignore_errors=True)
+        await asyncio.to_thread(shutil.rmtree, where / FOLDER, ignore_errors=True)
     _heard.pop(ctx.server_id, None)
 
 

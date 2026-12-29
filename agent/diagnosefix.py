@@ -541,7 +541,7 @@ def _java(ctx: ServerContext, result: dict[str, Any]) -> Fix | None:
             code = await asyncio.to_thread(run_elevated, command[0], command[1:], INSTALL_WAIT_MS)
         finally:
             try:
-                msi.unlink(missing_ok=True)
+                await asyncio.to_thread(msi.unlink, missing_ok=True)
             except OSError:
                 pass  # still open in Windows Installer; the next download replaces it
         if code is None:

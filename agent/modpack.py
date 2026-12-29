@@ -176,8 +176,10 @@ async def _download_all(
     for item in wanted:
         assert item.url and (item.sha512 or item.sha1)
         target = check_archive_member(folder, item.path)
-        jar = mods is not None and target.suffix.lower() == ".jar"
-        kept = jar and mods.store.find(sha1=item.sha1, sha512=item.sha512)
+        kept = None
+        jar = target.suffix.lower() == ".jar"
+        if mods is not None and jar:
+            kept = await asyncio.to_thread(mods.store.find, sha1=item.sha1, sha512=item.sha512)
         if kept:
             bad = notes.known_bad(await asyncio.to_thread(kept.read_bytes))
             if bad:
@@ -215,7 +217,7 @@ async def _download_all(
         if bad:
             got.path.unlink(missing_ok=True)
             raise ModpackError(f"{item.name} is on the list of known bad files ({bad['why']}).")
-        if jar:
+        if mods is not None and jar:
             await asyncio.to_thread(mods.place_jar, got.path, got.path)
         fetched.append({"path": item.path, **got.to_dict()})
         if job and item.size:

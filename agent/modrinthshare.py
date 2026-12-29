@@ -24,6 +24,7 @@ owner submits it for review on Modrinth's own site.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -432,7 +433,7 @@ async def upload_own_jar(
     if jar["slug"]:
         raise ModrinthShareError(f"{jar['name']} is already on Modrinth.")
     summary = _summary_ok(summary)
-    info = read_mod_jar(source, compute_hash=False)
+    info = await asyncio.to_thread(read_mod_jar, source, compute_hash=False)
     loaders = list(ctx.mods.server_type.modrinth_loaders)
     minecraft = ctx.mods.server.mc_version
     if not loaders or not minecraft:

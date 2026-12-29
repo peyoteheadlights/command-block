@@ -81,7 +81,6 @@ select = [
 ignore = [
     "E501",     # the formatter handles line length; long strings are left alone
     "ASYNC109", # timeout parameters are part of the managers' public API
-    "ASYNC240", # quick pathlib checks; real disk work already runs in threads
     "UP042",    # StrEnum changes str() of the server states
 ]
 

@@ -241,6 +241,19 @@ def _copy_world(ctx: ServerContext, into: Path) -> Path:
     return into / world.name
 
 
+def _put_world(output: Path, world: Path, folder: Path, split: bool) -> None:
+    """Move the changed world into the new server (a full copy when it is on another drive)."""
+    from .change import DIMENSIONS
+
+    world.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(output), str(world))
+    if split:
+        for dim, suffix in DIMENSIONS.items():
+            if (world / dim).is_dir():
+                (folder / f"{world.name}{suffix}").mkdir(exist_ok=True)
+                shutil.move(str(world / dim), str(folder / f"{world.name}{suffix}" / dim))
+
+
 async def convert(
     core: AgentCore,
     ctx: ServerContext,
@@ -254,7 +267,7 @@ async def convert(
     user: str = "system",
 ) -> dict[str, Any]:
     """Make a new server of the other edition from a copy of this world."""
-    from .change import DIMENSIONS, kept_version
+    from .change import kept_version
     from .create import create_server
 
     current = ctx.config.server_type
@@ -286,13 +299,7 @@ async def convert(
         world = world_folder(folder, values, target)
         if world.exists():
             raise InstallError(f"The new server already has a world at {world}.")
-        world.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(output), str(world))
-        if target.split_dimensions:
-            for dim, suffix in DIMENSIONS.items():
-                if (world / dim).is_dir():
-                    (folder / f"{world.name}{suffix}").mkdir(exist_ok=True)
-                    shutil.move(str(world / dim), str(folder / f"{world.name}{suffix}" / dim))
+        await asyncio.to_thread(_put_world, output, world, folder, target.split_dimensions)
         return {"chunker_log": str(log_file), "converted_from": ctx.server_id}
 
     try:

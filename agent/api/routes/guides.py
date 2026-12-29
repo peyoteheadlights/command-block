@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -67,7 +68,8 @@ class GuideAnswer(Open):
 async def list_guides(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     """The guides for this server's installed add-ons, each with the buttons
     this account may press."""
-    return {"guides": guides.for_server(ctx, on_server(principal, ctx.server_id))}
+    held = on_server(principal, ctx.server_id)
+    return {"guides": await asyncio.to_thread(guides.for_server, ctx, held)}
 
 
 @router.post("/guides/{guide_id}/{button_id}", response_model=GuideAnswer)

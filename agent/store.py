@@ -28,6 +28,7 @@ these functions with the server's context.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -320,7 +321,7 @@ async def connect(ctx: ServerContext, key: str, user: str) -> dict[str, Any]:
 
     async def change(job: JobHandle | None) -> dict[str, Any]:
         added = []
-        for project, here in installed(ctx).items():
+        for project, here in (await asyncio.to_thread(installed, ctx)).items():
             if not here:
                 await ctx.mods.installer.install_from_site(project, user, install_dependencies=True)
                 added.append(project)
@@ -330,7 +331,7 @@ async def connect(ctx: ServerContext, key: str, user: str) -> dict[str, Any]:
         return {"added": added, "ranks_made": made}
 
     async def check(result: dict[str, Any]) -> tuple[bool, str]:
-        if not all(installed(ctx).values()):
+        if not all((await asyncio.to_thread(installed, ctx)).values()):
             return False, "Tebex or LuckPerms isn't in the folder"
         return True, "Tebex and LuckPerms are in place"
 
@@ -343,7 +344,9 @@ async def connect(ctx: ServerContext, key: str, user: str) -> dict[str, Any]:
         for f in (folder_in_server(ctx, ctx.config.mods_dir), None if _paper(ctx) else "config")
         if f
     ]
-    has_files = any(p.is_file() for f in folders for p in (top / f).rglob("*"))
+    has_files = await asyncio.to_thread(
+        lambda: any(p.is_file() for f in folders for p in (top / f).rglob("*"))
+    )
     plan = SafeChange(
         title=title,
         change=change,

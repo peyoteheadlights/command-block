@@ -456,21 +456,26 @@ class Scheduler:
     async def _task_log_cleanup(self, payload: dict) -> str:
         days = int(payload.get("days", 30))
         cutoff = time.time() - days * 86400
-        removed = 0
-        for folder in (self.config.server_dir / "logs", self.config.log_dir):
-            if not folder.is_dir():
-                continue
-            for file in folder.iterdir():
-                if not file.is_file() or file.is_symlink():
+
+        def clean() -> int:
+            removed = 0
+            for folder in (self.config.server_dir / "logs", self.config.log_dir):
+                if not folder.is_dir():
                     continue
-                if file.name in ("latest.log", "agent.log"):
-                    continue
-                if file.suffix.lower() not in (".gz", ".log", ".txt"):
-                    continue
-                if file.stat().st_mtime < cutoff:
-                    file.unlink(missing_ok=True)
-                    removed += 1
-        self.db.prune(metrics_days=self.config.monitor.history_days)
+                for file in folder.iterdir():
+                    if not file.is_file() or file.is_symlink():
+                        continue
+                    if file.name in ("latest.log", "agent.log"):
+                        continue
+                    if file.suffix.lower() not in (".gz", ".log", ".txt"):
+                        continue
+                    if file.stat().st_mtime < cutoff:
+                        file.unlink(missing_ok=True)
+                        removed += 1
+            self.db.prune(metrics_days=self.config.monitor.history_days)
+            return removed
+
+        removed = await asyncio.to_thread(clean)
         from ..cleanup import empty_old_batches
 
         await asyncio.to_thread(empty_old_batches, self.config)

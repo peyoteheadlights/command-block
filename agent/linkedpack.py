@@ -201,7 +201,7 @@ async def _look_up(core: AgentCore, pack: modpackread.Pack, archive: Path) -> di
         finally:
             await client.close()
         return origin("modrinth", version) if version and version.get("version_id") else None
-    if archive.stat().st_size > LOOKUP_MAX_BYTES:
+    if (await asyncio.to_thread(archive.stat)).st_size > LOOKUP_MAX_BYTES:
         return None
     data = await asyncio.to_thread(archive.read_bytes)
     print_ = fingerprint(data)

@@ -8,6 +8,7 @@ and ending a season take "Manage quests"."""
 
 from __future__ import annotations
 
+import asyncio
 import base64
 from typing import Any
 
@@ -205,7 +206,8 @@ async def claim_screenshot(
         path = ctx.core.quests.claims.screenshot(ctx.server_id, claim_id)
     if path is None:
         raise HTTPException(status_code=404, detail="That claim has no screenshot.")
-    return {"type": path.suffix[1:], "image": base64.b64encode(path.read_bytes()).decode()}
+    image = await asyncio.to_thread(path.read_bytes)
+    return {"type": path.suffix[1:], "image": base64.b64encode(image).decode()}
 
 
 @router.delete("/suggestions/{suggestion_id}", response_model=QuestsPage)

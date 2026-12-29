@@ -441,7 +441,7 @@ async def download(
             f"{source_name(spec.url)} doesn't publish a checksum for this file, "
             "so it can't be checked. Nothing was installed."
         )
-    folder.mkdir(parents=True, exist_ok=True)
+    await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
     target = safe_join(folder, spec.name)
     temp = target.with_name(f".{target.name}.part")
     digests = {"sha256": hashlib.sha256()}
@@ -534,5 +534,5 @@ async def download_bytes(spec: FileSpec) -> tuple[bytes, FetchedFile]:
 
     with tempfile.TemporaryDirectory(prefix="mcsc-dl-") as tmp:
         fetched = await download(spec, Path(tmp))
-        data = fetched.path.read_bytes()
+        data = await asyncio.to_thread(fetched.path.read_bytes)
     return data, fetched

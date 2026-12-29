@@ -36,6 +36,7 @@ the feature's setting and Command Block's race picks as they were.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
@@ -457,8 +458,10 @@ async def _put_in(ctx: ServerContext, pair: Pair, made: dict[str, Any] | None, u
         ctx.db.set_setting(roleplay_mods.SETTING, saved)
     keep = set((roleplay_mods.uses(ctx).get(key) or {}).get("uses") or [])
     for mod_id in sorted(off - keep):
-        mod = ctx.mods.find_by_id(mod_id)
-        if mod is None or not mod.enabled or roleplay_mods._needed_elsewhere(ctx, mod_id, old):
+        mod = await asyncio.to_thread(ctx.mods.find_by_id, mod_id)
+        if mod is None or not mod.enabled:
+            continue
+        if await asyncio.to_thread(roleplay_mods._needed_elsewhere, ctx, mod_id, old):
             continue
         await ctx.mods.set_enabled(mod.filename, False, user)
     roleplay.turn(ctx, key, True, user)
