@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -15,9 +17,7 @@ from ..security.paths import (
     safe_join,
 )
 from .curseforge import Blocked
-from .jarinfo import (
-    read_mod_jar,
-)
+from .jarinfo import ModInfo, read_mod_jar
 from .rules import (
     FILE_EXT,
     JAR_EXT,
@@ -67,34 +67,11 @@ class ModInstaller:
         keeps from other apps is put under "Needs you" (Blocked)."""
         self.mods.require_content()
         self.mods.require_server_offline(f"install a {self.mods.word}")
-        mc_version = minecraft_version or self.mods.server.mc_version
-        kind = self.mods.server_type.name
         source, plain = split(project)
         if source == "github":
             raise ModError("Add a file from GitHub with Add from a link.")
         site = self.mods.site(source)
-
-        version: dict[str, Any] | None
-        if version_id:
-            version = await site.version(version_id)
-        else:
-            version = await site.latest_for(plain, mc_version)
-        if not version:
-            raise ModError(
-                f"There's no {kind} version of '{project}'"
-                + (f" for Minecraft {mc_version}." if mc_version else ".")
-            )
-        if mc_version and mc_version not in version["game_versions"]:
-            raise ModError(
-                f"{version['version_number']} is for Minecraft "
-                f"{', '.join(version['game_versions'][:6])}, not {mc_version}. "
-                "Pick another version."
-            )
-        if not self.mods.server_type.accepts_any([loader.lower() for loader in version["loaders"]]):
-            raise ModError(
-                f"That file is for {', '.join(version['loaders'])}, not {kind}, "
-                "so it wasn't installed."
-            )
+        version = await self._pick_version(site, project, version_id, minecraft_version)
 
         filename = version["file"]["filename"]
         target = safe_join(self.mods.mods_dir, filename, allowed_extensions=JAR_EXT)
@@ -118,9 +95,7 @@ class ModInstaller:
             raise ModError(
                 f"That file is already installed as {twin.filename}, so nothing was changed."
             )
-        temp = self.mods.mods_dir / f".{filename}.part"
-        temp.write_bytes(data)
-        try:
+        with self._part_file(filename, data) as temp:
             info = read_mod_jar(temp, compute_hash=False)
             self.mods.check_loader(info)
             here = depth and self.mods.find_by_id(info.mod_id)
@@ -129,15 +104,8 @@ class ModInstaller:
             replaced = None
             if target.exists():
                 assert_not_symlink(target)
-                old = read_mod_jar(target)
-                self.mods.archive(target, old, source="replaced-on-install")
-                replaced = old.to_dict()
-                with self.mods.letting_go(target):
-                    target.unlink()
+                replaced = self._take_out(target, source="replaced-on-install").to_dict()
             self.mods.place_jar(temp, target)
-        finally:
-            if temp.exists():
-                temp.unlink(missing_ok=True)
 
         installed = read_mod_jar(target)
         installed.sha256 = sha256
@@ -166,47 +134,107 @@ class ModInstaller:
             mod=installed.to_dict(),
             source=source,
         )
-
-        report: dict[str, Any] = {
+        return {
             "installed": installed.to_dict(),
-            # Writing a jar into the folder is not the same as the server
-            # loading it. That is only known once the server has started and
-            # reported it, so it stays unverified until then.
-            "loaded_by_minecraft": "not verified",
-            "loaded_detail": (
-                f"The file is in the {self.mods.server_type.content} folder. Start the server "
-                "to find out whether it loads."
-            ),
+            **self._not_loaded_yet(),
             "compatibility": self.mods.compatibility_verdict(version, installed),
             "replaced": replaced,
             "sha256": sha256,
             "source": version["file"]["url"],
             "release_type": version["release_type"],
             **checked(source),
-            "dependencies_required": [],
+            **await self._needs_report(source, version, user, install_dependencies, depth),
+        }
+
+    async def _pick_version(
+        self, site: Any, project: str, version_id: str | None, minecraft_version: str | None
+    ) -> dict[str, Any]:
+        """The version asked for, or the newest one that fits this server."""
+        mc_version = minecraft_version or self.mods.server.mc_version
+        kind = self.mods.server_type.name
+        version: dict[str, Any] | None
+        if version_id:
+            version = await site.version(version_id)
+        else:
+            version = await site.latest_for(split(project)[1], mc_version)
+        if not version:
+            raise ModError(
+                f"There's no {kind} version of '{project}'"
+                + (f" for Minecraft {mc_version}." if mc_version else ".")
+            )
+        if mc_version and mc_version not in version["game_versions"]:
+            raise ModError(
+                f"{version['version_number']} is for Minecraft "
+                f"{', '.join(version['game_versions'][:6])}, not {mc_version}. "
+                "Pick another version."
+            )
+        if not self.mods.server_type.accepts_any([loader.lower() for loader in version["loaders"]]):
+            raise ModError(
+                f"That file is for {', '.join(version['loaders'])}, not {kind}, "
+                "so it wasn't installed."
+            )
+        return version
+
+    @contextmanager
+    def _part_file(self, filename: str, data: bytes) -> Iterator[Path]:
+        """The new jar under a temporary name in the mods folder, so it can be
+        read before it takes its place. Always gone afterwards."""
+        temp = self.mods.mods_dir / f".{filename}.part"
+        temp.write_bytes(data)
+        try:
+            yield temp
+        finally:
+            temp.unlink(missing_ok=True)
+
+    def _take_out(self, target: Path, source: str) -> ModInfo:
+        """Save a copy of the jar that is about to be replaced, then remove it."""
+        old = read_mod_jar(target)
+        self.mods.archive(target, old, source=source)
+        with self.mods.letting_go(target):
+            target.unlink()
+        return old
+
+    def _not_loaded_yet(self) -> dict[str, str]:
+        """Writing a jar into the folder is not the same as the server loading
+        it. That is only known once the server has started and reported it, so
+        it stays unverified until then."""
+        return {
+            "loaded_by_minecraft": "not verified",
+            "loaded_detail": (
+                f"The file is in the {self.mods.server_type.content} folder. Start the server "
+                "to find out whether it loads."
+            ),
+        }
+
+    async def _needs_report(
+        self, source: str, version: dict[str, Any], user: str, install: bool, depth: int
+    ) -> dict[str, Any]:
+        """What the new file needs beside it, after adding those when
+        ``install`` is on."""
+        listed = version.get("dependencies") or []
+        report: dict[str, Any] = {
             "dependencies_installed": [],
             # Hangar's: the ones not on Hangar (a link the owner clicks; never
             # downloaded) and the optional ones (listed, not added).
             "dependencies_links": [
                 {"name": d.get("name"), "url": d["url"], "required": d["type"] == "required"}
-                for d in version.get("dependencies") or []
+                for d in listed
                 if d.get("url") and not d.get("project_id")
             ],
             "dependencies_optional": [
                 {"name": d.get("name"), "project": d["project_id"]}
-                for d in version.get("dependencies") or []
+                for d in listed
                 if d["type"] == "optional" and d.get("project_id")
             ],
             "needs_you": [],
         }
-
         if source in ("hangar", "curseforge"):
             needs = [
                 d
-                for d in version.get("dependencies") or []
+                for d in listed
                 if d["type"] == "required" and d.get("project_id") and not self._has(d)
             ]
-            if install_dependencies:
+            if install:
                 done = await self._add_needs(needs, user, depth)
                 report["dependencies_installed"] = [r for r in done if r["result"] == "installed"]
                 report["dependencies_failed"] = [r for r in done if r["result"] == "failed"]
@@ -218,14 +246,11 @@ class ModInstaller:
             ]
         # Modrinth's are planned from this version's metadata and installed
         # through the same verified path; see dependencies.py.
-        elif install_dependencies:
+        elif install:
             outcome = await self.mods.deps.install(None, user)
-            report["dependencies_installed"] = [
-                r for r in outcome["results"] if r["result"] == "installed"
-            ]
-            report["dependencies_failed"] = [
-                r for r in outcome["results"] if r["result"] == "failed"
-            ]
+            results = outcome["results"]
+            report["dependencies_installed"] = [r for r in results if r["result"] == "installed"]
+            report["dependencies_failed"] = [r for r in results if r["result"] == "failed"]
             report["dependencies_required"] = [
                 {"mod_id": g["mod_id"], "title": g["name"], "installed": False}
                 for g in outcome["still_missing"]
@@ -337,23 +362,15 @@ class ModInstaller:
         if target.exists() and not allow_replace:
             raise ModError(f"{filename} is already there, so nothing was changed.")
         await refuse_flagged(data, filename)
-        temp = self.mods.mods_dir / f".{filename}.part"
-        temp.write_bytes(data)
-        try:
-            info = read_mod_jar(temp, compute_hash=True)
-            self.mods.check_loader(info)
+        with self._part_file(filename, data) as temp:
+            self.mods.check_loader(read_mod_jar(temp, compute_hash=True))
             if ask_first:
                 raise FormError(
                     {"confirm": UNKNOWN_FILE, "sha512": hashlib.sha512(data).hexdigest()}
                 )
             if target.exists():
-                old = read_mod_jar(target)
-                self.mods.archive(target, old, source="replaced-on-upload")
-                with self.mods.letting_go(target):
-                    target.unlink()
+                self._take_out(target, source="replaced-on-upload")
             self.mods.place_jar(temp, target)
-        finally:
-            temp.unlink(missing_ok=True)
         installed = read_mod_jar(target)
         where = (version or {}).get("file", {}).get("url") or "upload"
         self.mods.archive(target, installed, source="uploaded" if source == "file" else where)
@@ -373,11 +390,7 @@ class ModInstaller:
             "installed": {**installed.to_dict(), "kind": self.mods.word},
             "source": source,
             **checked(source),
-            "loaded_by_minecraft": "not verified",
-            "loaded_detail": (
-                f"The file is in the {self.mods.server_type.content} folder. Start the server "
-                "to find out whether it loads."
-            ),
+            **self._not_loaded_yet(),
         }
 
     @property
