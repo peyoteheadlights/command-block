@@ -4,6 +4,7 @@ only for this run."""
 import os
 
 import pytest
+import yaml
 
 from agent.config import Config, SaveError
 
@@ -66,3 +67,41 @@ def test_an_app_is_told_when_its_setting_could_not_be_saved(client, config, monk
     assert answer.status_code == 500
     assert "nothing was changed" in answer.json()["detail"]
     assert config.thresholds.ram_percent == before
+
+
+def test_values_from_the_environment_are_never_written_to_the_file(saved, tmp_path, monkeypatch):
+    monkeypatch.setenv("MCSC_HOST", "100.64.0.1")
+    monkeypatch.setenv("MCSC_PORT", "9999")
+    monkeypatch.setenv("MCSC_SERVER_DIR", "D:/Other")
+    monkeypatch.setenv("MCSC_DATA_DIR", str(tmp_path / "data"))
+    config = Config.load(saved.source, env_file=tmp_path / "missing.env")
+    assert (config.network.host, config.network.port) == ("100.64.0.1", 9999)
+    assert config.server.directory == "D:/Other"
+    config.set("server.name", "New name")
+    config.save()
+    written = yaml.safe_load(saved.source.read_text(encoding="utf-8"))
+    assert written["server"]["name"] == "New name"
+    assert written["server"]["directory"] == "C:/Minecraft"
+    assert written["network"]["host"] == saved.network.host
+    assert written["network"]["port"] == 8000
+    assert written["paths"]["data_dir"] == ""
+    assert config.network.port == 9999  # still used until the agent stops
+
+
+def test_a_setting_changed_over_the_environment_is_written(saved, tmp_path, monkeypatch):
+    monkeypatch.setenv("MCSC_PORT", "9999")
+    config = Config.load(saved.source, env_file=tmp_path / "missing.env")
+    config.set("network.port", 8100)
+    config.save()
+    assert yaml.safe_load(saved.source.read_text(encoding="utf-8"))["network"]["port"] == 8100
+
+
+def test_command_line_choices_are_only_for_this_run(saved):
+    saved.override("network.port", 9999)
+    saved.override("tls.enabled", False)
+    saved.override("network.port", 9998)
+    saved.set("server.name", "New name")
+    saved.save()
+    written = yaml.safe_load(saved.source.read_text(encoding="utf-8"))
+    assert (written["network"]["port"], written["tls"]["enabled"]) == (8000, True)
+    assert (saved.network.port, saved.tls_enabled) == (9998, False)

@@ -27,7 +27,6 @@ settings at the new places, and loads the rest into the new database.
 
 from __future__ import annotations
 
-import copy
 import json
 import os
 import secrets
@@ -213,7 +212,7 @@ def _backups(config, db, server_id: str) -> list[tuple[dict[str, Any], Path]]:
 
 
 def _config_yaml(config) -> str:
-    data = copy.deepcopy(config._data)
+    data = config.file_data()
     servers = data.pop("servers")
     return yaml.safe_dump(
         {"servers": servers, **data}, sort_keys=False, allow_unicode=True, width=10**6

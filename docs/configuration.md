@@ -193,4 +193,5 @@ Secrets: `MCSC_ADMIN_USERNAME`, `MCSC_ADMIN_PASSWORD_HASH`, `MCSC_API_TOKEN`,
 [discord.md](discord.md)), `MCSC_SMTP_USERNAME`, `MCSC_SMTP_PASSWORD`.
 
 Overrides: `MCSC_HOST`, `MCSC_PORT`, `MCSC_SERVER_DIR` (the first server's
-folder), `MCSC_DATA_DIR`.
+folder), `MCSC_DATA_DIR`. These are used while they are set and never written
+into `config.yaml`. The same goes for `--host`, `--port` and `--no-tls`.

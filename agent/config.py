@@ -202,6 +202,8 @@ class Config:
     def __init__(self, data: dict[str, Any], source: Path | None = None):
         self._data = data
         self._single_block = _normalise_servers(self._data)
+        # Values only for this run: the one in use, and the one in the file.
+        self._this_run: dict[str, tuple[Any, Any]] = {}
         self.mark_saved()
         self.source = source
         self._sections: dict[str, Section] = {}
@@ -245,7 +247,6 @@ class Config:
         cfg = cls(merged, cfg_path)
         cfg.env_path = env_path
         cfg._apply_env_overrides()
-        cfg.mark_saved()
         cfg.validate()
         return cfg
 
@@ -268,14 +269,41 @@ class Config:
     def _apply_env_overrides(self) -> None:
         env = os.environ
         if env.get("MCSC_HOST"):
-            self._data["network"]["host"] = env["MCSC_HOST"]
+            self.override("network.host", env["MCSC_HOST"])
         if env.get("MCSC_PORT"):
-            self._data["network"]["port"] = int(env["MCSC_PORT"])
+            self.override("network.port", int(env["MCSC_PORT"]))
         if env.get("MCSC_SERVER_DIR"):
-            self._data["servers"][0]["directory"] = env["MCSC_SERVER_DIR"]
+            self.override("server.directory", env["MCSC_SERVER_DIR"])
         if env.get("MCSC_DATA_DIR"):
-            self._data["paths"]["data_dir"] = env["MCSC_DATA_DIR"]
+            self.override("paths.data_dir", env["MCSC_DATA_DIR"])
+
+    def _place(self, data: dict[str, Any], dotted: str) -> tuple[dict[str, Any], str]:
+        """The group a "section.key" setting is in, and its key there."""
+        section, key = dotted.split(".")
+        return (data["servers"][0] if section == "server" else data[section]), key
+
+    def override(self, dotted: str, value: Any) -> None:
+        """Use a value until the agent stops, without saving it: an
+        environment variable or a command line option."""
+        group, key = self._place(self._data, dotted)
+        in_file = self._this_run[dotted][1] if dotted in self._this_run else group.get(key)
+        self._this_run[dotted] = (value, in_file)
+        group[key] = value
         self._invalidate()
+        self.mark_saved()
+
+    def file_data(self) -> dict[str, Any]:
+        """The settings as config.yaml should hold them."""
+        data = copy.deepcopy(self._data)
+        for dotted, (used, in_file) in self._this_run.items():
+            group, key = self._place(data, dotted)
+            if group.get(key) != used:
+                continue  # changed since, so the new value is the one to keep
+            if in_file is None:
+                del group[key]
+            else:
+                group[key] = in_file
+        return data
 
     def mark_saved(self) -> None:
         """What is set now is also what config.yaml holds."""
@@ -535,7 +563,7 @@ class Config:
             if not original.exists():
                 write_file(original, previous)
             write_file(target.with_name(target.name + BACKUP_SUFFIX), previous)
-        data = copy.deepcopy(self._data)
+        data = self.file_data()
         servers = data.pop("servers")
         if self._single_block and len(servers) == 1:
             # Written back the way it was read while there is one server, so
