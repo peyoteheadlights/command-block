@@ -78,7 +78,7 @@ class ModUpdates:
         """Each mod with a newer version and its saved update, and each mod
         its site couldn't be asked about with the reason. Several are asked
         at once."""
-        mods = self.mods.scan()
+        mods = await asyncio.to_thread(self.mods.scan)
         if relay:
             await self.mods.match_on_curseforge(mods)
         asking = asyncio.Semaphore(PLAN_CHECKS_AT_ONCE)
@@ -231,8 +231,7 @@ class ModUpdates:
         self, filename: str, user: str, version_id: str | None = None
     ) -> dict[str, Any]:
         self.mods.require_server_offline(f"update a {self.mods.word}")
-        mod = self.mods.find(filename)
-        old_path = Path(mod.path)
+        mod = await asyncio.to_thread(self.mods.find, filename)
         source, project = self.mods.origin(mod)
         if source == "file" or not project:
             raise ModError(
@@ -248,14 +247,60 @@ class ModUpdates:
             raise ModError(
                 f"{LABELS[source]} has no newer {self.mods.server_type.name} version of {mod.name}."
             )
-        if self._is_installed_file(mod, version):
+        if await asyncio.to_thread(self._is_installed_file, mod, version):
             self.mods.db.set_setting(f"mod_update:{mod.mod_id}", None)
             raise ModError(
                 f"{mod.name} is already this version ({version['version_number']}), "
                 "so nothing was changed."
             )
         data, new_filename, sha256 = await self.mods.download(site, version)
+        archived, installed = await self.mods.change(
+            self._swap, mod, data, new_filename, sha256, version["file"]["url"]
+        )
+        self.mods.record(
+            "update",
+            user,
+            installed,
+            old_version=mod.version,
+            new_version=installed.version,
+            source=version["file"]["url"],
+            sha256=sha256,
+        )
+        self.mods.remember(
+            installed.mod_id,
+            source,
+            {**version, "project_id": version.get("project_id") or project},
+            sha256=installed.sha256,
+        )
+        self.mods.db.set_setting(f"mod_update:{installed.mod_id}", None)
+        await self.mods.emit(
+            "mod_updated",
+            f"Updated {installed.name}: {mod.version} to {installed.version}",
+            level="success",
+            mod=installed.to_dict(),
+            previous=mod.version,
+        )
+        return {
+            "updated": installed.to_dict(),
+            "previous_version": mod.version,
+            "rollback_archive": str(archived),
+            "loaded_by_minecraft": "not verified",
+            "loaded_detail": (
+                "The new file is in place. Start the server to find out whether it loads. "
+                "If the server won't start, go back to the old version from Versions."
+            ),
+        }
+
+    def _swap(
+        self, mod: ModInfo, data: bytes, new_filename: str, sha256: str, url: str
+    ) -> tuple[Path, ModInfo]:
+        """Put the new jar where the old one was, or the old one back when
+        that fails. Returns the old one's saved copy, and the new one."""
+        self.mods.require_server_offline(f"update a {self.mods.word}")
         refuse_known_bad(data, new_filename)
+        old_path = Path(mod.path)
+        if not old_path.is_file():
+            raise ModError(f"{mod.filename} was removed or turned off meanwhile. Try again.")
         archived = self.mods.archive(old_path, mod, source="pre-update")
         target = safe_join(self.mods.mods_dir, new_filename, allowed_extensions=JAR_EXT)
         if not mod.enabled:
@@ -277,43 +322,23 @@ class ModUpdates:
         temp.unlink(missing_ok=True)
         installed = read_mod_jar(target)
         installed.sha256 = sha256
-        self.mods.archive(target, installed, source=version["file"]["url"])
-        self.mods.record(
-            "update",
-            user,
-            installed,
-            old_version=mod.version,
-            new_version=installed.version,
-            source=version["file"]["url"],
-            sha256=sha256,
-        )
-        self.mods.remember(
-            installed.mod_id,
-            source,
-            {**version, "project_id": version.get("project_id") or project},
-            sha256=installed.sha256,
-        )
-        self.mods.db.set_setting(f"mod_update:{installed.mod_id}", None)
-        self.mods.forget_scan()
-        await self.mods.emit(
-            "mod_updated",
-            f"Updated {installed.name}: {mod.version} to {installed.version}",
-            level="success",
-            mod=installed.to_dict(),
-            previous=mod.version,
-        )
-        return {
-            "updated": installed.to_dict(),
-            "previous_version": mod.version,
-            "rollback_archive": str(archived),
-            "loaded_by_minecraft": "not verified",
-            "loaded_detail": (
-                "The new file is in place. Start the server to find out whether it loads. "
-                "If the server won't start, go back to the old version from Versions."
-            ),
-        }
+        self.mods.archive(target, installed, source=url)
+        return archived, installed
 
     async def rollback(self, mod_id: str, archive_path: str, user: str) -> dict[str, Any]:
+        restored, previous_version = await self.mods.change(
+            self._put_back, mod_id, archive_path, user
+        )
+        await self.mods.emit(
+            "mod_rolled_back",
+            f"Rolled {restored.name} back to {restored.version}",
+            level="warn",
+            mod=restored.to_dict(),
+            previous=previous_version,
+        )
+        return {"restored": restored.to_dict(), "previous_version": previous_version}
+
+    def _put_back(self, mod_id: str, archive_path: str, user: str) -> tuple[ModInfo, str | None]:
         self.mods.require_server_offline(f"go back to an older {self.mods.word}")
         row = self.mods.db.query_one(
             "SELECT * FROM mod_versions WHERE server_id = ? AND mod_id = ? AND archive_path = ?",
@@ -349,12 +374,4 @@ class ModUpdates:
             new_version=restored.version,
             source=str(source),
         )
-        self.mods.forget_scan()
-        await self.mods.emit(
-            "mod_rolled_back",
-            f"Rolled {restored.name} back to {restored.version}",
-            level="warn",
-            mod=restored.to_dict(),
-            previous=previous_version,
-        )
-        return {"restored": restored.to_dict(), "previous_version": previous_version}
+        return restored, previous_version

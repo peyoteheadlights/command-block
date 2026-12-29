@@ -121,6 +121,12 @@ async def list_mods(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
         )
     except TimeoutError:
         pass
+    held = on_server(principal, ctx.server_id)
+    return await asyncio.to_thread(_mods_page, ctx, PLUGINS_RELOAD in held)
+
+
+def _mods_page(ctx: ServerContext, may_reload: bool) -> dict[str, Any]:
+    """Everything the Mods page shows (blocking: reads every jar)."""
     mods = ctx.mods.list_installed()
     sides.add_marks(ctx, mods)
     used_by = quests.roleplay_mods.used_by(ctx)
@@ -141,7 +147,7 @@ async def list_mods(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
         **ctx.controls(),
         "live_reload": {
             **live.readiness(ctx),
-            "allowed": PLUGINS_RELOAD in on_server(principal, ctx.server_id),
+            "allowed": may_reload,
         },
         "updates_checked_at": ctx.db.get_setting("mod_updates_checked_at"),
         "needs_you": ctx.mods.needs_you(),
@@ -330,7 +336,7 @@ async def mod_project(project: str, principal: CanViewServer, ctx: Server) -> di
     return {
         "project": info,
         "versions": versions[:25],
-        "installed": ctx.mods.installer.preview_install(info["slug"]),
+        "installed": await asyncio.to_thread(ctx.mods.installer.preview_install, info["slug"]),
     }
 
 
@@ -445,7 +451,7 @@ async def dismiss_needs_you(
 @router.get("/mods/impact", response_model=ModImpact)
 async def mod_impact(filename: str, principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     with respond_as(404):
-        impact = ctx.mods.removal_impact(filename)
+        impact = await asyncio.to_thread(ctx.mods.removal_impact, filename)
     roleplay = quests.roleplay_mods.removal_warning(ctx, impact["mod"]["mod_id"])
     if roleplay:
         impact["warning"] = " ".join(w for w in (impact["warning"], roleplay) if w)
@@ -457,7 +463,7 @@ async def without_roleplay(
 ) -> Any:
     """Removes or turns off a mod, and turns off the Roleplay and Quests
     features that used it (their quests pause, their data folders stay)."""
-    mod_id = ctx.mods.find(filename).mod_id
+    mod_id = (await asyncio.to_thread(ctx.mods.find, filename)).mod_id
     result = await change()
     await quests.roleplay_mods.mod_gone(ctx, mod_id, user)
     return result
@@ -531,7 +537,7 @@ async def mod_updates(
         updates = await ctx.mods.updates.check_updates()
         return {"updates": updates, "checked_at": time.time()}
     updates = []
-    for mod in ctx.mods.scan():
+    for mod in await asyncio.to_thread(ctx.mods.scan):
         entry = ctx.db.get_setting(f"mod_update:{mod.mod_id}")
         if entry and entry.get("installed_version") == mod.version:
             updates.append({**entry, "held_until": ctx.mods.updates.held_until(entry)})
@@ -877,4 +883,4 @@ async def install_dependencies(
 
 @router.get("/mods/check", deprecated=True, response_model=None)
 async def mod_check(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
-    return ctx.mods.check_all()
+    return await asyncio.to_thread(ctx.mods.check_all)

@@ -122,8 +122,8 @@ async def live(
     running, then ask PlugManX to load every plugin that is new or changed.
     A failed change loads the unloaded plugins again."""
     server = ctx.server
-    unloaded = [check_target(ctx, name) for name in targets]
-    before = _enabled(ctx)
+    unloaded = [await asyncio.to_thread(check_target, ctx, name) for name in targets]
+    before = await asyncio.to_thread(_enabled, ctx)
     for info in unloaded:
         if info.enabled:
             await server.send_command(f"plugman unload {info.mod_id}")
@@ -137,7 +137,7 @@ async def live(
         raise
     finally:
         LIVE.reset(token)
-    after = _enabled(ctx)
+    after = await asyncio.to_thread(_enabled, ctx)
     changed = [
         m for m in after.values() if m.mod_id not in before or before[m.mod_id].sha256 != m.sha256
     ]

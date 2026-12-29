@@ -281,7 +281,7 @@ async def check_fit(
         return result  # nothing to check against yet
     result["minecraft_version"] = minecraft
     installed = [m for m in await asyncio.to_thread(mods.scan) if m.enabled]
-    index, _ = mods.provided(installed)
+    index, _ = await asyncio.to_thread(mods.provided, installed)
     links = _links(installed, index)
     wrong: dict[str, list[str]] = {}
     unsure: dict[str, list[str]] = {}

@@ -174,7 +174,7 @@ async def run_program(argv: list[str], cwd: Path, timeout: float) -> tuple[int, 
     from ..headlessmc import stop_tree
     from ..winproc import NO_WINDOW
 
-    cwd.mkdir(parents=True, exist_ok=True)
+    await asyncio.to_thread(cwd.mkdir, parents=True, exist_ok=True)
     process = await asyncio.create_subprocess_exec(
         *argv,
         cwd=str(cwd),
@@ -345,9 +345,9 @@ class ScanPrograms:
     ) -> list[Hit]:
         home = self.home(key)
         name = PROGRAMS[key].name
-        target = str(path.resolve())
+        target, one_file = await asyncio.to_thread(lambda: (str(path.resolve()), path.is_file()))
         if key == MCANTIMALWARE:
-            where = "--scanFile" if path.is_file() else "--scanDirectory"
+            where = "--scanFile" if one_file else "--scanDirectory"
             argv = [java, "-jar", str(home / PROGRAMS[key].file), where, target]
             argv += ["--singleScan", "true", "--disableAutoUpdate", "true"]
         elif key == JNEEDLE:
@@ -363,7 +363,7 @@ class ScanPrograms:
         if key == MCANTIMALWARE:
             hits = read_mcantimalware(lines)
         elif key == JNEEDLE:
-            hits = read_jneedle(lines, target if path.is_file() else None)
+            hits = read_jneedle(lines, target if one_file else None)
             if any("Failed to fetch database" in line for line in lines) and not any(
                 (home / "list").glob("*")
             ):

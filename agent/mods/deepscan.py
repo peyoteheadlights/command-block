@@ -363,7 +363,7 @@ class DeepScanner:
             "at": time.time(),
         }
         await asyncio.to_thread(self._unpack_forge, fetched.path, info)
-        shutil.rmtree(temp, ignore_errors=True)
+        await asyncio.to_thread(shutil.rmtree, temp, ignore_errors=True)
         return info
 
     def _unpack_forge(self, archive: Path, info: dict[str, Any]) -> None:

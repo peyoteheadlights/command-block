@@ -647,7 +647,9 @@ class JarScanner:
             assert_not_symlink(path)
             if not is_inside(self.mods.mods_dir, path):
                 continue
-            item = await self._quarantine(path, entry["name"], entry["sha256"], entry["findings"])
+            item = await asyncio.to_thread(
+                self._quarantine, path, entry["name"], entry["sha256"], entry["findings"]
+            )
             item["by"] = user
             del saved["jars"][name]
             saved["quarantine"].append(item)
@@ -659,7 +661,7 @@ class JarScanner:
             self.mods.forget_scan()
         return moved
 
-    async def _quarantine(
+    def _quarantine(
         self, path: Path, name: str, sha256: str, findings: list[dict[str, Any]]
     ) -> dict[str, Any]:
         """Move one file into the quarantine folder, never over another."""
@@ -669,7 +671,7 @@ class JarScanner:
         while target.exists():
             target = self.quarantine_dir / f"{stamp}-{count}-{path.name}"
             count += 1
-        await asyncio.to_thread(shutil.move, str(path), str(target))
+        shutil.move(str(path), str(target))
         return {
             "id": target.name,
             "filename": path.name,
@@ -703,9 +705,9 @@ class JarScanner:
     ) -> bool:
         """Move a file the deep scan found into quarantine. ``root`` and
         ``rel`` say where Undo puts it back. Lock held by the caller."""
-        if not path.is_file() or path.is_symlink():
+        if await asyncio.to_thread(lambda: not path.is_file() or path.is_symlink()):
             return False
-        item = await self._quarantine(path, path.name, sha256, findings)
+        item = await asyncio.to_thread(self._quarantine, path, path.name, sha256, findings)
         item.update(root=root, path=rel, by=user)
         saved = self.store()
         saved["quarantine"].append(item)

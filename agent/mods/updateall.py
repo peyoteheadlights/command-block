@@ -12,6 +12,7 @@ in the answer; Update now on that one mod skips the wait.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -42,7 +43,10 @@ async def update_all(
     unique: dict[str, dict[str, Any]] = {}
     for item in wanted:
         unique.setdefault(item["filename"], item)
-    targets = [(mods.find(item["filename"]), item.get("version_id")) for item in unique.values()]
+    targets = [
+        (await asyncio.to_thread(mods.find, name), item.get("version_id"))
+        for name, item in unique.items()
+    ]
     # Too new to trust yet: left for Update now on each, or the hold's end.
     held = [mod for mod, _ in targets if _held(mods, mod)]
     if held and len(held) == len(targets):
