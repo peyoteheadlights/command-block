@@ -207,7 +207,7 @@ def test_the_page_has_three_parts_and_a_guide_box_by_server_type(qapp, quests_pa
         if w.property("key") == "quests.guide.title" and w.isVisibleTo(page)
     )
     box.findChild(QtWidgets.QPushButton, "dontShowAgain").click()
-    wait_for(lambda: "quests.guide.title" in core.auth.hidden("admin"))
+    wait_for(lambda: "quests.guide.title" in core.auth.preferences.hidden("admin"))
     page.load()
     wait_for_window(qapp, lambda: "How quests work" not in shown_text(page))
     assert "Make quest" in [b.text() for b in page.findChildren(QtWidgets.QPushButton)]

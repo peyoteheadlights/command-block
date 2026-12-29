@@ -151,7 +151,7 @@ def test_a_kinds_tips_show_once_after_no(client):
     signed_in(client)
     client.put("/api/account/welcome", json={"first_time": False, "kinds": ["vanilla"]})
     auth = client.app.state.core.auth
-    auth.made_kind("admin", "plugins")  # a Paper server was made
+    auth.preferences.made_kind("admin", "plugins")  # a Paper server was made
     assert _kind_tips(client) == ["mods", "bedrock"]
     assert client.get("/api/account/welcome").json()["kinds"] == ["vanilla", "plugins"]
 

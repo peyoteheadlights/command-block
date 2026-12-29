@@ -216,6 +216,12 @@ protected_modules = ["agent.quests.*"]
 allowed_importers = ["agent.quests"]
 
 [[tool.importlinter.contracts]]
+name = "The rest of the agent imports agent/security/auth, never a file inside it. Fix the root cause: export what is needed in agent/security/auth/__init__.py."
+type = "protected"
+protected_modules = ["agent.security.auth.*"]
+allowed_importers = ["agent.security.auth"]
+
+[[tool.importlinter.contracts]]
 name = "The parts of the Discord bot are reached through the bot itself (bot.roles, bot.posts), never imported. Fix the root cause: call it through the bot."
 type = "protected"
 protected_modules = [

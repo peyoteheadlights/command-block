@@ -117,7 +117,7 @@ def test_an_all_servers_moderator_gets_new_servers(multi_client, owner):
     add_helper(multi_client, owner)
     give(multi_client, owner, new_server=sorted(P.START_AND_STOP), all_servers=True)
     core = multi_client.app.state.core
-    access = core.auth.account("sam")["access"]
+    access = core.auth.moderators.get("sam")["access"]
     assert access.on("a-server-added-later") == P.START_AND_STOP
     listed = multi_client.get("/api/accounts", headers=owner).json()["helpers"][0]
     assert listed["new_server"]["level"] == "start_and_stop"
@@ -138,7 +138,7 @@ def test_the_sign_in_answer_names_exactly_the_servers_a_moderator_sees(multi_cli
 def test_a_moderator_limited_to_named_servers_gets_no_new_ones(multi_client, owner):
     add_helper(multi_client, owner, servers=["creative"])
     core = multi_client.app.state.core
-    assert core.auth.account("sam")["access"].on("a-server-added-later") == frozenset()
+    assert core.auth.moderators.get("sam")["access"].on("a-server-added-later") == frozenset()
 
 
 def test_the_sign_in_answer_has_each_servers_permissions(multi_client, owner):
@@ -256,10 +256,10 @@ def test_old_helpers_keep_what_they_had(tmp_path, monkeypatch):
 
     # Shared accounts sign what was there before, once, at the first start.
     auth = AuthManager(build_config(tmp_path), db)
-    limited = auth.account("old")["access"]
+    limited = auth.moderators.get("old")["access"]
     assert limited.on("creative") == P.LOOK_AFTER_IT
     assert limited.on("survival") == frozenset()
-    everywhere = auth.account("everywhere")["access"]
+    everywhere = auth.moderators.get("everywhere")["access"]
     assert everywhere.on("survival") == everywhere.on("anything-new") == P.LOOK_AFTER_IT
     db.close()
 
@@ -433,11 +433,11 @@ def test_wrong_invites_lock_out_only_their_own_address(multi_client, owner, pair
     token = token_of(invite_sam(multi_client, owner))
     for _ in range(12):
         with pytest.raises((InviteError, AuthError)):
-            auth.check_invite("not-a-real-invite", source_ip="10.0.0.66")
+            auth.invites.check("not-a-real-invite", source_ip="10.0.0.66")
     with pytest.raises(AuthError):
-        auth.check_invite(token, source_ip="10.0.0.66")
+        auth.invites.check(token, source_ip="10.0.0.66")
     # Someone else's guessing doesn't stop sam's invite.
-    assert auth.check_invite(token, source_ip="10.0.0.7")["username"] == "sam"
+    assert auth.invites.check(token, source_ip="10.0.0.7")["username"] == "sam"
 
 
 def test_an_invite_needs_a_good_password(multi_client, owner, paired):

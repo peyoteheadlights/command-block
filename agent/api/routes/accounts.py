@@ -199,7 +199,7 @@ def _moderator(core: AgentCore, account: dict) -> dict:
 async def list_accounts(principal: CanManageUsers, core: Core) -> dict[str, Any]:
     return {
         "owner": core.auth.owner_username,
-        "helpers": [_moderator(core, account) for account in core.auth.accounts()],
+        "helpers": [_moderator(core, account) for account in core.auth.moderators.all()],
         "permissions": catalogue(),
         "servers": [{"id": sid, "name": name} for sid, name in core.server_names().items()],
     }
@@ -214,7 +214,7 @@ async def add_account(
     if given is not None and not given:
         raise HTTPException(status_code=400, detail="Tick at least one thing they may do.")
     try:
-        account = core.auth.create_account(
+        account = core.auth.moderators.create(
             payload.username, payload.password, servers, by=principal.user, permissions=given
         )
     except AccountError as exc:
@@ -233,7 +233,7 @@ async def add_account(
     )
     invite = None
     if payload.password is None:
-        invite = _invite_code(core, core.auth.invite(account["username"], by=principal.user))
+        invite = _invite_code(core, core.auth.invites.make(account["username"], by=principal.user))
     return {"ok": True, "username": account["username"], "invite": invite}
 
 
@@ -266,7 +266,7 @@ async def new_invite(
         code = pairing.pairing_code(core.config)
         if not code["ok"]:
             raise HTTPException(status_code=400, detail=code["reason"])
-    made = core.auth.invite(username, by=principal.user, forget_password=forget)
+    made = core.auth.invites.make(username, by=principal.user, forget_password=forget)
     audit(
         core, request, "helper_invite", target=made["username"], detail="reset" if forget else None
     )
@@ -278,7 +278,7 @@ async def cancel_invite(
     username: str, request: Request, principal: CanManageUsers, core: Core
 ) -> dict[str, Any]:
     with respond_as(404):
-        core.auth.cancel_invite(username, by=principal.user)
+        core.auth.invites.cancel(username, by=principal.user)
     audit(core, request, "helper_invite_cancel", target=username)
     return {"ok": True}
 
@@ -310,7 +310,7 @@ async def change_account(
         if unknown:
             raise HTTPException(status_code=400, detail=f"{sorted(unknown)[0]!r} isn't for the PC.")
         pc = frozenset(payload.pc)
-    account = core.auth.update_account(
+    account = core.auth.moderators.update(
         username,
         by=principal.user,
         servers=servers,
@@ -340,7 +340,7 @@ async def remove_account(
     username: str, request: Request, principal: CanManageUsers, core: Core
 ) -> dict[str, Any]:
     with respond_as(404):
-        name = core.auth.delete_account(username, by=principal.user)
+        name = core.auth.moderators.delete(username, by=principal.user)
     audit(core, request, "helper_remove", target=name)
     await core.bus.publish(
         Event(

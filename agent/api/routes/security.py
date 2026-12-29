@@ -112,8 +112,8 @@ async def security_overview(principal: CanViewSecurity, core: Core) -> dict[str,
             "session_hours": core.config.security.session_hours,
             "api_token_configured": bool(core.config.api_token),
         },
-        "active_sessions": core.auth.active_sessions(),
-        "failed_logins_24h": core.auth.failed_login_count(24),
+        "active_sessions": core.auth.sessions.active(),
+        "failed_logins_24h": core.auth.lockouts.failed_count(24),
         "bind_address": f"{core.config.network.host}:{core.config.network.port}",
     }
 
@@ -128,7 +128,7 @@ async def audit_log(principal: CanViewSecurity, core: Core, limit: int = 100) ->
 async def revoke_sessions(
     request: Request, principal: CanManageSecurity, core: Core
 ) -> dict[str, Any]:
-    count = core.auth.revoke_all()
+    count = core.auth.sessions.revoke_all()
     audit(core, request, "revoke_all_sessions", detail=str(count))
     return {"ok": True, "revoked": count}
 

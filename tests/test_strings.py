@@ -19,7 +19,7 @@ from agent.checklist import ITEMS
 from agent.config import NotificationSettings
 from agent.minecraft.analyzer import CATEGORIES
 from agent.scheduler.scheduler import TASKS
-from agent.security.auth import AuthManager
+from agent.security.auth.preferences import PREFERENCE_CHOICES
 
 ROOT = Path(__file__).resolve().parent.parent
 SHARED = ROOT / "shared"
@@ -39,7 +39,7 @@ def families() -> dict[str, set[str]]:
         "alert_event.": set(events),
         "task.": set(TASKS),
         "cause.": set(CATEGORIES) - {"Unknown"},
-        "theme.": set(AuthManager.PREFERENCE_CHOICES["theme"]),
+        "theme.": set(PREFERENCE_CHOICES["theme"]),
         # The getting-started checklist: each item's name and its button.
         "start.": {
             *(item.__name__.lstrip("_") for item in ITEMS),

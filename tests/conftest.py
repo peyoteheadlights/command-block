@@ -246,10 +246,10 @@ def client(config, monkeypatch):
 def quick_password_hashing(monkeypatch):
     """Tests hash with a tiny scrypt (the real one takes about a quarter of a
     second per sign-in); test_password_rehash covers the real figures."""
-    from agent.security import auth
+    from agent.security.auth import passwords
 
-    monkeypatch.setattr(auth, "SCRYPT_N", 16)
-    monkeypatch.setattr(auth, "SCRYPT_P", 1)
+    monkeypatch.setattr(passwords, "SCRYPT_N", 16)
+    monkeypatch.setattr(passwords, "SCRYPT_P", 1)
 
 
 @pytest.fixture(autouse=True)

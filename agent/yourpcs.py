@@ -310,11 +310,11 @@ class YourPCs:
             )
             given = set()
             if mine:
-                from .security.auth import _has_access
+                from .security.auth import has_access
 
                 for grant in self.records.all("grants"):
                     pc, _, rid = grant["key"].partition(":")
-                    if rid == mine["id"] and _has_access(grant["body"]):
+                    if rid == mine["id"] and has_access(grant["body"]):
                         given.add(pc)
             given.add(self.pc)
             rows = [r for r in rows if r["key"] in given]
@@ -620,7 +620,7 @@ class YourPCs:
         auth.login_rate.check(f"login:{source_ip or 'unknown'}")
         owner = auth.owner()
         name = str(payload.get("username") or "")[:64]
-        remaining = auth._locked_out(owner["username"], source_ip)
+        remaining = auth.lockouts.wait(owner["username"], source_ip)
         if remaining and remaining > 0:
             raise AuthError(
                 f"Too many failed attempts. Try again in {int(remaining / 60) + 1} minutes.",
@@ -632,12 +632,12 @@ class YourPCs:
         code = next((c for c in codes if hmac.compare_digest(c["hash"], given)), None)
         password_ok = verify_password(str(payload.get("password") or ""), owner["password_hash"])
         if code is None or not password_ok or not hmac.compare_digest(name, owner["username"]):
-            auth._record_attempt(owner["username"], source_ip, False)
+            auth.lockouts.record(owner["username"], source_ip, False)
             self.db.audit("pc_join_refused", source_ip=source_ip, result="denied")
             if code is None:
                 raise AuthError("That join link has run out or was used. Make a new one.", 403)
             raise AuthError("That username or password isn't right.")
-        auth._record_attempt(owner["username"], source_ip, True)
+        auth.lockouts.record(owner["username"], source_ip, True)
         pc = payload.get("pc") or {}
         try:
             joining: dict[str, Any] = {
@@ -790,7 +790,7 @@ class YourPCs:
         for row in self.db.query("SELECT token_hash FROM sessions"):
             made = self.records.get("session", row["token_hash"])
             if made and made["body"].get("account") == "owner":
-                self.auth._forget_session(row["token_hash"])
+                self.auth.sessions.forget(row["token_hash"])
         self.records.drop("owner", "owner")
         self.records.drop("owner_reset", self.pc)
         self.records.set_signing_key(key)

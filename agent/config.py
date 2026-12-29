@@ -210,7 +210,7 @@ class Config:
         self._data_dir_override: Path | None = None
         self._layout: dict[str, Any] | None = None
         # The .env file the secrets were read from, so a password reset made
-        # on the PC while the agent runs is picked up (agent/security/auth.py).
+        # on the PC while the agent runs is picked up (agent/security/auth/).
         self.env_path: Path | None = None
 
     # -- loading ----------------------------------------------------------

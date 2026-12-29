@@ -327,7 +327,7 @@ class Wake:
     def may_wake(self, user: str) -> bool:
         from .security.permissions import AGENT_START
 
-        role, access = self.core.auth._role_of(user)
+        role, access = self.core.auth.role_of(user)
         return role == "owner" or (access is not None and AGENT_START in access.pc)
 
     def key_hashes(self) -> list[str]:

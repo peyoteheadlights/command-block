@@ -222,7 +222,7 @@ async def options(core: AgentCore, user: str = "") -> dict[str, Any]:
         "palette": colors.palette(),
         "eula_url": EULA_URL,
         "played_by": core.db.get_setting(PLAYED_BY_DEFAULT, "") or "",
-        "kind_tips": core.auth.kind_tips(user) if user else [],
+        "kind_tips": core.auth.preferences.kind_tips(user) if user else [],
         "bedrock": {
             "port": bedrock_ports[0] if bedrock_ports else None,
             "port_v6": bedrock_ports[1] if bedrock_ports else None,
@@ -410,7 +410,7 @@ async def create_server(  # noqa: C901
             ctx.config.save()
             if names:  # sent once the server is online (it needs Minecraft running)
                 core.whitelist.add_later(ctx, names, user)
-            core.auth.made_kind(user, welcome_kind(server_type))
+            core.auth.preferences.made_kind(user, welcome_kind(server_type))
             if vanilla_spawns and server_type.changes_farms:
                 from ..gamesettings import write_vanilla_spawns
 

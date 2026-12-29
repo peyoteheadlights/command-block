@@ -164,7 +164,7 @@ def join(new: PC, old: PC, old_token: str, password: str = PASSWORD) -> None:
 
 
 def names(pc: PC) -> set[str]:
-    return {row["username"] for row in pc.core.auth.accounts()}
+    return {row["username"] for row in pc.core.auth.moderators.all()}
 
 
 def add_sam(pc: PC, token: str, servers=None, name: str = "sam") -> None:
@@ -379,11 +379,11 @@ def test_each_pc_owns_its_servers_permissions_with_three_pcs(pcs):
     stolen = {**row, "key": row["key"].replace(b.core.pcs.pc, a.core.pcs.pc, 1)}
     assert a.core.auth.records.apply(stolen) == "refused"
     # Off their last server on A: B still has them, so they stay.
-    wait_for(lambda: a.core.auth.can_see_anything_elsewhere("sam"))
+    wait_for(lambda: a.core.auth.moderators.can_see_anything_elsewhere("sam"))
     a.call("PUT", "/api/accounts/sam", owner_a, json={"grants": {"test": []}})
     assert "sam" in names(a)
     # Off B's too, once B has heard about A: gone everywhere.
-    wait_for(lambda: not b.core.auth.can_see_anything_elsewhere("sam"))
+    wait_for(lambda: not b.core.auth.moderators.can_see_anything_elsewhere("sam"))
     assert (
         b.call("PUT", "/api/accounts/sam", owner_b, json={"grants": {"test": []}}).status_code
         == 200
