@@ -362,6 +362,7 @@ def _point_tls_at_copies(config, remap: _Remapper) -> list[str]:
         path.write_text(text, encoding="utf-8")
     for dotted, value in updates.items():
         config.set(dotted, value)
+    config.mark_saved()
     return warnings
 
 

@@ -511,6 +511,10 @@ async def _replace_software(
         if target.id != current.id:
             moved_content = move_files(directory, plan_files(directory, current, target))
         result = await install_plan(ctx, plan, directory, job=job)
+        good, detail = _start_file_there(directory, target, result)
+        if not good:
+            raise InstallError(detail)
+        _save_settings(ctx, _changed_settings(current, target, result))
     except BaseException:
         # Put the old software and files back, so a failed change leaves
         # the server exactly as it was.
@@ -544,48 +548,53 @@ def _start_file_there(
     return True, f"{result['jar']} is in place ({jar.stat().st_size} bytes)"
 
 
+def _save_settings(ctx: ServerContext, settings: dict[str, Any]) -> None:
+    """Save the settings that go with the files being put in place."""
+    if all(ctx.config.get(key) == value for key, value in settings.items()):
+        return
+    for key, value in settings.items():
+        ctx.config.set(key, value)
+    ctx.config.save()
+
+
+def _changed_settings(
+    current: ServerType, target: ServerType, result: dict[str, Any]
+) -> dict[str, Any]:
+    settings: dict[str, Any] = {
+        "server.type": target.id,
+        "server.jar": result["jar"],
+        "server.args_file": result["args_file"],
+    }
+    if target.content_folder and target.content_folder != current.content_folder:
+        settings["mods.directory"] = target.content_folder
+    if target.id != current.id:
+        # Geyser and Floodgate are built for one kind of server, so after a
+        # type change the ones in place belong to the old kind (they were
+        # moved aside with the other add-ons). Crossplay is switched off
+        # rather than shown as on when it can't work; turning it on again
+        # fetches the builds for the new kind.
+        settings["server.crossplay"] = False
+        # The owner's own jar was moved aside with the old software.
+        settings["server.custom_jar"] = False
+    return settings
+
+
 def _record_change(
     ctx: ServerContext,
+    current: ServerType,
     target: ServerType,
     minecraft: str,
     outcome: dict[str, Any],
     *,
     previous_loader: str | None,
-    crossplay_off: bool,
     user: str,
 ) -> None:
-    """Called once the change worked, so the config and the database row
-    follow the change, not the request."""
-    current = ctx.config.server_type
-    ctx.config.set("server.type", target.id)
-    ctx.config.set("server.jar", outcome["jar"])
-    ctx.config.set("server.args_file", outcome["args_file"])
-    if target.content_folder and target.content_folder != current.content_folder:
-        ctx.config.set("mods.directory", target.content_folder)
-    # Geyser and Floodgate are built for one kind of server, so after a
-    # type change the ones in place belong to the old kind (they were
-    # moved aside with the other add-ons). Crossplay is switched off
-    # rather than shown as on when it can't work; turning it on again
-    # fetches the builds for the new kind.
-    if crossplay_off:
-        ctx.config.set("server.crossplay", False)
-    # The owner's own jar was moved aside with the old software.
-    if target.id != current.id:
-        ctx.config.set("server.custom_jar", False)
-    ctx.config.save()
+    """Called once the change worked, so the database row follows the
+    change, not the request."""
     ctx.core.db.set_server_software(ctx.server_id, target.id, outcome["loader_version"])
     ctx.core.db.register_server(
         ctx.server_id, ctx.config.server.name, str(_server_dir(ctx)), target.id
     )
-    # The version is "pending" until the console reports it (house rule 1).
-    ctx.server.pending_version = {
-        "type": target.id,
-        "minecraft_version": minecraft,
-        "loader_version": outcome["loader_version"],
-        "since": time.time(),
-    }
-    ctx.server.mc_version = None
-    ctx.server.loader_version = None
     ctx.db.set_setting(
         "version_change",
         {
@@ -649,7 +658,19 @@ async def change_version(
         return await _replace_software(ctx, plan, directory, target, job)
 
     async def check(result: dict[str, Any]) -> tuple[bool, str]:
-        return _start_file_there(directory, target, result)
+        good, detail = _start_file_there(directory, target, result)
+        if good:
+            # The version is "pending" until the console reports it. Set
+            # before the start that may follow, which reports it.
+            ctx.server.pending_version = {
+                "type": target.id,
+                "minecraft_version": minecraft,
+                "loader_version": result["loader_version"],
+                "since": time.time(),
+            }
+            ctx.server.mc_version = None
+            ctx.server.loader_version = None
+        return good, detail
 
     change = SafeChange(
         title=title,
@@ -668,11 +689,11 @@ async def change_version(
         crossplay_off = type_change and crossplay_was_on
         _record_change(
             ctx,
+            current,
             target,
             minecraft,
             outcome,
             previous_loader=previous_loader,
-            crossplay_off=crossplay_off,
             user=user,
         )
         await ctx.bus.publish(
@@ -733,6 +754,24 @@ async def roll_back(ctx: ServerContext, user: str = "system") -> dict[str, Any]:
     async def apply(job: JobHandle | None) -> dict[str, Any]:
         if job:
             job.step("Putting the previous version back")
+        settings = {
+            "server.type": previous_type.id,
+            "server.jar": previous.get("jar") or previous_type.jar,
+            "server.args_file": previous.get("args_file") or "",
+            "server.custom_jar": bool(previous.get("custom_jar")),
+        }
+        if previous_type.content_folder:
+            settings["mods.directory"] = previous_type.content_folder
+        now = {key: ctx.config.get(key) for key in settings}
+        # Saved before any file moves: a full disk then changes nothing.
+        _save_settings(ctx, settings)
+        try:
+            return put_files_back()
+        except BaseException:
+            _save_settings(ctx, now)
+            raise
+
+    def put_files_back() -> dict[str, Any]:
         directory = _server_dir(ctx)
         for entry in software_entries(directory, target_type):
             shutil.rmtree(entry) if entry.is_dir() else entry.unlink()
@@ -769,12 +808,6 @@ async def roll_back(ctx: ServerContext, user: str = "system") -> dict[str, Any]:
         return {"restored": restored, "content_restored": put_back}
 
     async def check(result: dict[str, Any]) -> tuple[bool, str]:
-        ctx.config.set("server.type", previous_type.id)
-        ctx.config.set("server.jar", previous.get("jar") or previous_type.jar)
-        ctx.config.set("server.args_file", previous.get("args_file") or "")
-        ctx.config.set("server.custom_jar", bool(previous.get("custom_jar")))
-        if previous_type.content_folder:
-            ctx.config.set("mods.directory", previous_type.content_folder)
         problem = ctx.server.launch.launch_problem()
         if problem:
             return False, problem
@@ -793,7 +826,6 @@ async def roll_back(ctx: ServerContext, user: str = "system") -> dict[str, Any]:
 
     async def run(job: JobHandle | None) -> dict[str, Any]:
         outcome = await run_safe_change(ctx.server, ctx.backups, change, job=job, user=user)
-        ctx.config.save()
         ctx.core.db.set_server_software(
             ctx.server_id, previous_type.id, record.get("previous_loader")
         )

@@ -21,6 +21,10 @@ class ConfigError(RuntimeError):
     pass
 
 
+class SaveError(ConfigError):
+    """config.yaml couldn't be written, so the change was taken back."""
+
+
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 

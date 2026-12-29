@@ -151,6 +151,22 @@ def test_the_router_switch_goes_off_and_stays_off(client):
     assert again.status_code == 409 and "WaterdogPE" in again.json()["detail"]
 
 
+def test_nothing_moves_when_the_router_setting_cant_be_saved(client, monkeypatch):
+    ctx(client).config.set("server.internet", True)
+    ctx(client).config.save()
+    before = props(client)
+
+    def full_disk(path, data, **_):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr("agent.config.write_file", full_disk)
+    answer = client.post(f"{BASE}/playit-bedrock", json={"box": BOX})
+    assert answer.status_code == 500
+    # Moved, the server would let anyone in while the router opens its port.
+    assert props(client) == before
+    assert ctx(client).config.server.internet is True
+
+
 def test_a_running_server_or_a_taken_port_is_refused(client, downloaded):
     core = client.app.state.core
     core.ports.used = lambda exclude=None: {("udp", 19132): "bedrock"}  # pretend another server

@@ -39,6 +39,7 @@ from .settings import (
     NotificationSettings,
     PathSettings,
     PowerSettings,
+    SaveError,
     Section,
     SecuritySettings,
     ServerSettings,
@@ -201,6 +202,7 @@ class Config:
     def __init__(self, data: dict[str, Any], source: Path | None = None):
         self._data = data
         self._single_block = _normalise_servers(self._data)
+        self.mark_saved()
         self.source = source
         self._sections: dict[str, Section] = {}
         self._server_cache: dict[str, dict[str, Any]] = {}
@@ -243,6 +245,7 @@ class Config:
         cfg = cls(merged, cfg_path)
         cfg.env_path = env_path
         cfg._apply_env_overrides()
+        cfg.mark_saved()
         cfg.validate()
         return cfg
 
@@ -272,6 +275,15 @@ class Config:
             self._data["servers"][0]["directory"] = env["MCSC_SERVER_DIR"]
         if env.get("MCSC_DATA_DIR"):
             self._data["paths"]["data_dir"] = env["MCSC_DATA_DIR"]
+        self._invalidate()
+
+    def mark_saved(self) -> None:
+        """What is set now is also what config.yaml holds."""
+        self._saved = copy.deepcopy(self._data), self._single_block
+
+    def forget_unsaved(self) -> None:
+        """Go back to the settings as they were last saved."""
+        self._data, self._single_block = copy.deepcopy(self._saved[0]), self._saved[1]
         self._invalidate()
 
     def _invalidate(self) -> None:
@@ -498,6 +510,20 @@ class Config:
         return data
 
     def save(self, path: str | os.PathLike | None = None) -> Path:
+        """Write the settings to config.yaml. When that fails, every change
+        since the last save is taken back, so the agent never works with a
+        setting that is gone after a restart."""
+        try:
+            self.source = self._write(path)
+        except OSError as exc:
+            self.forget_unsaved()
+            raise SaveError(
+                f"The settings couldn't be saved, so nothing was changed: {exc}"
+            ) from exc
+        self.mark_saved()
+        return self.source
+
+    def _write(self, path: str | os.PathLike | None) -> Path:
         target = Path(path) if path else (self.source or appinfo.default_config_path())
         target.parent.mkdir(parents=True, exist_ok=True)
         if target.is_file():
@@ -518,7 +544,6 @@ class Config:
         else:
             out = {"servers": servers, **data}
         write_file(target, yaml.safe_dump(out, sort_keys=False, allow_unicode=True))
-        self.source = target
         return target
 
     # -- data folder -----------------------------------------------------

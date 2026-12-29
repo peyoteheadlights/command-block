@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
 from ... import colors, memory
@@ -340,12 +340,7 @@ async def update_server_settings(
         except _Refused as exc:
             rejected[key] = str(exc)
     if applied:
-        try:
-            ctx.config.save()
-        except OSError as exc:
-            raise HTTPException(
-                status_code=500, detail=f"Settings could not be written to disk: {exc}"
-            ) from exc
+        ctx.config.save()
         if "server.name" in applied:
             ctx.core.db.register_server(
                 ctx.server_id,
@@ -423,12 +418,6 @@ async def set_memory(
     mb = memory.check_limit(ctx, payload.memory_mb)
     previous = list(ctx.config.server.jvm_args)
     ctx.config.set("server.jvm_args", memory.with_limit(previous, mb))
-    try:
-        ctx.config.save()
-    except OSError as exc:
-        ctx.config.set("server.jvm_args", previous)
-        raise HTTPException(
-            status_code=500, detail=f"Settings could not be written to disk: {exc}"
-        ) from exc
+    ctx.config.save()
     audit(ctx, request, "memory_limit", detail=f"{mb} MB")
     return {"ok": True, **memory.overview(ctx)}

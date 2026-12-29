@@ -326,10 +326,7 @@ class TpsMonitor:
             except CommandError as exc:
                 raise ValueError(f"'{value}' can't be used to read the game speed: {exc}") from exc
         self.config.set("monitor.tps_command", value or "off")
-        try:
-            self.config.save()
-        except OSError as exc:
-            raise ValueError(f"That setting couldn't be saved: {exc}") from exc
+        self.config.save()
         self.server.tps = self.server.mspt = None
         self.server.tps_source = None
         if self.server.state.value == "ONLINE":

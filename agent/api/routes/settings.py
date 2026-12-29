@@ -169,12 +169,7 @@ async def update_settings(
             continue
         applied[key] = value
     if applied:
-        try:
-            core.config.save()
-        except OSError as exc:
-            raise HTTPException(
-                status_code=500, detail=f"Settings could not be written to disk: {exc}"
-            ) from exc
+        core.config.save()
         audit(core, request, "settings_update", detail=", ".join(applied))
         if "maintenance.enabled" in applied:
             # Through the one switch, so running servers follow it now.
@@ -212,13 +207,7 @@ async def set_separate_windows_user(
     was = serveruser.is_on(core.config)
     changed = payload.on != was
     core.config.set("security.separate_windows_user", payload.on)
-    try:
-        core.config.save()
-    except OSError as exc:
-        core.config.set("security.separate_windows_user", was)
-        raise HTTPException(
-            status_code=500, detail=f"Settings could not be written to disk: {exc}"
-        ) from exc
+    core.config.save()
     audit(core, request, "separate_windows_user", detail="on" if payload.on else "off")
 
     async def switch(ctx: ServerContext) -> None:

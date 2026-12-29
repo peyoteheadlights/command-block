@@ -767,6 +767,31 @@ async def test_a_change_can_be_rolled_back_in_one_step(ctx, network):
     assert (ctx.config.mods_dir / "sodium.jar").is_file(), "the mods come back too"
 
 
+def full_disk(path, data, **_):
+    raise OSError(28, "No space left on device")
+
+
+async def test_a_change_that_cant_be_saved_puts_the_old_files_back(ctx, network, monkeypatch):
+    launcher = ctx.config.server_dir / "fabric-server-launch.jar"
+    launcher.write_bytes(b"the fabric launcher")
+    monkeypatch.setattr("agent.config.write_file", full_disk)
+    with pytest.raises(Exception, match="couldn't be saved"):
+        await install_module.change_version(ctx, "paper", MC, user="tester")
+    assert ctx.config.server.type == "fabric"
+    assert launcher.read_bytes() == b"the fabric launcher"
+    assert ctx.server.pending_version is None
+
+
+async def test_a_roll_back_that_cant_be_saved_keeps_the_new_type(ctx, network, monkeypatch):
+    (ctx.config.server_dir / "fabric-server-launch.jar").write_bytes(b"the fabric launcher")
+    await install_module.change_version(ctx, "paper", MC, user="tester")
+    monkeypatch.setattr("agent.config.write_file", full_disk)
+    with pytest.raises(Exception, match="couldn't be saved"):
+        await install_module.roll_back(ctx, user="tester")
+    assert ctx.config.server.type == "paper"
+    assert (ctx.config.server_dir / "paper.jar").is_file()
+
+
 async def test_rolling_back_with_nothing_to_go_back_to_is_refused(ctx):
     with pytest.raises(install_module.InstallError, match="no previous version"):
         await install_module.roll_back(ctx)
