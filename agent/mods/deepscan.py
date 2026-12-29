@@ -401,10 +401,12 @@ class DeepScanner:
 
     # ------------------------------------------------------------ run
     def status(self) -> dict[str, Any]:
+        from ..jobs import JobNotFound
+
         saved = self.store()
         job = None
         if self.job_id:
-            with contextlib.suppress(Exception):
+            with contextlib.suppress(JobNotFound):
                 job = self.ctx.core.jobs.get(self.job_id).to_dict()
         forge = self.forge_info()
         programs = self.programs

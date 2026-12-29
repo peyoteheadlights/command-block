@@ -244,6 +244,7 @@ class AnswerWatch:
         try:
             await server.send_command("list", internal=True)
         except Exception:
+            log.warning("Could not ask %s if it still answers", self.ctx.server_id, exc_info=True)
             return False
         deadline = time.monotonic() + CONSOLE_WAIT
         while time.monotonic() < deadline:

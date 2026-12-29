@@ -617,7 +617,7 @@ class Notifier:
             try:
                 server.quit()
             except Exception:  # pragma: no cover
-                pass
+                log.debug("The mail server closed early", exc_info=True)
 
     async def send_email(self, event: Event) -> bool:
         cfg = self.config.notifications.email

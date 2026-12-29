@@ -143,6 +143,7 @@ class MetricsMonitor:
             io = psutil.net_io_counters()
             return io.bytes_sent, io.bytes_recv
         except Exception:  # pragma: no cover
+            log.debug("Could not read the network counters", exc_info=True)
             return 0.0, 0.0
 
     def _process(self) -> psutil.Process | None:

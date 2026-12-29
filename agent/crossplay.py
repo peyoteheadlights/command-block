@@ -327,6 +327,7 @@ def missing_mod(ctx: ServerContext) -> str | None:
     try:
         mods = ctx.mods.scan()
     except Exception:  # no folder yet: the switch itself reports that
+        log.debug("Could not read the mods Geyser needs", exc_info=True)
         return None
     if any(mod.mod_id == mod_id and mod.enabled for mod in mods):
         return None

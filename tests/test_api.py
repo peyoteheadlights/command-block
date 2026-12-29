@@ -251,6 +251,24 @@ def test_a_refused_control_action_is_audited(client):
     assert rows and rows[-1]["result"] == "refused"
 
 
+def test_an_audit_log_that_cannot_be_written_is_logged(client, monkeypatch, caplog):
+    token = token_for(client)
+    db = client.app.state.core.db
+    real = db.audit
+
+    def full_disk(action, **fields):
+        if action.startswith("POST "):
+            raise OSError("disk full")
+        return real(action, **fields)
+
+    monkeypatch.setattr(db, "audit", full_disk)
+    response = client.post(
+        "/api/server/command", json={"command": "list", "confirm": True}, headers=auth(token)
+    )
+    assert response.status_code == 409  # the answer itself still arrives
+    assert "Could not write to the audit log" in caplog.text
+
+
 # ---------------------------------------------------------------- version
 def test_the_version_comes_from_one_place(client):
     import re

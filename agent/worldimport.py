@@ -139,7 +139,7 @@ def newer_than(world_version: str | None, server_version: str | None) -> bool | 
         return None
     try:
         return version_key(world_version) > version_key(server_version)
-    except Exception:
+    except ValueError:  # a digit int() can't read, like ²
         return None
 
 

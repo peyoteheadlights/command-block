@@ -76,6 +76,8 @@ select = [
     "RUF006",  # a background task nobody keeps can vanish halfway
     "C901",    # functions with too many branches, see mccabe below
     "RUF100",  # unused noqa
+    "S110",    # an error swallowed with pass: log it, or catch a narrower one
+    "S112",    # the same with continue
     "TID251",  # banned calls, see banned-api below
 ]
 ignore = [
@@ -112,7 +114,7 @@ extend-immutable-calls = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["B011", "C901", "TID251"]  # tests start fake servers; tests/ruff.toml has their own bans
-"scripts/**" = ["TID251"]  # build and CI scripts, never shipped to the user's PC
+"scripts/**" = ["S110", "TID251"]  # build and CI scripts, never shipped to the user's PC
 # The only shipped files allowed to start programs (TID251): the server
 # itself, checks the agent needs, and actions the user clicks.
 "agent/minecraft/process.py" = ["TID251"]  # the Minecraft server
@@ -128,6 +130,7 @@ extend-immutable-calls = [
 "agent/tailscale.py" = ["TID251"]  # clicked: Tailscale install and connect
 "agent/updates.py" = ["TID251"]  # clicked: in-app updater
 "desktop/pc.py" = ["TID251"]  # clicked: run the updater and installer scripts
+"installer/**" = ["S110"]  # still ignores a few errors without a word
 "installer/*.py" = ["TID251"]  # the installer and updater
 
 [tool.ruff.format]

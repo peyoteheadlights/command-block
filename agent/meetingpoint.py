@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import contextlib
 import hashlib
 import ipaddress
 import json
@@ -432,8 +431,10 @@ class MeetingPoint:
         ws = self._ws
         if ws is None:
             return
-        with contextlib.suppress(Exception):  # the socket closed meanwhile
+        try:
             await ws.send(json.dumps(message))
+        except Exception:  # the socket closed meanwhile
+            log.debug("Could not send to the meeting point", exc_info=True)
 
     async def _handle(self, raw: str | bytes) -> None:
         try:
@@ -628,8 +629,10 @@ class MeetingPoint:
         for task in list(session.channels):
             task.cancel()
         if session.pc is not None:
-            with contextlib.suppress(Exception):
+            try:
                 await session.pc.close()
+            except Exception:
+                log.debug("Closing an app's connection failed", exc_info=True)
         if tell:
             await self._send({"type": "bye", "session": session_id})
 

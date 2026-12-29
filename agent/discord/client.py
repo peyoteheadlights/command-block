@@ -307,7 +307,7 @@ class Gateway:
             try:
                 await socket.close()
             except Exception:  # already closed
-                pass
+                log.debug("Closing the Discord connection failed", exc_info=True)
 
     async def _log_in(self, socket: Any) -> None:
         """Carry on the last session when there is one, else start afresh."""

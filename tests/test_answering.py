@@ -307,3 +307,9 @@ def test_the_apps_never_say_online_for_a_stuck_server(qapp):
     assert main_action({"label": "online", "can": ["force_stop"]}) == ("force_stop", True)
     assert main_action({"label": "starting", "can": ["stop"]}) == ("stop", True)
     assert main_action({"label": "stopping", "can": []}) == ("stop", False)
+
+
+async def test_a_console_that_cannot_be_asked_is_logged(core, caplog):
+    ctx = core.get_server("survival")  # never started, so it has no console
+    assert await ctx.answering.ask_console() is False
+    assert "Could not ask survival if it still answers" in caplog.text

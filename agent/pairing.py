@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import logging
 import re
 import secrets
 import time
@@ -49,6 +50,8 @@ from .config import ConfigError, meeting_point_url
 from .files import write_file
 from .meetingpoint import PC_ID, known_pc_id
 from .security.tls import fingerprint, local_ca_fingerprint
+
+log = logging.getLogger("msc.pairing")
 
 PAIRING_FILE = "pairing.json"
 HOME_NETWORKS = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")  # home Wi-Fi addresses
@@ -126,7 +129,7 @@ def _address(config, home: str | None) -> tuple[str | None, str]:
         if ipv4:
             return str(ipv4[0]), "this PC's Tailscale address"
     except Exception:
-        pass
+        log.warning("Could not read this PC's Tailscale address", exc_info=True)
     if home:
         return home, "this PC's home network address"
     return None, ""

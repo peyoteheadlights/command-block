@@ -53,6 +53,7 @@ def _json(zf: zipfile.ZipFile, info: zipfile.ZipInfo) -> Any:
     try:
         return json.loads(zf.read(info).decode("utf-8", errors="replace"), strict=False)
     except Exception:  # an odd jar member (packing, password, nesting) is just skipped
+        log.debug("Skipped %s", info.filename, exc_info=True)
         return None
 
 

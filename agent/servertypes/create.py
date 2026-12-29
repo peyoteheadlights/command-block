@@ -93,6 +93,7 @@ def default_memory_mb() -> tuple[int, str]:
     try:
         total_mb = int(psutil.virtual_memory().total / (1024 * 1024))
     except Exception:  # pragma: no cover - psutil is always there in practice
+        log.warning("Could not read this PC's memory", exc_info=True)
         return MIN_MEMORY_MB, "This PC's memory couldn't be read, so 2 GB is used."
     # Half the PC's memory, between 2 and 8 GB, so Windows and the browser
     # keep enough.

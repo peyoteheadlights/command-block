@@ -279,5 +279,7 @@ async def websocket_endpoint(ws: WebSocket) -> None:
         log.exception("websocket error")
     finally:
         core.bus.release(queue)
-        with contextlib.suppress(Exception):
+        try:
             await ws.close()
+        except Exception:
+            log.debug("The page's socket was already closed", exc_info=True)
