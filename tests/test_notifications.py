@@ -99,6 +99,28 @@ async def test_repeat_alerts_are_throttled(parts, monkeypatch):
     assert len(sent) == 1
 
 
+async def test_an_alert_that_could_not_be_sent_does_not_hold_back_the_next(parts, monkeypatch):
+    config, bus, db, server = parts
+    config.set("notifications.discord_enabled", True)
+    config.set("notifications.min_interval_seconds", 600)
+    monkeypatch.setenv("MCSC_DISCORD_WEBHOOK", "https://discord.example/webhook")
+    tried = []
+
+    async def fake_post(self, url, **kwargs):
+        tried.append(url)
+        if len(tried) == 1:
+            raise httpx.ConnectError("no internet")
+        return httpx.Response(204, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+    notifier = Notifier(config, bus, db, server)
+    # The first one fails, the second one goes out, the third one has to wait.
+    for _ in range(3):
+        await notifier.handle(Event(type="high_ram", message="RAM at 95%"))
+        await notifier.drain()
+    assert len(tried) == 2
+
+
 async def test_crash_notification_carries_the_analysis(parts, monkeypatch):
     config, bus, db, server = parts
     config.set("notifications.discord_enabled", True)
