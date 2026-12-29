@@ -16,9 +16,9 @@ Responsibilities:
 
 The supervisor stays alive when Minecraft dies. That is the whole point.
 
-The start command and the checks before a start are in launch.py, the restart
-after a crash in autorestart.py, the process id file in pidfile.py, and reading
-from the console why a server ended in ending.py.
+The start command, the checks before a start and the slow-start alert are in
+launch.py, the restart after a crash in autorestart.py, the process id file in
+pidfile.py, and reading from the console why a server ended in ending.py.
 """
 
 from __future__ import annotations
@@ -499,7 +499,7 @@ class MinecraftServer:
             self._reader_task = asyncio.create_task(self._pump_output(), name="mc-console")
             self._waiter_task = asyncio.create_task(self._wait_exit(), name="mc-wait")
             self._slow_task = asyncio.create_task(
-                self._watch_slow_start(self.started_at), name="mc-slow-start"
+                self.launch.watch_slow(self.started_at), name="mc-slow-start"
             )
             if self.db:
                 self.db.add_event(
@@ -544,33 +544,6 @@ class MinecraftServer:
         why = cpu.set_low_priority(self.pid, self.config.server.low_priority)
         if why:
             self._emit_console(f"[agent] couldn't change the server's priority: {why}")
-
-    def start_limit(self) -> float:
-        """How long a start may take before the "Starting too long" alert:
-        twice the last measured start, or server.start_timeout before this
-        server has ever been measured."""
-        last = self.db.get_setting("startup_seconds") if self.db else None
-        if isinstance(last, int | float) and last > 0:
-            return 2 * float(last)
-        return float(self.config.server.start_timeout)
-
-    async def _watch_slow_start(self, started_at: float | None) -> None:
-        """Only an alert: the server is never stopped for starting slowly
-        (a big modpack can take long, and stopping it would only lose more time)."""
-        limit = self.start_limit()
-        if await self.wait_online(limit):
-            return
-        if self.state != ServerState.STARTING or self.started_at != started_at:
-            return  # it stopped or crashed meanwhile; that has its own alert
-        await self.bus.publish(
-            Event(
-                type="start_slow",
-                level="warn",
-                message=f"Starting is taking longer than {limit:.0f} seconds. "
-                "It keeps trying; watch the console.",
-                data={"limit_seconds": round(limit)},
-            )
-        )
 
     def _read_properties(self) -> dict[str, str]:
         from .properties import FILENAME, PropertiesFile

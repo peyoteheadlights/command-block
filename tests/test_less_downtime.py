@@ -54,9 +54,9 @@ def test_the_start_limit_is_twice_the_last_measured_start(config):
     server = MinecraftServer(config, EventBus(), db)
     config.set("server.start_timeout", 300)
     # Never measured: the setting.
-    assert server.start_limit() == 300
+    assert server.launch.start_limit() == 300
     db.set_setting("startup_seconds", 42.5)
-    assert server.start_limit() == 85
+    assert server.launch.start_limit() == 85
     db.close()
 
 
@@ -78,7 +78,7 @@ async def test_a_slow_start_is_only_an_alert(tmp_path, monkeypatch):
         assert await ctx.server.wait_online(20)
         # Measured now: next time the limit is twice this start.
         measured = ctx.db.get_setting("startup_seconds")
-        assert measured and ctx.server.start_limit() == 2 * measured
+        assert measured and ctx.server.launch.start_limit() == 2 * measured
     finally:
         await finish(core)
 

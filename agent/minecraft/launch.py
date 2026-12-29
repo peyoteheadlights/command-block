@@ -1,4 +1,5 @@
-"""What a server is started with, and what stops it from starting."""
+"""What a server is started with, what stops it from starting, and the alert
+when a start takes too long."""
 
 from __future__ import annotations
 
@@ -6,8 +7,10 @@ import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ..events import Event
 from ..safechange import blocked_message, unfinished
 from . import cpu
+from .state import ServerState
 
 if TYPE_CHECKING:
     from .java import JavaInfo
@@ -31,7 +34,7 @@ class PreflightResult:
 
 
 class Launch:
-    """One server's start command and the checks before it is used."""
+    """One server's start command and the checks around its start."""
 
     def __init__(self, server: MinecraftServer) -> None:
         self.server = server
@@ -211,3 +214,30 @@ class Launch:
             return self.build_command() != self.server.launched_command
         except Exception:  # a broken setting is the start's business, not this check's
             return False
+
+    def start_limit(self) -> float:
+        """How long a start may take before the "Starting too long" alert:
+        twice the last measured start, or server.start_timeout before this
+        server has ever been measured."""
+        last = self.server.db.get_setting("startup_seconds") if self.server.db else None
+        if isinstance(last, int | float) and last > 0:
+            return 2 * float(last)
+        return float(self.config.server.start_timeout)
+
+    async def watch_slow(self, started_at: float | None) -> None:
+        """Only an alert: the server is never stopped for starting slowly
+        (a big modpack can take long, and stopping it would only lose more time)."""
+        limit = self.start_limit()
+        if await self.server.wait_online(limit):
+            return
+        if self.server.state != ServerState.STARTING or self.server.started_at != started_at:
+            return  # it stopped or crashed meanwhile; that has its own alert
+        await self.server.bus.publish(
+            Event(
+                type="start_slow",
+                level="warn",
+                message=f"Starting is taking longer than {limit:.0f} seconds. "
+                "It keeps trying; watch the console.",
+                data={"limit_seconds": round(limit)},
+            )
+        )
