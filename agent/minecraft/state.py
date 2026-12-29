@@ -106,3 +106,20 @@ def controls(
     if state is ServerState.ONLINE and not busy:
         can.append("restart")
     return {"label": label, "can": can}
+
+
+def state_source(state: ServerState, left_behind: bool) -> str:
+    """Where the current state value came from. Source of truth, recorded
+    so the apps never have to guess how much to trust it."""
+    if state is ServerState.UNKNOWN:
+        return "not checked"
+    if left_behind:
+        return (
+            "process found still running from before the agent started "
+            "(its id is saved in the server folder); no console"
+        )
+    if state is ServerState.ONLINE:
+        return "process running + startup line detected in console"
+    if state in (ServerState.STARTING, ServerState.STOPPING, ServerState.RESTARTING):
+        return "process running, transition in progress"
+    return "process exit observed by the agent"

@@ -7,6 +7,7 @@ the same world.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import logging
@@ -71,3 +72,16 @@ def find(config: ServerConfig) -> tuple[psutil.Process, dict[str, Any]] | None:
     except (OSError, ValueError, TypeError, KeyError, psutil.Error):
         return None
     return (proc, saved) if same and here and alive else None
+
+
+async def wait_gone(proc: psutil.Process) -> int | None:
+    """Wait until a process that isn't the agent's own child ends. Its exit
+    code, or None when the PC doesn't tell."""
+    while True:
+        try:
+            # Short waits, so no thread outlives the agent.
+            return await asyncio.to_thread(proc.wait, 1)
+        except psutil.TimeoutExpired:
+            continue
+        except psutil.Error:
+            return None

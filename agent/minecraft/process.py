@@ -40,7 +40,15 @@ from . import cpu, ending, pidfile
 from .autorestart import CrashRestarts
 from .console import ConsoleBuffer, ConsoleLine, extract_signals
 from .launch import Launch
-from .state import MOVES, NORMAL_REASONS, ExitReason, ServerError, ServerState, StopFor
+from .state import (
+    MOVES,
+    NORMAL_REASONS,
+    ExitReason,
+    ServerError,
+    ServerState,
+    StopFor,
+    state_source,
+)
 
 if TYPE_CHECKING:
     from ..config import ServerConfig
@@ -231,22 +239,6 @@ class MinecraftServer:
             return time.time() - self.started_at
         return None
 
-    def _state_source(self) -> str:
-        """Where the current state value came from. Source of truth, recorded
-        so the apps never have to guess how much to trust it."""
-        if self.state is ServerState.UNKNOWN:
-            return "not checked"
-        if self.left_behind is not None:
-            return (
-                "process found still running from before the agent started "
-                "(its id is saved in the server folder); no console"
-            )
-        if self.state is ServerState.ONLINE:
-            return "process running + startup line detected in console"
-        if self.state in (ServerState.STARTING, ServerState.STOPPING, ServerState.RESTARTING):
-            return "process running, transition in progress"
-        return "process exit observed by the agent"
-
     @property
     def tps_candidates(self) -> tuple[str, ...]:
         """The TPS commands this server's type answers, in order."""
@@ -316,19 +308,8 @@ class MinecraftServer:
         self._waiter_task = asyncio.create_task(self._wait_left_behind(), name="mc-wait")
 
     async def _wait_left_behind(self) -> None:
-        proc = self.left_behind
-        assert proc is not None
-        while True:
-            try:
-                # Short waits, so no thread outlives the agent.
-                code = await asyncio.to_thread(proc.wait, 1)
-                break
-            except psutil.TimeoutExpired:
-                continue
-            except psutil.Error:
-                code = None
-                break
-        await self._on_exit(code)
+        assert self.left_behind is not None
+        await self._on_exit(await pidfile.wait_gone(self.left_behind))
 
     def status(self) -> dict[str, Any]:
         return {
@@ -337,7 +318,7 @@ class MinecraftServer:
             "state": self.state.value,
             "state_verified": self.state is not ServerState.UNKNOWN,
             "state_verified_at": self.state_verified_at,
-            "state_source": self._state_source(),
+            "state_source": state_source(self.state, self.left_behind is not None),
             "pid": self.pid,
             "uptime": self.uptime,
             "started_at": self.started_at,
