@@ -22,7 +22,7 @@ from ..events import Event
 from ..minecraft.process import ServerError
 from ..minecraft.state import ExitReason, ServerState
 from .jarinfo import ModInfo, parse_version
-from .manager import LIVE, ModError
+from .rules import LIVE, ModError
 
 if TYPE_CHECKING:
     from ..core import ServerContext

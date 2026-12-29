@@ -1,6 +1,7 @@
+import time
+
 import pytest
 
-from agent.security import auth
 from agent.security.auth import AuthError, RateLimiter
 
 
@@ -15,7 +16,7 @@ class Clock:
 @pytest.fixture
 def clock(monkeypatch):
     c = Clock()
-    monkeypatch.setattr(auth.time, "time", c)
+    monkeypatch.setattr(time, "time", c)
     return c
 
 

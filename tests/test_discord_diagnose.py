@@ -4,7 +4,7 @@ summary it edits in, and what stays in the apps."""
 from __future__ import annotations
 
 from agent import diagnose
-from agent.discord import bot as discord_bot
+from agent.discord import servercommands
 from agent.security import permissions as P
 from tests.fake_discord import wait_for
 from tests.test_discord import (  # noqa: F401  (agent and fake are fixtures)
@@ -29,7 +29,7 @@ async def finished_run(out, job, fixes=None):
 
 def test_diagnose_needs_its_own_permission_and_edits_in_a_summary(agent, fake, monkeypatch):  # noqa: F811
     monkeypatch.setattr(diagnose, "run", finished_run)
-    monkeypatch.setattr(discord_bot, "DIAGNOSE_EVERY", 0.05)
+    monkeypatch.setattr(servercommands, "DIAGNOSE_EVERY", 0.05)
     set_up(agent)
     assert run(fake, "diagnose") == ["Your Discord roles don't allow that on this server."]
     grant(agent, P.SERVER_DIAGNOSE)
@@ -60,4 +60,4 @@ def test_a_running_diagnose_or_a_playing_owner_refuses(agent, fake, monkeypatch)
 
 
 def test_still_running_after_the_wait_says_so():
-    assert "Still testing" in discord_bot.diagnose_words("Test", {"running": True})
+    assert "Still testing" in servercommands.diagnose_words("Test", {"running": True})

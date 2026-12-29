@@ -782,7 +782,7 @@ saving (`save-all flush`, `save-off`, then `save-on`), so the world is never
 copied while Minecraft is writing it; a server that is starting or stopping
 is refused. A copy that fails its check is deleted again.
 
-**Modpack import** (`agent/modpack.py`) refuses the whole pack if any
+**Modpack import** (`agent/modpack.py`, `agent/modpackread.py`) refuses the whole pack if any
 override path would land outside the server folder or is a link, and
 refuses any mod whose path isn't a safe single file name inside the folder.
 Client-only folders and files with executable extensions in the overrides
@@ -1006,7 +1006,7 @@ rights presses "That was me". It never blocks a start on its own.
 Update hold: a version its site put out less than 3 days ago (the owner
 picks 0 to 14 in the jar check's options) is left out of Update all, the
 update notices and the update recommendation, so a hijacked release has
-time to be found and pulled (`agent/mods/manager.py`, `updateall.py`).
+time to be found and pulled (`agent/mods/updates.py`, `updateall.py`).
 Update now on one mod or plugin skips the wait. A version with no published
 date is not held.
 
@@ -1020,7 +1020,7 @@ checked. It deletes nothing, and finding nothing isn't a clean bill.
 
 ## Join protection
 
-Join protection (`agent/joinguard.py`, off by default, Java only) moves the
+Join protection (`agent/joining/`, off by default, Java only) moves the
 server to 127.0.0.1 on a private port for that run (`server-ip` in
 server.properties and `--port` on the start line, both put back when it
 starts without it) and listens on the server's own port in a thread of the

@@ -8,7 +8,7 @@ Two files, both in the project folder:
 Settings changed in the desktop app are written back to `config.yaml`.
 
 Any key you leave out uses its default. The defaults live in one place, the
-typed sections at the top of `agent/config.py`, and every value is checked
+typed sections in `agent/settings.py`, and every value is checked
 when the agent starts: a number that isn't a number stops startup with the
 key's name (for example `thresholds.cpu_percent must be a number`), and the
 desktop app refuses to save one. On/off settings take `true`/`false`,

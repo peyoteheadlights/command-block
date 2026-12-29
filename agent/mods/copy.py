@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..safechange import SafeChange, safe_change_job
 from ..security.paths import is_inside
-from .manager import ModError
+from .rules import ModError
 from .sources import LABELS, SourceError, split
 from .updateall import folder_in_server
 
@@ -177,7 +177,7 @@ async def copy(
             if job:
                 job.step(f"Adding {item['name']} ({number} of {len(plan['coming'])})")
             try:
-                result = await target.mods.install_from_site(
+                result = await target.mods.installer.install_from_site(
                     item["project"], user, version_id=item["version_id"], install_dependencies=True
                 )
                 missing = result.get("dependencies_failed") or result["needs_you"]

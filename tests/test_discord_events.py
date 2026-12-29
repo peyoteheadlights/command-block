@@ -12,9 +12,9 @@ import pytest
 
 from agent import game_events, levels
 from agent.addons import world_path
-from agent.discord.bot import COMMANDS, command_list
+from agent.discord.commands import COMMANDS, command_list
 from agent.game_events import check_event, check_poll, parse_time
-from agent.quests import QuestError
+from agent.quests.rules import QuestError
 from agent.security import permissions as P
 from agent.stats import earned_at
 from tests.conftest import build_bedrock_config
@@ -67,7 +67,7 @@ def check(agent, now=None):  # noqa: F811
 
 def update(agent):  # noqa: F811
     core = core_of(agent)
-    call(agent, core.discord.update_events)
+    call(agent, core.discord.posts.update_events)
 
 
 def page(agent):  # noqa: F811
@@ -357,11 +357,13 @@ def test_an_advancement_earned_inside_the_event_counts(agent, fake):  # noqa: F8
     came = {a["discord_id"]: a["attended"] for a in page(agent)["events"][0]["attendance"]}
     assert came == {SAM: True, BOB: False}
     # The role from the bot, the cake waiting for Alex's next join.
-    call(agent, core.discord.give_roles)
+    call(agent, core.discord.roles.give_roles)
     assert fake.members[SAM] == ["2000000000000000060"] and fake.members[BOB] == []
     waiting = rewards(core, "waiting")
     assert [(r["kind"], r["event_id"]) for r in waiting] == [("item", event["id"])]
-    assert [r["title"] for r in core.quests.rewards("test", ("waiting",))] == ["Dragon night"]
+    assert [r["title"] for r in core.quests.rewards.of_server("test", ("waiting",))] == [
+        "Dragon night"
+    ]
 
 
 def test_an_approval_list_waits_and_fixes_are_logged(agent, fake):  # noqa: F811

@@ -10,9 +10,9 @@ import json
 
 import pytest
 
-from agent import roleplay_mods, skillsmagic
 from agent.mods.modrinth import ModrinthNotFound
 from agent.mods.sources import SourceError
+from agent.quests import roleplay_mods, skillsmagic
 from tests import nbt_files
 from tests.conftest import build_config
 from tests.test_discord import core_of, signed_in
@@ -213,11 +213,11 @@ def test_a_skill_quest_reads_the_level_once_and_owes_skill_xp(paper):
     folder.mkdir(parents=True)
     path = folder / f"{ALEX}.yml"
     path.write_text("skills:\n  mining:\n    level: 9\n", encoding="utf-8")
-    call(paper, core.quests.check)
-    call(paper, core.quests.check)
+    call(paper, core.quests.progress.check)
+    call(paper, core.quests.progress.check)
     assert progress(core, quest, ALEX) == (9, None)  # a level, never added up
     path.write_text("skills:\n  mining:\n    level: 11\n", encoding="utf-8")
-    call(paper, core.quests.check)
+    call(paper, core.quests.progress.check)
     assert progress(core, quest, ALEX)[0] == 11
     assert progress(core, quest, ALEX)[1] is not None
     owed = [json.loads(r["value"]) for r in core.db.query("SELECT value FROM quest_rewards")]
@@ -234,7 +234,7 @@ def test_an_unreadable_skills_file_pauses_the_quest(paper):
     folder = ctx_of(paper).mods.mods_dir / "AuraSkills" / "userdata"
     folder.mkdir(parents=True)
     (folder / f"{ALEX}.yml").write_text("skills: 3\n", encoding="utf-8")
-    call(paper, core.quests.check)
+    call(paper, core.quests.progress.check)
     board = paper.get("/api/servers/test/quests").json()["quests"]
     assert board[-1]["paused"] == skillsmagic.CANT_CHECK
     assert progress(core, quest, ALEX) == (0, None)
@@ -289,7 +289,7 @@ def test_spell_quests_always_wait_and_can_be_approved(fabric):
     core = core_of(fabric)
     quest = make(fabric, kind="spells", count=20).json()["quests"][-1]
     joined(fabric, quest)
-    call(fabric, core.quests.check)
+    call(fabric, core.quests.progress.check)
     board = fabric.get("/api/servers/test/quests").json()["quests"]
     assert board[-1]["paused"] == skillsmagic.CANT_COUNT_SPELLS
     assert progress(core, quest, ALEX) == (0, None)
@@ -429,7 +429,7 @@ def test_origins_runs_races_and_our_stats_step_aside(fabric):
     assert options(fabric, "races") == {"origins": ("in_use", None)}
     ctx = ctx_of(fabric)
     assert roleplay_mods.chosen(ctx, "races") == "origins"
-    from agent import characters
+    from agent.quests import characters
 
     assert characters.wanted_stats(ctx, ALEX) == {}
     assert fabric.get("/api/servers/test/quests").json()["races"]["origins"] is True

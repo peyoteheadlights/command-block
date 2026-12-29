@@ -36,7 +36,7 @@ import zipfile
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import yaml
 
@@ -49,6 +49,10 @@ from .security.paths import (
     extract_member,
     zip_member_is_symlink,
 )
+
+if TYPE_CHECKING:
+    from .config import Config
+    from .database.db import Database
 
 FORMAT = 1
 FOLDER = "exports"
@@ -489,7 +493,95 @@ def _insert(db, table: str, row: dict[str, Any], drop: tuple[str, ...] = ("id",)
     db.execute(f"INSERT OR IGNORE INTO {table} ({names}) VALUES ({marks})", tuple(keep.values()))
 
 
-def import_all(  # noqa: C901
+def _put_config(
+    zf: zipfile.ZipFile, config_path: Path, env_path: Path, moved: dict[str, str]
+) -> Config:
+    """Write the export's config.yaml here, keeping a copy of the one it replaces."""
+    from .config import Config
+
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    if config_path.is_file():
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        config_path.replace(config_path.with_name(f"{config_path.name}.before-import-{stamp}"))
+    config_path.write_text(
+        _new_config(zf.read("config.yaml").decode("utf-8"), moved), encoding="utf-8"
+    )
+    return Config.load(config_path, env_path)
+
+
+def _put_data(db: Database, data: dict[str, Any], moved: dict[str, str]) -> None:
+    for table in DATA_TABLES:
+        for row in data.get(table, []):
+            if table == "settings" and row.get("key") in PC_OWN_SETTINGS:
+                continue  # an export made before these were left out
+            if table == "servers" and row.get("id") in moved:
+                row = {**row, "directory": moved[row["id"]]}
+            _insert(
+                db,
+                table,
+                row,
+                # Quests, events and polls keep their ids: rows point at them.
+                drop=()
+                if table in ("servers", "settings", "players", "quests", "game_events", "polls")
+                else ("id",),
+            )
+
+
+def _put_backups(
+    zf: zipfile.ZipFile,
+    db: Database,
+    config: Config,
+    manifest: dict[str, Any],
+    moved: dict[str, str],
+) -> int:
+    """Put the servers' backups in this PC's backup folders. Returns how many."""
+    backups = 0
+    for entry in manifest["servers"]:
+        if entry["id"] not in moved:
+            continue
+        folder = config.for_server(entry["id"]).backup_dir
+        for row in entry.get("backups", []):
+            name = PurePosixPath(str(row.get("name") or "")).name
+            if not name:
+                continue
+            member = f"backups/{entry['id']}/{name}"
+            if member not in zf.namelist():
+                continue
+            destination = extract_member(zf, zf.getinfo(member), folder, name)
+            _insert(db, "backups", {**row, "path": str(destination)})
+            backups += 1
+    return backups
+
+
+def _put_helpers(db: Database, data: dict[str, Any], hashes: dict[str, str]) -> int:
+    helpers = 0
+    for row in data.get("accounts", []):
+        password_hash = hashes.get(row.get("username"))
+        if not password_hash:
+            continue  # without secrets, helpers are added again with new passwords
+        _insert(db, "accounts", {**row, "password_hash": password_hash}, drop=())
+        helpers += 1
+    if helpers:
+        # The agent signs them as this PC's at its next start.
+        db.execute("DELETE FROM settings WHERE key = 'records_adopted'")
+    return helpers
+
+
+def _put_hidden(db: Database, hidden: dict[str, Any], moved: dict[str, str]) -> None:
+    """The secrets that belong in the database and in server.properties."""
+    for sub in hidden.get("push_subscriptions", []):
+        _insert(db, "push_subscriptions", sub, drop=())
+    for server_id, values in hidden.get("properties", {}).items():
+        if server_id in moved:
+            props = Path(moved[server_id]) / FILENAME
+            if props.is_file():
+                current = PropertiesFile.read(props)
+                for key, value in values.items():
+                    current.set(key, value)
+                current.write(props)
+
+
+def import_all(
     path: Path,
     servers_root: Path,
     config_path: Path,
@@ -498,7 +590,6 @@ def import_all(  # noqa: C901
     write_env: Callable[[Path, str, str], None] | None = None,
 ) -> dict[str, Any]:
     """Put an export in place on this PC. Returns what was done."""
-    from .config import Config
     from .database.db import Database
 
     manifest = read_manifest(path)
@@ -512,69 +603,14 @@ def import_all(  # noqa: C901
         files = 0
         for place in places:
             files += _extract_prefix(zf, f"servers/{place['id']}/", Path(place["to"]))
-        config_path = Path(config_path)
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-        if config_path.is_file():
-            stamp = time.strftime("%Y%m%d-%H%M%S")
-            config_path.replace(config_path.with_name(f"{config_path.name}.before-import-{stamp}"))
-        config_path.write_text(
-            _new_config(zf.read("config.yaml").decode("utf-8"), moved), encoding="utf-8"
-        )
-        config = Config.load(config_path, env_path)
+        config = _put_config(zf, Path(config_path), env_path, moved)
         db = Database(config.database_path)
         data = json.loads(zf.read("data.json"))
-        for table in DATA_TABLES:
-            for row in data.get(table, []):
-                if table == "settings" and row.get("key") in PC_OWN_SETTINGS:
-                    continue  # an export made before these were left out
-                if table == "servers" and row.get("id") in moved:
-                    row = {**row, "directory": moved[row["id"]]}
-                _insert(
-                    db,
-                    table,
-                    row,
-                    # Quests, events and polls keep their ids: rows point at them.
-                    drop=()
-                    if table in ("servers", "settings", "players", "quests", "game_events", "polls")
-                    else ("id",),
-                )
-        backups = 0
-        for entry in manifest["servers"]:
-            if entry["id"] not in moved:
-                continue
-            folder = config.for_server(entry["id"]).backup_dir
-            for row in entry.get("backups", []):
-                name = PurePosixPath(str(row.get("name") or "")).name
-                if not name:
-                    continue
-                member = f"backups/{entry['id']}/{name}"
-                if member not in zf.namelist():
-                    continue
-                destination = extract_member(zf, zf.getinfo(member), folder, name)
-                _insert(db, "backups", {**row, "path": str(destination)})
-                backups += 1
-        helpers = 0
-        hashes = (hidden or {}).get("account_hashes", {})
-        for row in data.get("accounts", []):
-            password_hash = hashes.get(row.get("username"))
-            if not password_hash:
-                continue  # without secrets, helpers are added again with new passwords
-            _insert(db, "accounts", {**row, "password_hash": password_hash}, drop=())
-            helpers += 1
-        if helpers:
-            # The agent signs them as this PC's at its next start.
-            db.execute("DELETE FROM settings WHERE key = 'records_adopted'")
+        _put_data(db, data, moved)
+        backups = _put_backups(zf, db, config, manifest, moved)
+        helpers = _put_helpers(db, data, (hidden or {}).get("account_hashes", {}))
         if hidden:
-            for sub in hidden.get("push_subscriptions", []):
-                _insert(db, "push_subscriptions", sub, drop=())
-            for server_id, values in hidden.get("properties", {}).items():
-                if server_id in moved:
-                    props = Path(moved[server_id]) / FILENAME
-                    if props.is_file():
-                        current = PropertiesFile.read(props)
-                        for key, value in values.items():
-                            current.set(key, value)
-                        current.write(props)
+            _put_hidden(db, hidden, moved)
             if write_env:
                 for key, value in hidden.get("env", {}).items():
                     write_env(Path(env_path), key, value)

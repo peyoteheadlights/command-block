@@ -137,7 +137,7 @@ def test_launch_arguments_come_only_from_configuration(config):
     """Nothing an API caller controls can enter the launch command."""
     bus = EventBus()
     server = MinecraftServer(config, bus)
-    command = server.build_command()
+    command = server.launch.build_command()
     assert isinstance(command, list)
     assert all(isinstance(part, str) for part in command)
     from agent.api.routes import SETTABLE_PREFIXES
@@ -232,7 +232,7 @@ async def test_rollback_after_a_failed_startup_restores_a_working_server(mod_set
         os.environ.pop("FAKE_MIXIN_CRASH", None)
 
     # roll back and confirm the server actually comes up again
-    result = await mods.rollback("cooltech", str(archive), user="tester")
+    result = await mods.updates.rollback("cooltech", str(archive), user="tester")
     assert result["restored"]["version"] == "1.0.0"
     server.console.clear()
     await server.start()
@@ -250,7 +250,7 @@ async def test_user_restarts_do_not_count_towards_the_crash_limit(config):
     for _ in range(4):
         await server.restart(actor="tester")
         assert await server.wait_online(timeout=20)
-    assert server.recent_crash_count() == 0
+    assert server.restarts.recent_crash_count() == 0
     assert server.auto_restart_blocked is False
     await server.stop()
 
@@ -277,7 +277,7 @@ async def test_five_crashes_stop_automatic_restarts(make_config):
             if server.auto_restart_blocked:
                 break
         assert server.auto_restart_blocked is True
-        assert server.recent_crash_count() >= 5
+        assert server.restarts.recent_crash_count() >= 5
         assert "crash_loop" in events
         # and it stays stopped rather than trying again
         assert events.count("crash_loop") >= 1
@@ -439,18 +439,18 @@ def test_a_bedrock_server_is_launched_as_one_fixed_path(tmp_path):
     docs/security.md: its full path inside the server folder, no arguments,
     no shell, and only by Mojang's own file name."""
     from agent.events import EventBus
-    from agent.minecraft.process import EXE_NAMES
+    from agent.minecraft.launch import EXE_NAMES
 
     from .conftest import build_bedrock_config
 
     view = build_bedrock_config(tmp_path).for_server("bedrock")
     view.set("server.raw_command", [])
     server = MinecraftServer(view, EventBus())
-    assert server.build_command() == [str(view.server_dir / "bedrock_server.exe")]
+    assert server.launch.build_command() == [str(view.server_dir / "bedrock_server.exe")]
     assert EXE_NAMES == {"bedrock_server.exe", "bedrock_server"}
     for name in ("powershell.exe", "..\\bedrock_server.exe", "C:/Windows/notepad.exe"):
         view.set("server.jar", name)
-        assert server.launch_problem(), name
+        assert server.launch.launch_problem(), name
 
 
 def test_the_bedrock_exception_is_documented():
@@ -475,12 +475,13 @@ def test_quests_only_send_commands_built_from_their_templates():
     """A quest never holds a command (ADR 0004): rewards and the item count
     are fixed templates filled with checked values, sent through the player
     actions' validation, never straight to the console."""
-    from agent import quests
+    from agent.quests import rules
 
-    source = Path(quests.__file__).read_text(encoding="utf-8")
+    files = sorted(Path(rules.__file__).parent.glob("*.py"))
+    source = "".join(f.read_text(encoding="utf-8") for f in files)
     for forbidden in ("send_command", "subprocess", "os.system", "eval(", "exec("):
         assert forbidden not in source, forbidden
-    templates = [*quests.JAVA_REWARDS.values(), *quests.BEDROCK_REWARDS.values(), quests.ITEM_CHECK]
+    templates = [*rules.JAVA_REWARDS.values(), *rules.BEDROCK_REWARDS.values(), rules.ITEM_CHECK]
     assert {t.command.split(" ")[0] for t in templates} == {
         "give",
         "xp",
@@ -489,7 +490,7 @@ def test_quests_only_send_commands_built_from_their_templates():
         "team",
         "tag",
     }
-    assert quests.ITEM_CHECK.command.endswith(" 0")  # counts, never takes
+    assert rules.ITEM_CHECK.command.endswith(" 0")  # counts, never takes
     for t in templates:
         if t.command.startswith("scoreboard"):  # coins: only ever added
             assert t.command.split(" ")[1:3] == ["players", "add"]
@@ -498,15 +499,15 @@ def test_quests_only_send_commands_built_from_their_templates():
         if t.command.startswith("tag"):
             assert t.command.split(" ")[2] == "add"
     for wrong in ("diamond 1\nop me", "diamond;op", "op me", "diamond 64"):
-        with pytest.raises(quests.QuestError):
-            quests.check_rewards([{"kind": "item", "item": wrong, "count": 1}])
+        with pytest.raises(rules.QuestError):
+            rules.check_rewards([{"kind": "item", "item": wrong, "count": 1}])
 
 
 def test_roleplay_extras_only_send_their_templates():
     """Titles and Boss events send fixed team and summon templates, filled
     with checked values and sent through the player actions' validation,
     never straight to the console."""
-    from agent import roleplay_extras
+    from agent.quests import roleplay_extras
 
     source = Path(roleplay_extras.__file__).read_text(encoding="utf-8")
     for forbidden in ("send_command", "subprocess", "os.system", "eval(", "exec("):
@@ -524,7 +525,7 @@ def test_races_and_dice_only_send_their_templates():
     """Races set fixed attributes with /attribute, and dice and !me lines
     are one tellraw to everyone, filled with checked values and sent through
     the player actions' validation, never straight to the console."""
-    from agent import characters
+    from agent.quests import characters
 
     source = Path(characters.__file__).read_text(encoding="utf-8")
     for forbidden in ("send_command", "subprocess", "os.system", "eval(", "exec("):
@@ -541,7 +542,7 @@ def test_coins_only_send_their_scoreboard_templates():
     objective (and the quests' item give), filled with checked values and
     sent through the player actions' validation, never straight to the
     console."""
-    from agent import coins
+    from agent.quests import coins
 
     source = Path(coins.__file__).read_text(encoding="utf-8")
     for forbidden in ("send_command", "subprocess", "os.system", "eval(", "exec("):

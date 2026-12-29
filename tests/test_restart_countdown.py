@@ -45,7 +45,7 @@ async def test_crash_enters_restart_pending_with_an_authoritative_deadline(make_
     assert 25 < status["restart_in"] <= 30
     assert abs(status["restart_at"] - (time.time() + status["restart_in"])) < 1
     assert any(e.type == "restart_scheduled" for e in events)
-    await server.cancel_pending_restart()
+    await server.restarts.cancel_pending_restart()
 
 
 async def test_countdown_reaching_zero_starts_the_server(make_config):
@@ -67,7 +67,7 @@ async def test_restart_now_skips_the_countdown(make_config):
     server, events = make(make_config, delay=60)
     await crash(server)
     before = launches(events)
-    await server.restart_now(actor="tester")
+    await server.restarts.restart_now(actor="tester")
     assert await server.wait_online(timeout=20)
     assert launches(events) == before + 1
     assert any(e.type == "restart_forced" for e in events)
@@ -79,7 +79,7 @@ async def test_restart_now_skips_the_countdown(make_config):
 async def test_cancel_keeps_the_server_stopped(make_config):
     server, events = make(make_config, delay=1.0)
     await crash(server)
-    await server.cancel_pending_restart(actor="tester")
+    await server.restarts.cancel_pending_restart(actor="tester")
     assert server.state is ServerState.CRASHED
     assert server.status()["auto_restart_cancelled"] is True
     assert server.status()["restart_at"] is None
@@ -94,7 +94,7 @@ async def test_normal_start_is_refused_during_the_countdown(make_config):
     with pytest.raises(ServerError, match="automatic restart is already scheduled"):
         await server.start(actor="tester")
     assert server.state is ServerState.RESTART_PENDING
-    await server.cancel_pending_restart()
+    await server.restarts.cancel_pending_restart()
 
 
 async def test_concurrent_requests_launch_exactly_one_process(make_config):
@@ -102,10 +102,10 @@ async def test_concurrent_requests_launch_exactly_one_process(make_config):
     await crash(server)
     before = launches(events)
     results = await asyncio.gather(
-        server.restart_now("a"),
-        server.restart_now("b"),
+        server.restarts.restart_now("a"),
+        server.restarts.restart_now("b"),
         server.start("c"),
-        server.cancel_pending_restart("d"),
+        server.restarts.cancel_pending_restart("d"),
         return_exceptions=True,
     )
     await asyncio.sleep(0.5)
@@ -118,7 +118,7 @@ async def test_concurrent_requests_launch_exactly_one_process(make_config):
 
 async def test_restart_now_and_cancel_need_a_pending_restart(make_config):
     server, _ = make(make_config)
-    for call in (server.restart_now, server.cancel_pending_restart):
+    for call in (server.restarts.restart_now, server.restarts.cancel_pending_restart):
         with pytest.raises(ServerError, match="No automatic restart is pending"):
             await call("tester")
 
@@ -127,13 +127,13 @@ async def test_cancel_is_refused_once_the_restart_is_already_launching(make_conf
     """Interrupting a half-finished start could orphan a process."""
     server, _ = make(make_config)
     server.state = ServerState.RESTART_PENDING
-    server._restart_task = asyncio.create_task(asyncio.sleep(5))
-    server._restart_sleeping = False  # the countdown has finished
+    server.restarts.task = asyncio.create_task(asyncio.sleep(5))
+    server.restarts.sleeping = False  # the countdown has finished
     try:
         with pytest.raises(ServerError, match="already starting"):
-            await server.cancel_pending_restart()
+            await server.restarts.cancel_pending_restart()
     finally:
-        server._restart_task.cancel()
+        server.restarts.task.cancel()
 
 
 def test_restart_endpoints_report_conflicts_in_plain_language(config, monkeypatch):
@@ -160,7 +160,8 @@ def test_restart_endpoints_report_conflicts_in_plain_language(config, monkeypatc
 async def test_mod_changes_are_refused_during_the_countdown(make_config):
     """A restart firing while a jar is half-written could corrupt the install."""
     from agent.database.db import Database
-    from agent.mods.manager import ModError, ModManager
+    from agent.mods.manager import ModManager
+    from agent.mods.rules import ModError
 
     server, _ = make(make_config, delay=30)
     db = Database(server.config.database_path)
@@ -168,5 +169,5 @@ async def test_mod_changes_are_refused_during_the_countdown(make_config):
     await crash(server)
     with pytest.raises(ModError, match="Cancel it before"):
         mods.require_server_offline("install a mod")
-    await server.cancel_pending_restart()
+    await server.restarts.cancel_pending_restart()
     mods.require_server_offline("install a mod")  # allowed once cancelled

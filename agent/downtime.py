@@ -45,7 +45,7 @@ def waiting(ctx: ServerContext) -> list[str]:
     found = set(server.waiting)
     if waiting_for_restart(ctx):
         found.add("settings")
-    if server.command_changed():
+    if server.launch.command_changed():
         found.add("memory")
     listener = ctx.core.guard.listeners.get(ctx.server_id)
     if bool(ctx.config.server.join_protection) != bool(listener and listener.mode == "proxy"):

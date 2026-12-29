@@ -187,7 +187,7 @@ def board(
     tops: list[tuple[str, list[tuple[str, list[str]]]]] | None = None,
 ) -> str:
     """The quests channel's message, edited when something changes. tops:
-    each server's leaderboards (agent/leaderboards.py), the top few of each."""
+    each server's leaderboards (agent/quests/leaderboards.py), the top few of each."""
     lines = ["**Quests**", "Join one with /quest join and its number."]
     shown = 0
     for server, quests in servers:

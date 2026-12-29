@@ -17,8 +17,8 @@ import pytest
 
 from agent.minecraft.properties import FormError
 from agent.mods import sides
-from agent.mods.manager import ModError
 from agent.mods.modrinth import ModrinthError
+from agent.mods.rules import ModError
 from agent.security.paths import PathSafetyError
 
 from .test_mods import make_jar, manager  # noqa: F401  (fixture)
@@ -350,15 +350,15 @@ def test_the_mods_page_gets_marks_player_files_and_warnings(client, config):
 
 
 def test_the_link_remembers_the_modpacks_own_side_for_each_file(tmp_path):
-    from agent import linkedpack, modpack
+    from agent import linkedpack, modpackread
 
     (tmp_path / "mods").mkdir()
     (tmp_path / "mods" / "chunky.jar").write_bytes(b"PK chunky")
-    item = modpack.PackFile(
+    item = modpackread.PackFile(
         path="mods/chunky.jar",
         name="chunky.jar",
         size=9,
-        status=modpack.DOWNLOAD,
+        status=modpackread.DOWNLOAD,
         server="required",
         client="unsupported",
         key="k" * 128,
@@ -506,7 +506,7 @@ async def test_removing_forgets_the_file(ctx):
 
 
 async def test_a_real_backup_holds_the_marks_and_player_files_and_skips_listed_ones(ctx):
-    from agent.backups.manager import BackupManager
+    from agent.backups import BackupManager
 
     mods = ctx.mods
     make_jar(mods.mods_dir / "a.jar", "alpha")

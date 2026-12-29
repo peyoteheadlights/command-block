@@ -10,9 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from agent import characters, transfer
-from agent.characters import CharactersError, check_races, roll
-from agent.quests import QuestError, check_quest
+from agent import transfer
+from agent.quests import characters
+from agent.quests.characters import CharactersError, check_races, roll
+from agent.quests.rules import QuestError, check_quest
 from tests.fake_discord import wait_for
 from tests.test_discord import core_of
 from tests.test_discord_levels import ALEX, ALT, call
@@ -167,7 +168,7 @@ def test_from_1_21_2_the_attributes_have_no_generic_part(agent, monkeypatch):  #
 
 
 def test_races_and_cards_are_java_only():
-    from agent import roleplay
+    from agent.quests import roleplay
 
     for key in ("races", "character_cards"):
         assert roleplay.FEATURES[key].dialects == ("java",)
@@ -204,11 +205,11 @@ def test_the_fill_in_your_card_goal_finishes_when_the_card_is_filled(agent):  # 
     assert quest["count"] == 1
     core = core_of(agent)
     say(agent, ctx, "Alex", f"!claim {quest['id']}")
-    call(agent, core.quests.check)
+    call(agent, core.quests.progress.check)
     assert rewards(core) == []
     for part, words in (("name", "Elara"), ("class", "Ranger"), ("story", "From the woods.")):
         say(agent, ctx, "Alex", f"!card {part} {words}")
-    call(agent, core.quests.check)
+    call(agent, core.quests.progress.check)
     wait_for(lambda: rewards(core, "done"))
     assert any("give Alex minecraft:cake 1" in line for line in lines(ctx))
 

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from agent import quests
+from agent.quests import rules
 from tests.test_discord import core_of
 from tests.test_discord_levels import ALEX, ALT, call
 from tests.test_helpers import add_helper
@@ -29,12 +29,12 @@ def test_ideas_are_refused_until_the_owner_turns_them_on(agent):  # noqa: F811
     core = core_of(agent)
     assert agent.get("/api/servers/test/quests").json()["player_ideas"] is False
     say(agent, ctx, "Alex", "!suggest Build a lighthouse")
-    call(agent, core.quests.asked, ctx, ALEX, "suggest Build a lighthouse")
+    call(agent, core.quests.chat.asked, ctx, ALEX, "suggest Build a lighthouse")
     off = "The owner hasn't turned on quest ideas from players on Test Server."
     assert told(ctx, "Alex") == [off, off]
     try:
         core.quests.suggest(ctx, "123", "sam", "Idea", "", None)
-    except quests.QuestError as exc:
+    except rules.QuestError as exc:
         assert str(exc) == off
     else:
         raise AssertionError("a Discord idea got in while ideas are off")
@@ -47,7 +47,7 @@ def test_ideas_from_every_place_land_in_one_list(agent):  # noqa: F811
     assert turn(agent, True).json()["player_ideas"] is True
     core.links.link(ALT, "Bob", "java", "test", "555", "bobby", "test")
     say(agent, ctx, "Alex", "!suggest Build a lighthouse")
-    call(agent, core.quests.asked, ctx, ALT, "suggest Race to the End")
+    call(agent, core.quests.chat.asked, ctx, ALT, "suggest Race to the End")
     core.quests.suggest(ctx, "123", "sam", "Fish 50 cod", "by the lake", "9")
     assert told(ctx, "Alex") == [
         "Thanks! The owner and moderators of Test Server will see your idea."
@@ -59,7 +59,7 @@ def test_ideas_from_every_place_land_in_one_list(agent):  # noqa: F811
         ("Fish 50 cod", "sam"),
     ]
     # Bob is linked, so his idea counts as his Discord member's.
-    assert [i["discord_id"] for i in listed] == [quests.GAME_PLAYER + ALEX, "555", "123"]
+    assert [i["discord_id"] for i in listed] == [rules.GAME_PLAYER + ALEX, "555", "123"]
     # Answered the same way as a Discord idea.
     made = agent.post(
         "/api/servers/test/quests",
@@ -74,18 +74,18 @@ def test_ideas_from_every_place_land_in_one_list(agent):  # noqa: F811
 def test_a_player_has_the_same_cap_in_the_game(agent, monkeypatch):  # noqa: F811
     ctx = joined(agent, ("Alex", ALEX))
     turn(agent, True)
-    for n in range(quests.SUGGESTIONS_PER_MEMBER + 1):
+    for n in range(rules.SUGGESTIONS_PER_MEMBER + 1):
         say(agent, ctx, "Alex", f"!suggest Idea {n}")
-    assert len(ideas(agent)) == quests.SUGGESTIONS_PER_MEMBER
-    assert told(ctx, "Alex")[-1].startswith(f"You have {quests.SUGGESTIONS_PER_MEMBER} ideas")
+    assert len(ideas(agent)) == rules.SUGGESTIONS_PER_MEMBER
+    assert told(ctx, "Alex")[-1].startswith(f"You have {rules.SUGGESTIONS_PER_MEMBER} ideas")
 
 
 def test_suggest_with_no_idea_says_how(agent):  # noqa: F811
     ctx = joined(agent, ("Alex", ALEX))
     turn(agent, True)
     say(agent, ctx, "Alex", "!suggest")
-    call(agent, core_of(agent).quests.asked, ctx, ALEX, "suggest")
-    call(agent, core_of(agent).quests.asked, ctx, ALEX, "dance")
+    call(agent, core_of(agent).quests.chat.asked, ctx, ALEX, "suggest")
+    call(agent, core_of(agent).quests.chat.asked, ctx, ALEX, "dance")
     assert told(ctx, "Alex") == [
         "Say !suggest and your quest idea, like !suggest Build a lighthouse.",
         "Say /quests suggest and your quest idea, like /quests suggest Build a lighthouse.",

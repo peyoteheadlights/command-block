@@ -316,7 +316,7 @@ async def similar(ctx: ServerContext) -> dict[str, Any]:
     """After a type change: add-ons like the ones the new type doesn't use.
     The same project's build for the new type first, then the notes file's
     look-alikes. Each is only offered, with its own Add button."""
-    from ..mods.manager import ModError
+    from ..mods.rules import ModError
     from ..mods.sources import SourceError, split
 
     record = ctx.db.get_setting("version_change") or {}

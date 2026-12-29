@@ -9,8 +9,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent import quests
 from agent.discord import progress
+from agent.quests.progress import Progress
 from tests.fake_discord import wait_for
 from tests.test_discord import core_of
 from tests.test_discord_levels import ALEX, ALT, call
@@ -27,7 +27,7 @@ def joins(core, uuid, more):
 
 
 def check(agent):  # noqa: F811
-    return call(agent, core_of(agent).quests.check)
+    return call(agent, core_of(agent).quests.progress.check)
 
 
 # ------------------------------------------------------------ making one
@@ -126,7 +126,7 @@ def test_the_bar_needs_java_with_bossbar(dialect, version, shown):
         server=SimpleNamespace(mc_version=version),
         config=SimpleNamespace(server_type=SimpleNamespace(dialect=dialect)),
     )
-    assert quests.Quests._has_bar(ctx) is shown
+    assert Progress._has_bar(ctx) is shown
 
 
 # ------------------------------------------------------------ Discord

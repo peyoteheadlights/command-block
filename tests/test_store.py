@@ -314,15 +314,15 @@ def test_store_rank_roles_follow_the_rank(agent, fake):  # noqa: F811
     saved = agent.put(path, json={**body, "store_roles": [{"rank": "patron", "role_id": ROLE}]})
     assert saved.status_code == 200, saved.text
     write_user(ctx, ALEX, [{"group": "patron"}])
-    agent.portal.call(core.discord.update_store_roles)
+    agent.portal.call(core.discord.roles.update_store_roles)
     assert ROLE in fake.members[MEMBER_ID]
     # Nothing changed: Discord isn't asked again, and not before the hour.
     calls = len(fake.calls)
-    core.discord.resync_store()
-    agent.portal.call(core.discord.update_store_roles)
+    core.discord.roles.resync_store()
+    agent.portal.call(core.discord.roles.update_store_roles)
     assert len([c for c in fake.calls[calls:] if "/members/" in str(c)]) == 0
     # Refunded: the rank is gone, and so is the role (after a player joins).
     write_user(ctx, ALEX, [])
-    core.discord.resync_store()
-    agent.portal.call(core.discord.update_store_roles)
+    core.discord.roles.resync_store()
+    agent.portal.call(core.discord.roles.update_store_roles)
     assert ROLE not in fake.members[MEMBER_ID]

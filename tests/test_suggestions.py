@@ -238,7 +238,7 @@ def hand_copy(ctx, mod_id):
 
 async def install(client, project, server="survival"):
     ctx = ctx_of(client, server)
-    await ctx.mods.install_from_site(project, "admin")
+    await ctx.mods.installer.install_from_site(project, "admin")
 
 
 # ---------------------------------------------------------------- the notes kind

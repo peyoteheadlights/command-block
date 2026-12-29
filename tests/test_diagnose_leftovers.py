@@ -113,7 +113,7 @@ def needs_java(ctx, monkeypatch, required: int) -> None:
     ctx.config.set("server.raw_command", [])
     ctx.config.set("server.java", "/old/java")
     monkeypatch.setattr(
-        ctx.server,
+        ctx.server.launch,
         "java_compatibility",
         lambda: {"verdict": "incompatible", "required": required, "detail": "too old"},
     )
@@ -187,7 +187,7 @@ async def test_the_java_the_game_asked_for_in_the_console(core, monkeypatch):
     ctx = core.get_server("survival")
     ctx.config.set("server.raw_command", [])
     ctx.config.set("server.java", sys.executable)  # there, so not "missing"
-    monkeypatch.setattr(ctx.server, "java_compatibility", lambda: None)
+    monkeypatch.setattr(ctx.server.launch, "java_compatibility", lambda: None)
     result = didnt_start(ctx)
     ctx.server.console.append(
         "Error: LinkageError occurred while loading main class net.minecraft.server.Main "

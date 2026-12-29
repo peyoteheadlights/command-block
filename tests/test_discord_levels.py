@@ -208,14 +208,14 @@ def test_level_roles_replace_each_other_and_level_ups_are_posted(agent, fake):  
     core = core_of(agent)
     played(core, "Alex", ALEX, 1)
     linked(core, "Alex", ALEX)
-    call(agent, core.discord.update_levels)
+    call(agent, core.discord.roles.update_levels)
     assert fake.members[MEMBER_ID] == []  # Level 1: no role yet, and no post (first seen)
     assert bot_posts(fake) == []
     calls = len(fake.calls)
-    call(agent, core.discord.update_levels)
+    call(agent, core.discord.roles.update_levels)
     assert len(fake.calls) == calls  # nothing changed, Discord isn't asked
     core.db.execute("UPDATE players SET total_seconds = 20 * 3600 WHERE uuid = ?", (ALEX,))
-    call(agent, core.discord.update_levels)
+    call(agent, core.discord.roles.update_levels)
     assert fake.members[MEMBER_ID] == [level_role(core, 5)]
     posted = bot_posts(fake)
     assert (
@@ -225,12 +225,12 @@ def test_level_roles_replace_each_other_and_level_ups_are_posted(agent, fake):  
     # #quests keeps only the quest board.
     assert all(m["content"].startswith("**Quests**") for m in fake.in_channel("quests"))
     core.db.execute("UPDATE players SET total_seconds = 80 * 3600 WHERE uuid = ?", (ALEX,))
-    call(agent, core.discord.update_levels)
+    call(agent, core.discord.roles.update_levels)
     assert fake.members[MEMBER_ID] == [level_role(core, 10)]  # Regular taken away
     # Unlinked: back to no Level role, and nothing posted for going down.
     posts = len(bot_posts(fake))
     core.links.unlink(ALEX)
-    call(agent, core.discord.update_levels)
+    call(agent, core.discord.roles.update_levels)
     assert fake.members[MEMBER_ID] == [] and len(bot_posts(fake)) == posts
 
 
@@ -245,10 +245,10 @@ def test_one_failing_discord_server_doesnt_stop_level_ups_in_another(agent, fake
     played(core, "Alex", ALEX, 1)
     linked(core, "Alex", ALEX)
     for _ in range(2):
-        call(agent, core.discord.update_levels)
+        call(agent, core.discord.roles.update_levels)
     core.db.execute("UPDATE players SET total_seconds = 20 * 3600 WHERE uuid = ?", (ALEX,))
     for _ in range(3):
-        call(agent, core.discord.update_levels)
+        call(agent, core.discord.roles.update_levels)
     assert sum("reached **Level 5**" in m["content"] for m in bot_posts(fake)) == 1
 
 
@@ -260,7 +260,7 @@ def test_a_level_up_discord_failed_to_post_doesnt_post_the_others_again(agent, f
     played(core, "Bob", ALT, 1)
     linked(core, "Alex", ALEX)
     linked(core, "Bob", ALT, member=OTHER)
-    call(agent, core.discord.update_levels)
+    call(agent, core.discord.roles.update_levels)
     core.db.execute("UPDATE players SET total_seconds = 20 * 3600")
     real, posts = core.discord.rest.request, []
 
@@ -273,7 +273,7 @@ def test_a_level_up_discord_failed_to_post_doesnt_post_the_others_again(agent, f
 
     core.discord.rest.request = second_post_fails_once
     for _ in range(3):
-        call(agent, core.discord.update_levels)
+        call(agent, core.discord.roles.update_levels)
     for member in (MEMBER_ID, OTHER):
         said = [m for m in bot_posts(fake) if m["content"].startswith(f"<@{member}> reached")]
         assert len(said) == 1
@@ -284,13 +284,13 @@ def test_level_ups_from_while_levels_were_unused_arent_posted_later(agent, fake)
     core = core_of(agent)
     played(core, "Alex", ALEX, 1)
     linked(core, "Alex", ALEX)
-    call(agent, core.discord.update_levels)
+    call(agent, core.discord.roles.update_levels)
     agent.put(f"/api/discord/guilds/{GUILD_ID}/levels", json={"announce": False})
     core.db.execute("DELETE FROM discord_roles WHERE kind LIKE 'level_%'")
     core.db.execute("UPDATE players SET total_seconds = 20 * 3600")
-    call(agent, core.discord.update_levels)
+    call(agent, core.discord.roles.update_levels)
     agent.put(f"/api/discord/guilds/{GUILD_ID}/levels", json={"announce": True})
-    call(agent, core.discord.update_levels)
+    call(agent, core.discord.roles.update_levels)
     assert bot_posts(fake) == []
 
 
@@ -299,14 +299,14 @@ def test_the_old_shared_seen_carries_over_even_before_discord_answers(agent, fak
     core = core_of(agent)
     played(core, "Alex", ALEX, 1)
     linked(core, "Alex", ALEX)
-    call(agent, core.discord.update_levels)
+    call(agent, core.discord.roles.update_levels)
     key = "discord_levels_seen"
     core.db.set_setting(key, core.db.get_setting(key)[GUILD_ID])  # saved the old way
     guilds, core.discord.guilds = core.discord.guilds, {}
-    call(agent, core.discord.update_levels)
+    call(agent, core.discord.roles.update_levels)
     core.discord.guilds = guilds
     core.db.execute("UPDATE players SET total_seconds = 20 * 3600")
-    call(agent, core.discord.update_levels)
+    call(agent, core.discord.roles.update_levels)
     assert any("reached **Level 5**" in m["content"] for m in bot_posts(fake))
 
 
@@ -317,9 +317,9 @@ def test_without_a_levels_channel_level_ups_go_to_quests(agent, fake):  # noqa: 
     core.db.execute("DELETE FROM discord_channels WHERE kind = 'levels'")
     played(core, "Alex", ALEX, 1)
     linked(core, "Alex", ALEX)
-    call(agent, core.discord.update_levels)
+    call(agent, core.discord.roles.update_levels)
     core.db.execute("UPDATE players SET total_seconds = 20 * 3600 WHERE uuid = ?", (ALEX,))
-    call(agent, core.discord.update_levels)
+    call(agent, core.discord.roles.update_levels)
     assert any("reached **Level 5**" in m["content"] for m in fake.in_channel("quests"))
     assert bot_posts(fake) == []
 
@@ -333,9 +333,9 @@ def test_level_ups_can_be_turned_off_and_strangers_are_skipped(agent, fake):  # 
     played(core, "Bob", ALT, 1)
     linked(core, "Alex", ALEX)
     linked(core, "Bob", ALT, member=OTHER)  # not in the Discord server
-    call(agent, core.discord.update_levels)
+    call(agent, core.discord.roles.update_levels)
     core.db.execute("UPDATE players SET total_seconds = 30 * 3600")
-    call(agent, core.discord.update_levels)
+    call(agent, core.discord.roles.update_levels)
     assert fake.members[MEMBER_ID] == [level_role(core, 5)]
     assert OTHER not in fake.members and bot_posts(fake) == []
 
@@ -374,7 +374,7 @@ def test_level_roles_can_be_changed_but_never_to_a_powerful_role(agent, fake):  
     fake.roles[-1]["permissions"] = str(1 << 3)
     played(core, "Alex", ALEX, 10)
     linked(core, "Alex", ALEX)
-    call(agent, core.discord.update_levels)
+    call(agent, core.discord.roles.update_levels)
     assert fake.members[MEMBER_ID] == []
     call(agent, core.discord.check)
     problems = agent.get("/api/discord").json()["guilds"][0]["report"]["problems"]
@@ -429,13 +429,13 @@ def test_the_leaderboard_is_posted_once_on_its_day(agent, fake):  # noqa: F811
     )
     played(core, "Alex", ALEX, 20)
     linked(core, "Alex", ALEX)
-    call(agent, core.discord.post_leaderboards, evening)
+    call(agent, core.discord.posts.post_leaderboards, evening)
     assert bot_posts(fake) == []  # off by default
     agent.put(f"/api/discord/guilds/{GUILD_ID}/levels", json={"leaderboard_day": today.weekday()})
-    call(agent, core.discord.post_leaderboards, today.replace(hour=9))
+    call(agent, core.discord.posts.post_leaderboards, today.replace(hour=9))
     assert bot_posts(fake) == []  # not before 18:00
-    call(agent, core.discord.post_leaderboards, evening)
-    call(agent, core.discord.post_leaderboards, evening.replace(hour=21))
+    call(agent, core.discord.posts.post_leaderboards, evening)
+    call(agent, core.discord.posts.post_leaderboards, evening.replace(hour=21))
     posted = bot_posts(fake)
     assert len(posted) == 1 and posted[0]["allowed_mentions"] == {"parse": []}
     lines = posted[0]["content"].splitlines()
@@ -449,7 +449,7 @@ def test_changing_the_level_roles_sets_everyones_again_quietly(agent, fake):  # 
     core = core_of(agent)
     played(core, "Alex", ALEX, 20)
     linked(core, "Alex", ALEX)
-    call(agent, core.discord.update_levels)
+    call(agent, core.discord.roles.update_levels)
     assert fake.members[MEMBER_ID] == [level_role(core, 5)]
     fake.roles.append(
         {"id": "2000000000000000051", "name": "Builder", "position": 1, "permissions": "0"}

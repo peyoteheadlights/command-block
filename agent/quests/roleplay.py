@@ -18,10 +18,10 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from .servertypes.versions import version_key
+from ..servertypes.versions import version_key
 
 if TYPE_CHECKING:
-    from .core import ServerContext
+    from ..core import ServerContext
 
 RULES = ("server_types", "loaders", "dialects", "versions", "oldest_java", "pvp")
 CHAT_ONLY_JAVA = (
@@ -40,7 +40,9 @@ class Feature:
     sentence: str  # what it does, in one plain sentence
     goals: tuple[str, ...] = ()  # goal kinds it adds to the quest editor
     rewards: tuple[str, ...] = ()  # reward kinds it adds
-    mods: tuple[str, ...] = ()  # empty: built in, vanilla commands only (agent/roleplay_mods.py)
+    mods: tuple[
+        str, ...
+    ] = ()  # empty: built in, vanilla commands only (agent/quests/roleplay_mods.py)
     # Where it can run; None is anywhere.
     server_types: tuple[str, ...] | None = None
     loaders: tuple[str, ...] | None = None  # the server must accept one of these
@@ -276,7 +278,7 @@ class StarterSet:
     # A quest chain added with the set: each step is a new quest, "after"
     # is the place in this list of the step it starts after.
     chain: tuple[dict[str, Any], ...] = ()
-    # "Show names on boards" (agent/leaderboards.py): None leaves it as it is.
+    # "Show names on boards" (agent/quests/leaderboards.py): None leaves it as it is.
     names: bool | None = None
 
 

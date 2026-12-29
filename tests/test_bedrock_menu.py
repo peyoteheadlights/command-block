@@ -9,7 +9,7 @@ import base64
 import json
 from pathlib import Path
 
-from agent import quests
+from agent.quests import rules
 from tests.test_discord import core_of
 from tests.test_discord_levels import ALEX, ALT, call
 from tests.test_discord_quests import lines, make
@@ -29,7 +29,7 @@ def menus(ctx, uuid=ALEX):
 
 
 def ask(agent, ctx, words, uuid=ALEX):  # noqa: F811
-    call(agent, core_of(agent).quests.asked, ctx, uuid, words)
+    call(agent, core_of(agent).quests.chat.asked, ctx, uuid, words)
 
 
 def test_the_menu_lists_the_quests_with_claim_buttons(agent):  # noqa: F811
@@ -119,7 +119,7 @@ def test_only_an_online_player_gets_a_menu(agent):  # noqa: F811
 
 
 def test_menu_pages_wait_apart_from_chat_commands(agent, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(quests, "CHAT_EVERY", 60)
+    monkeypatch.setattr(rules, "CHAT_EVERY", 60)
     ctx = joined(agent, ("Alex", ALEX))
     guide_on(agent, True)
     for _ in range(3):
@@ -133,25 +133,25 @@ def test_menu_pages_wait_apart_from_chat_commands(agent, monkeypatch):  # noqa: 
 
 def test_long_menus_are_cut_to_what_the_companion_mod_takes(agent):  # noqa: F811
     ctx = joined(agent, ("Alex", ALEX))
-    for n in range(quests.MAX_ACTIVE):
+    for n in range(rules.MAX_ACTIVE):
         make(agent, title=f"Quest {n} " + "🐉" * 40)
     ask(agent, ctx, "menu")
     menu = menus(ctx)[-1]
-    assert len(menu["buttons"]) == quests.MAX_ACTIVE + 1  # and Leaderboards
+    assert len(menu["buttons"]) == rules.MAX_ACTIVE + 1  # and Leaderboards
     # Java counts a dragon as 2 characters: 80 in all
     assert all(len(b["text"].encode("utf-16-le")) // 2 <= 80 for b in menu["buttons"])
     big = "🐉" * 6000  # 24,000 bytes once written as UTF-8
-    call(agent, core_of(agent).quests._form, ctx, ALEX, "Guide", big, [])
+    call(agent, core_of(agent).quests.chat._form, ctx, ALEX, "Guide", big, [])
     sent = [line for line in lines(ctx) if line.startswith("> quests form ")][-1]
-    assert len(sent.split()[-1]) <= quests.FORM_MOST
+    assert len(sent.split()[-1]) <= rules.FORM_MOST
     assert menus(ctx)[-1]["text"] and big.startswith(menus(ctx)[-1]["text"])
 
 
 def test_cut_counts_like_java():
-    assert quests._cut("abc", 2) == "ab"
-    assert quests._cut("a🐉b", 2) == "a"
-    assert quests._cut("a🐉b", 3) == "a🐉"
-    assert quests._cut("short", 80) == "short"
+    assert rules._cut("abc", 2) == "ab"
+    assert rules._cut("a🐉b", 2) == "a"
+    assert rules._cut("a🐉b", 3) == "a🐉"
+    assert rules._cut("short", 80) == "short"
 
 
 def test_the_protocol_s_menu_is_what_the_agent_sends():

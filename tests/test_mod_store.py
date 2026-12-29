@@ -13,7 +13,8 @@ from agent.events import EventBus
 from agent.minecraft.process import MinecraftServer
 from agent.mods import store as store_module
 from agent.mods.jarinfo import read_mod_jar
-from agent.mods.manager import ModError, ModManager
+from agent.mods.manager import ModManager
+from agent.mods.rules import ModError
 from agent.mods.store import Store
 from tests.test_mods import make_jar
 
@@ -156,13 +157,13 @@ async def test_every_installed_jar_is_linked_from_the_store(config, tmp_path):
     manager = manager_for(config, db)
     data = jar_bytes(tmp_path, "cooltech")
 
-    await manager.install_local_file("cooltech.jar", data, user="tester")
+    await manager.installer.install_local_file("cooltech.jar", data, user="tester")
 
     jar = config.mods_dir / "cooltech.jar"
     stored = manager.store.path_of(hashlib.sha256(data).hexdigest())
     assert os.path.samefile(jar, stored)
     # its saved version in mod-backups is the same file too, not a copy
-    saved = manager.versions_for("cooltech")[0]["archive_path"]
+    saved = manager.updates.versions_for("cooltech")[0]["archive_path"]
     assert os.path.samefile(saved, stored)
     assert stored.stat().st_nlink == 3
     assert db.get_setting("mods_stored_separately") is False
@@ -178,7 +179,9 @@ async def test_the_mods_page_says_when_a_server_is_on_another_drive(
     core = multi_client.app.state.core
     ctx = next(iter(core.servers.values()))
     (ctx.config.server_dir / "libraries").mkdir(exist_ok=True)
-    await ctx.mods.install_local_file("cooltech.jar", jar_bytes(tmp_path, "cooltech"), "t")
+    await ctx.mods.installer.install_local_file(
+        "cooltech.jar", jar_bytes(tmp_path, "cooltech"), "t"
+    )
 
     got = multi_client.get(f"/api/servers/{ctx.server_id}/mods").json()
     assert got["stored_separately"] is True
@@ -201,7 +204,7 @@ async def test_a_file_already_in_the_store_is_not_downloaded_again(config, tmp_p
     version = {
         "file": {"filename": "cooltech.jar", "sha1": hashlib.sha1(data).hexdigest()},
     }
-    got, name, sha256 = await manager._download(Site(), version)
+    got, name, sha256 = await manager.download(Site(), version)
     assert (got, name, sha256) == (data, "cooltech.jar", hashlib.sha256(data).hexdigest())
 
 
@@ -235,14 +238,14 @@ async def test_no_code_path_writes_a_placed_jar_in_place(config, tmp_path, monke
                 info = path.stat()
                 stored_inodes.add((info.st_dev, info.st_ino))
 
-    await manager.install_local_file("cooltech.jar", v1, user="t")
+    await manager.installer.install_local_file("cooltech.jar", v1, user="t")
     remember_store()
-    await manager.install_local_file("cooltech.jar", v2, user="t", allow_replace=True)
+    await manager.installer.install_local_file("cooltech.jar", v2, user="t", allow_replace=True)
     remember_store()
     await manager.set_enabled("cooltech.jar", False, user="t")
     await manager.set_enabled("cooltech.jar.disabled", True, user="t")
-    old = next(v for v in manager.versions_for("cooltech") if v["version"] == "1.0.0")
-    await manager.rollback("cooltech", old["archive_path"], user="t")
+    old = next(v for v in manager.updates.versions_for("cooltech") if v["version"] == "1.0.0")
+    await manager.updates.rollback("cooltech", old["archive_path"], user="t")
     remember_store()
     assert read_mod_jar(config.mods_dir / "cooltech.jar").version == "1.0.0"
     await manager.remove("cooltech.jar", user="t")
@@ -314,7 +317,9 @@ def test_tidy_waits_for_a_file_being_placed(store, tmp_path, monkeypatch):
 async def test_a_shared_file_windows_wont_let_go_of_says_why(config, tmp_path, monkeypatch):
     db = Database(config.database_path)
     manager = manager_for(config, db)
-    await manager.install_local_file("cooltech.jar", jar_bytes(tmp_path, "cooltech"), user="t")
+    await manager.installer.install_local_file(
+        "cooltech.jar", jar_bytes(tmp_path, "cooltech"), user="t"
+    )
 
     def locked(*_):
         raise PermissionError(32, "The process cannot access the file")

@@ -121,7 +121,7 @@ def test_a_phone_stays_signed_in_until_it_is_signed_out(multi_client):
     assert signed["expires_at"] is None
     # Long past "keep me signed in": a phone isn't asked to sign in again.
     _age(core, signed["token"], (core.config.security.remember_days + 30) * 86400)
-    core.auth.purge_expired()
+    core.auth.sessions.purge_expired()
     assert multi_client.get("/api/servers", headers=phone).status_code == 200
     me = multi_client.get("/api/auth/me", headers=phone).json()
     assert me["expires_at"] is None

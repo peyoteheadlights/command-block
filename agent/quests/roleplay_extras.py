@@ -1,5 +1,5 @@
 """Titles, Bounties, Events and Boss events: four built-in roleplay
-features (agent/roleplay.py) that need nothing installed, only vanilla
+features (agent/quests/roleplay.py) that need nothing installed, only vanilla
 commands sent through the player actions' validation.
 
 - Titles: a quest reward. On Java a title is a team whose prefix shows
@@ -19,7 +19,7 @@ Bedrock Dedicated Server prints no deaths to its console, so Bounties and
 Boss events are Java only.
 
 The "Talk to NPC X" and "Find dungeons" goals of NPCs and Dungeons (which
-need a plugin or mod, agent/roleplay_mods.py) are counted here too, from the
+need a plugin or mod, agent/quests/roleplay_mods.py) are counted here too, from the
 Companion mod's events (companion/PROTOCOL.md).
 """
 
@@ -32,16 +32,24 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from ..minecraft.commands import CommandError
+from ..minecraft.console import PLAYER
+from ..minecraft.playeractions import (
+    DONE,
+    UNCHANGED,
+    Action,
+    PendingAction,
+    PlayerActionError,
+    check_name,
+)
+from ..servertypes.versions import version_key
 from . import roleplay
-from .minecraft.commands import CommandError
-from .minecraft.console import PLAYER
-from .minecraft.playeractions import DONE, UNCHANGED, Action, PlayerActionError, check_name
-from .servertypes.versions import version_key
 
 if TYPE_CHECKING:
-    from .core import ServerContext
-    from .events import Event
-    from .quests import Quests
+    from ..core import ServerContext
+    from ..database.db import Database
+    from ..events import Event
+    from .book import Quests
 
 TITLE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ]{0,23}$")
 # Rewards that only change what Command Block keeps: no command, no player online.
@@ -143,7 +151,7 @@ def entry_event(ctx: ServerContext, event_id: int) -> dict[str, Any]:
 
 
 # -- what the console shows ----------------------------------------------------------------
-def bump(db, server_id: str, uuid: str, kind: str, goal: str) -> None:
+def bump(db: Database, server_id: str, uuid: str, kind: str, goal: str) -> None:
     db.execute(
         "INSERT INTO goal_counts (server_id, uuid, kind, goal, count) VALUES (?, ?, ?, ?, 1) "
         "ON CONFLICT(server_id, uuid, kind, goal) DO UPDATE SET count = count + 1",
@@ -151,7 +159,7 @@ def bump(db, server_id: str, uuid: str, kind: str, goal: str) -> None:
     )
 
 
-def counted(db, server_id: str, uuid: str, kind: str, goal: str) -> int:
+def counted(db: Database, server_id: str, uuid: str, kind: str, goal: str) -> int:
     row = db.query_one(
         "SELECT count FROM goal_counts WHERE server_id = ? AND uuid = ? AND kind = ? AND goal = ?",
         (server_id, uuid, kind, goal),
@@ -159,7 +167,7 @@ def counted(db, server_id: str, uuid: str, kind: str, goal: str) -> int:
     return int(row["count"]) if row else 0
 
 
-def dungeons_found(db, server_id: str, uuid: str) -> int:
+def dungeons_found(db: Database, server_id: str, uuid: str) -> int:
     """Dungeons the player has been in, each counted once."""
     row = db.query_one(
         "SELECT COUNT(*) AS n FROM goal_counts WHERE server_id = ? AND uuid = ? AND kind = ?",
@@ -168,7 +176,7 @@ def dungeons_found(db, server_id: str, uuid: str) -> int:
     return int(row["n"]) if row else 0
 
 
-def events_joined(db, server_id: str, uuid: str) -> int:
+def events_joined(db: Database, server_id: str, uuid: str) -> int:
     """Events on this server the player came to (attendance is kept per
     Discord member, so it needs the player's account linked)."""
     row = db.query_one(
@@ -339,7 +347,9 @@ class Extras:
     def forget(self, server_id: str, team: str | None = None) -> None:
         self._teams = {k for k in self._teams if k[0] != server_id or team not in (None, k[1])}
 
-    async def _send(self, ctx: ServerContext, kind: str, action: Action, name: str = "", **values):
+    async def _send(
+        self, ctx: ServerContext, kind: str, action: Action, name: str = "", **values: Any
+    ) -> tuple[PendingAction, str]:
         command = action.command.format(name=name, **values)
         pending = await ctx.player_actions.send_built(kind, name, command, action)
         return pending, await self.quests.answer(pending, 20.0)

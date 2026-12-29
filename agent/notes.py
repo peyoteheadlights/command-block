@@ -118,7 +118,7 @@ ROLES = ("", "login", "antibot", "proxy")
 SAME_JOB: list[dict[str, Any]] = []
 
 # SHA-512 -> entry, from the last good notes file. Read by the mod and
-# plugin installer (agent/mods/manager.py) and modpack import.
+# plugin installer (agent/mods/rules.py) and modpack import.
 BAD_FILES: dict[str, dict[str, Any]] = {}
 
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")

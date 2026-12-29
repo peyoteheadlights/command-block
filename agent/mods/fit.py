@@ -33,8 +33,8 @@ from ..events import Event
 from . import sides
 from .dependencies import PLATFORM_IDS, describe_range, pretty_name
 from .jarinfo import ModInfo, range_satisfies
-from .manager import ModError
 from .modrinth import ModrinthError
+from .rules import ModError
 from .sources import LABELS, SourceError
 from .store import hashes_of
 
@@ -162,66 +162,42 @@ async def refresh(ctx: ServerContext, about: str, mod_ids: set[str] | None) -> N
 
 
 # ---------------------------------------------------------------- check
-async def check_fit(  # noqa: C901
-    ctx: ServerContext, about: str, mod_ids: set[str] | None = None
-) -> dict[str, Any]:
-    """``mod_ids`` None: everything (after a version change); otherwise the
-    mods just changed, checked against the mods they state ranges with."""
-    mods = ctx.mods
-    result = empty(about)
-    minecraft = mods._target_version()
-    if not minecraft or not mods.server_type.has_content:
-        return result  # nothing to check against yet
-    result["minecraft_version"] = minecraft
-    installed = [m for m in await asyncio.to_thread(mods.scan) if m.enabled]
-    index, _ = mods.provided(installed)
+# A range one jar states on another: who states it, on whom, the range, and
+# whether it is a "breaks" range.
+Link = tuple[ModInfo, ModInfo, Any, bool]
+
+
+def _links(installed: list[ModInfo], index: dict[str, ModInfo]) -> list[Link]:
     tops = {id(m) for m in installed}
-    # A range one jar states on another, as (who states it, on whom, range).
-    links: list[tuple[ModInfo, ModInfo, Any, bool]] = []
+    links: list[Link] = []
     for mod in installed:
         for dep in mod.dependencies:
             other = index.get(dep.mod_id)
-            if (
-                dep.kind == "depends"
-                and dep.mod_id not in PLATFORM_IDS
-                and other
-                and id(other) in tops
-            ):
+            if dep.kind != "depends" or dep.mod_id in PLATFORM_IDS:
+                continue
+            if other and id(other) in tops:
                 links.append((mod, other, dep, False))
         for bad in mod.breaks:
             other = index.get(bad.mod_id)
             if other and id(other) in tops:
                 links.append((mod, other, bad, True))
+    return links
 
-    linked: set[str] = set()
-    changed = {m.mod_id for m in installed if mod_ids is None or m.mod_id in mod_ids}
-    if mod_ids is not None:
-        linked = {
-            m.mod_id
-            for a, b, _, _ in links
-            if a.mod_id in mod_ids or b.mod_id in mod_ids
-            for m in (a, b)
-        }
-        checking = [m for m in installed if m.mod_id in linked]
-    else:
-        checking = installed
 
-    platform = {
-        **mods.platform_versions(),
-        "minecraft": minecraft,
-    }
+def _check_platform(
+    mods, installed: list[ModInfo], minecraft: str, wrong: dict[str, list[str]]
+) -> set[str]:
+    """Adds to ``wrong`` what each jar says about Minecraft and the loader.
+    Returns the mods whose jar says this Minecraft version is fine."""
+    platform = {**mods.platform_versions(), "minecraft": minecraft}
     pending = mods.server.pending_version or {}
     if pending.get("loader_version") and mods.server_type.loader_mod_id:
         platform[mods.server_type.loader_mod_id] = pending["loader_version"]
-
-    wrong: dict[str, list[str]] = {}
-    unsure: dict[str, list[str]] = {}
     jar_ok: set[str] = set()
-    for mod in checking:
+    for mod in installed:
         for dep in mod.dependencies:
-            # Minecraft and the loader only change in a version change.
             target = platform.get(dep.mod_id)
-            if mod_ids is not None or dep.kind != "depends" or not target:
+            if dep.kind != "depends" or not target:
                 continue
             ok = range_satisfies(target, dep.version_range, dep.syntax)
             if ok is False:
@@ -231,14 +207,22 @@ async def check_fit(  # noqa: C901
                 )
             elif ok and dep.mod_id == "minecraft":
                 jar_ok.add(mod.mod_id)
+    return jar_ok
+
+
+def _check_links(
+    links: list[Link],
+    just_changed: set[str],
+    wrong: dict[str, list[str]],
+    unsure: dict[str, list[str]],
+) -> None:
+    """Adds to ``wrong`` and ``unsure`` what the mods say about each other."""
     for stater, other, dep, breaks in links:
-        if mod_ids is not None and stater.mod_id not in linked:
-            continue
         ok = range_satisfies(other.version, dep.version_range, dep.syntax)
         # The one to change: the one that states the range, unless it was
         # just changed on purpose, then the other one.
-        to_change = other if stater.mod_id in changed and mod_ids is not None else stater
-        if mod_ids is not None and to_change.mod_id in mod_ids:
+        to_change = other if stater.mod_id in just_changed else stater
+        if to_change.mod_id in just_changed:
             continue
         said = (
             f"{stater.name} {'breaks with' if breaks else 'needs'} {other.name} "
@@ -251,71 +235,89 @@ async def check_fit(  # noqa: C901
                 f"Can't read {stater.name}'s range for {other.name} ({dep.version_range})"
             )
 
-    to_ask = [
-        m
-        for m in checking
-        if (mod_ids is None or m.mod_id in wrong)
-        and not (mod_ids is not None and m.mod_id in mod_ids)
-    ]
+
+def _row(mod: ModInfo, why: str) -> dict[str, Any]:
+    return {
+        "mod_id": mod.mod_id,
+        "name": mod.name or mod.mod_id,
+        "filename": mod.filename,
+        "why": why,
+    }
+
+
+def _verdict(
+    mod: ModInfo, why: str, site: dict[str, Any], doubt: str | None, minecraft: str
+) -> tuple[str, dict[str, Any]]:
+    """Which list a mod that doesn't fit goes in, and its row there."""
+    if site.get("error"):
+        return "cant_tell", _row(mod, f"{why}. {site['error']}")
+    candidate = site.get("candidate")
+    if not candidate:
+        no_other = (
+            f"No version for Minecraft {minecraft} yet"
+            if site.get("label")
+            else "It was added from a file, so there's no other version to pick"
+        )
+        return "no_fit", _row(mod, f"{why}. {no_other}")
+    if doubt:
+        return "cant_tell", _row(mod, f"{why}. {doubt}")
+    return "needs_change", {
+        **_row(mod, why),
+        "from": mod.version,
+        "to": candidate.get("version_number") or "",
+        "version_id": candidate["version_id"],
+    }
+
+
+async def check_fit(
+    ctx: ServerContext, about: str, mod_ids: set[str] | None = None
+) -> dict[str, Any]:
+    """``mod_ids`` None: everything (after a version change); otherwise the
+    mods just changed, checked against the mods they state ranges with."""
+    mods = ctx.mods
+    result = empty(about)
+    minecraft = mods.updates.target_version()
+    if not minecraft or not mods.server_type.has_content:
+        return result  # nothing to check against yet
+    result["minecraft_version"] = minecraft
+    installed = [m for m in await asyncio.to_thread(mods.scan) if m.enabled]
+    index, _ = mods.provided(installed)
+    links = _links(installed, index)
+    wrong: dict[str, list[str]] = {}
+    unsure: dict[str, list[str]] = {}
+    jar_ok: set[str] = set()
+    checking, to_check = installed, links
+    if mod_ids is None:
+        # Minecraft and the loader only change in a version change.
+        jar_ok = _check_platform(mods, installed, minecraft, wrong)
+    else:
+        linked: set[str] = set()
+        for stater, other, _, _ in links:
+            if stater.mod_id in mod_ids or other.mod_id in mod_ids:
+                linked |= {stater.mod_id, other.mod_id}
+        checking = [m for m in installed if m.mod_id in linked]
+        to_check = [link for link in links if link[0].mod_id in linked]
+    _check_links(to_check, mod_ids or set(), wrong, unsure)
+
+    # Mods that were just changed on purpose are never listed themselves.
+    others = [m for m in checking if m.mod_id not in (mod_ids or set())]
+    to_ask = [m for m in others if mod_ids is None or m.mod_id in wrong]
     sites = await _ask_sites(mods, to_ask, minecraft)
-
-    def row(mod: ModInfo, why: str) -> dict[str, Any]:
-        return {
-            "mod_id": mod.mod_id,
-            "name": mod.name or mod.mod_id,
-            "filename": mod.filename,
-            "why": why,
-        }
-
-    for mod in checking:
-        if mod_ids is not None and mod.mod_id in mod_ids:
-            continue
+    for mod in others:
         site = sites.get(mod.mod_id, {})
         problems = list(wrong.get(mod.mod_id, []))
         if site.get("listed") is False:
             problems.append(f"{site['label']} doesn't list {mod.version} for Minecraft {minecraft}")
-        if not problems:
-            if unsure.get(mod.mod_id):
-                result["cant_tell"].append(row(mod, unsure[mod.mod_id][0]))
-            elif mod_ids is None and not (mod.mod_id in jar_ok or site.get("listed")):
-                result["cant_tell"].append(
-                    row(
-                        mod,
-                        site.get("error")
-                        or f"Neither it nor its site says it works with Minecraft {minecraft}",
-                    )
-                )
-            continue
-        why = problems[0]
-        if site.get("error"):
-            result["cant_tell"].append(row(mod, f"{why}. {site['error']}"))
-            continue
-        candidate = site.get("candidate")
-        if not candidate:
-            result["no_fit"].append(
-                row(
-                    mod,
-                    f"{why}. "
-                    + (
-                        f"No version for Minecraft {minecraft} yet"
-                        if site.get("label")
-                        else "It was added from a file, so there's no other version to pick"
-                    ),
-                )
-            )
-            continue
-        doubt = _candidate_doubt(mod, candidate, links, installed, mods)
-        if doubt:
-            result["cant_tell"].append(row(mod, f"{why}. {doubt}"))
-            continue
-        result["needs_change"].append(
-            {
-                **row(mod, why),
-                "from": mod.version,
-                "to": candidate.get("version_number") or "",
-                "version_id": candidate["version_id"],
-            }
-        )
+        if problems:
+            candidate = site.get("candidate")
+            doubt = _candidate_doubt(mod, candidate, links, installed, mods) if candidate else None
+            key, row = _verdict(mod, problems[0], site, doubt, minecraft)
+            result[key].append(row)
+        elif unsure.get(mod.mod_id):
+            result["cant_tell"].append(_row(mod, unsure[mod.mod_id][0]))
+        elif mod_ids is None and not (mod.mod_id in jar_ok or site.get("listed")):
+            nothing_said = f"Neither it nor its site says it works with Minecraft {minecraft}"
+            result["cant_tell"].append(_row(mod, site.get("error") or nothing_said))
     if mod_ids is not None:
         # A check of a few changed mods only adds to the saved card: rows
         # for mods still here that it didn't look at stay.

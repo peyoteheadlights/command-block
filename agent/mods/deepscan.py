@@ -53,7 +53,7 @@ from ..files import file_hash, read_json, write_file
 from ..security import antivirus
 from ..security.paths import is_inside
 from . import scanprograms, virustotal
-from .manager import ModError
+from .rules import ModError
 
 log = logging.getLogger(__name__)
 

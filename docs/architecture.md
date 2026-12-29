@@ -74,7 +74,7 @@ Only the last two collect evidence, run the analyzer, and trigger auto-restart.
 - **Files** hold everything large: console tails, copied crash reports, copied
   logs, backup zips, archived mod jars. The database stores paths to them.
 
-Migrations are forward-only and numbered in `agent/database/db.py`. The runner
+Migrations are forward-only and numbered in `agent/database/migrations.py`. The runner
 applies anything newer than the recorded version at startup. Each migration and
 the row recording it run in one transaction, so a migration that fails part way
 leaves the database exactly as it was.
@@ -215,9 +215,12 @@ about 0%.
 
 ```
 agent/
-  config.py            layered config as typed sections (one place for
-                       every default), the server list, secrets from env only
-  core.py              AgentCore (shared) and ServerContext (one per server)
+  settings.py          the config sections: every setting with its type and
+                       its one default
+  config.py            reading and saving config.yaml, the server list,
+                       secrets from env only
+  core.py              AgentCore, shared by every server
+  servercontext.py     ServerContext, one per server
   datafolder.py        the one-time move of the data folder
   jobs.py              long operations with real progress
   ports.py             game ports and start conflicts between servers
@@ -229,7 +232,10 @@ agent/
   tailscale.py         what the Tailscale client reports about this machine
   gamesettings.py      saving server.properties through the safe-change routine
   duplicate.py         copying a server into a new one, as a job
-  modpack.py           reading and importing Modrinth .mrpack files
+  modpackread.py       reading a Modrinth or CurseForge modpack
+  modpack.py           importing a modpack, as a new server or into one
+  joining/             Join protection: the port in front of a Java server
+                       (rules, packets, listener, server, guard)
   joininfo.py          the addresses friends type, read from this machine
   autosleep.py         stopping a server nobody is playing on, per server
   worldundo.py         the "Restore world" timeline, over the existing backups
@@ -241,21 +247,26 @@ agent/
                        duplicate, modpacks, friends, chat, world (per server);
                        auth, settings, security, system, jobs, pushalerts
                        (agent-wide))
-  backups/manager.py
-  database/db.py       schema + migrations
-  minecraft/           state, process, console, commands, chat, analyzer, crash,
+  backups/             a server's backups (manager.py), making one (making.py),
+                       the zip file itself (archive.py), copying a running
+                       Bedrock world (hold.py) and second copies (offsite.py)
+  database/            the tables (migrations.py) and reading them (db.py)
+  minecraft/           state, process, launch (start command and checks), autorestart
+                       (after a crash), pidfile, ending (why a server stopped),
+                       console, commands, chat, analyzer, crash,
                        properties (server.properties reader/writer that keeps
                        comments and unknown keys), playeractions (the player
                        buttons and the console answers that confirm them)
   crossplay.py         Geyser and Floodgate: Bedrock players on a Java server
   downloads.py         the one safe downloader (allow-list, size caps, checksums)
-  mods/                jarinfo, modrinth, manager
+  mods/                manager, installer, updates, jarinfo, modrinth
   servertypes/         what each kind of server is, its versions, installs,
                        version and type changes, and making a new one
   monitoring/          metrics, players
-  discord/             the Discord bot: client (gateway + REST), bot
-                       (commands), layout (channels, roles, grants,
-                       checks), links (linked accounts)
+  discord/             the Discord bot: client (gateway + REST), bot (its
+                       connection), a file per group of commands, layout
+                       (channels, roles, grants, checks), links (linked
+                       accounts)
   notifications/       dispatcher.py (Discord, email, alerts in the apps),
                        fcm.py and apns.py (waking the phone apps)
   scheduler/scheduler.py

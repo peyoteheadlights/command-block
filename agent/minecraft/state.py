@@ -3,6 +3,10 @@ from __future__ import annotations
 from enum import Enum
 
 
+class ServerError(RuntimeError):
+    """Operator-visible problem (missing jar, java, wrong state, ...)."""
+
+
 class ServerState(str, Enum):
     OFFLINE = "OFFLINE"
     STARTING = "STARTING"

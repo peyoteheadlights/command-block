@@ -13,7 +13,7 @@ from collections.abc import Iterator
 from dataclasses import fields
 from pathlib import Path
 
-from agent import config
+from agent import settings
 from agent.downloads import ALLOWED_HOSTS
 from agent.servertypes import TYPES
 from scripts import check_style
@@ -34,7 +34,7 @@ def files(*folders: str) -> Iterator[tuple[str, ast.Module]]:
 TYPE_NAMES = {
     "agent/anticheat.py": 1,
     "agent/bringin.py": 4,
-    "agent/joinguard.py": 3,
+    "agent/joining/server.py": 3,
     "agent/mods/jarinfo.py": 5,
     "agent/mods/live.py": 1,
     "agent/mods/manager.py": 1,
@@ -90,17 +90,6 @@ def test_routes_hold_no_database_queries():
 # --------------------------------------------------------------- file size
 MOST_LINES = 1000
 LONG_FILES = {
-    "agent/backups/manager.py",
-    "agent/config.py",
-    "agent/core.py",
-    "agent/database/db.py",
-    "agent/discord/bot.py",
-    "agent/joinguard.py",
-    "agent/minecraft/process.py",
-    "agent/modpack.py",
-    "agent/mods/manager.py",
-    "agent/quests.py",
-    "agent/security/auth.py",
     "desktop/gear.py",
     "desktop/mods.py",
     "desktop/new_server.py",
@@ -186,7 +175,7 @@ def test_every_setting_is_used():
     }
     unread = {
         f"{name}.{field.name}"
-        for name, kind in vars(config).items()
+        for name, kind in vars(settings).items()
         if name.endswith("Settings")
         for field in fields(kind)
         if field.name not in read

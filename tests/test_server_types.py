@@ -879,7 +879,7 @@ async def test_making_a_kind_counts_it_as_made_before(core, tmp_path, network, m
         eula_accepted=True,
         user="admin",
     )
-    assert core.auth.welcome("admin")["kinds"] == ["vanilla", "bedrock"]
+    assert core.auth.preferences.welcome("admin")["kinds"] == ["vanilla", "bedrock"]
 
 
 async def test_names_need_the_whitelist_and_must_be_real_names(core, tmp_path, network):

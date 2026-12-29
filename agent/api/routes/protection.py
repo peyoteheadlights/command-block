@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from ... import anticheat, joinguard, protection
+from ... import anticheat, joining, protection
 from ...security.permissions import on_server
 from ..deps import CanChangeServerSettings, CanViewServer, Server, audit
 from ..models import Ok, Open
@@ -167,7 +167,7 @@ async def join_protection(principal: CanChangeServerSettings, ctx: Server) -> di
 async def start_launch(
     payload: JoinLaunchRequest, request: Request, principal: CanChangeServerSettings, ctx: Server
 ) -> dict[str, Any]:
-    if not await asyncio.to_thread(joinguard.set_up, ctx):
+    if not await asyncio.to_thread(joining.set_up, ctx):
         raise HTTPException(
             status_code=400,
             detail="Launch mode is for a server that's already set up. Start it once so "
@@ -189,7 +189,7 @@ async def end_launch(
 
 def _address(text: str) -> str:
     try:
-        return joinguard.address_key(text)
+        return joining.address_key(text)
     except ValueError:
         raise HTTPException(status_code=400, detail="That isn't an address.") from None
 

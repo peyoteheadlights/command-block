@@ -718,22 +718,22 @@ def test_the_bell_counts_what_the_account_has_not_read(qapp, agent_http):
         )
         for n in range(3)
     ]
-    core.auth.mark_alerts_read("admin", ids[0])
+    core.auth.preferences.mark_alerts_read("admin", ids[0])
     window = signed_in_on(qapp, agent_http)
     wait_for(qapp, lambda: window.unread == 2)
     # Read on a phone: the next catch up lowers the count here too.
-    core.auth.mark_alerts_read("admin", ids[1])
+    core.auth.preferences.mark_alerts_read("admin", ids[1])
     window.caught_up_with(window.agent.alerts(window.last_alert))
     assert window.unread == 1
     window.tools["bell"].click()
-    wait_for(qapp, lambda: core.auth.alerts_read("admin") == ids[-1])
+    wait_for(qapp, lambda: core.auth.preferences.alerts_read("admin") == ids[-1])
     assert window.unread == 0
     # A hidden window on the Notifications screen hasn't shown anything.
     window.hide()
     window.alerts_loaded([{"id": ids[-1] + 1, "title": "Crash 3", "body": "b"}], pop=True)
     assert window.unread == 1
     qapp.processEvents()
-    assert core.auth.alerts_read("admin") == ids[-1]
+    assert core.auth.preferences.alerts_read("admin") == ids[-1]
 
 
 def test_a_hint_shows_on_hover_on_tab_and_space_and_to_narrator(qapp, agent_http):
@@ -1500,7 +1500,7 @@ def test_after_ten_minutes_it_is_the_sign_in_with_the_username_filled_in(
 
     code = auth.write_one_time_sign_in(agent_http.agent.app.state.core.config.data_dir)
     later = time.time() + 11 * 60
-    monkeypatch.setattr(auth.time, "time", lambda: later)
+    monkeypatch.setattr(time, "time", lambda: later)
     pc = FakePC()
     pc.settings.update(sign_in_username="admin", one_time_sign_in=code)
     window = open_window(qapp, agent_http, pc)

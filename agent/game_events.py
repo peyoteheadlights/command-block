@@ -10,12 +10,12 @@ that says how attendance is decided, only from what Command Block measures:
   and who said Going) waits for the owner or a moderator to approve.
 
 Who came gets 50 Level XP and the event's rewards, from the same templates
-as quests (agent/quests.py), queued in ``quest_rewards`` so items and
+as quests (agent/quests/), queued in ``quest_rewards`` so items and
 Minecraft XP wait for the next join and Discord roles go through the bot.
 Attendance can be fixed for 7 days after the end, and every fix is audited.
 
 A poll has 2 to 5 answers, one vote per Discord member, and closes at a set
-time. Discord members answer with buttons (agent/discord/bot.py); nothing
+time. Discord members answer with buttons (agent/discord/commands.py); nothing
 here knows about Discord.
 
 In code these are "game events": ``events`` is already the Activity table
@@ -31,7 +31,7 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any
 
-from . import levels, roleplay_extras
+from . import levels, quests
 from .events import Event
 from .quests import QuestError, check_rewards, one_line, parse_id
 from .stats import earned_at
@@ -105,7 +105,7 @@ def check_event(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:
     if not SHORTEST <= ends - starts <= LONGEST:
         raise QuestError("An event lasts from 15 minutes to 24 hours.")
     entry_only = bool(wanted.get("entry_only"))
-    if entry_only and not roleplay_extras.is_working(ctx, "events"):
+    if entry_only and not quests.roleplay_extras.is_working(ctx, "events"):
         raise QuestError("Turn on Events in Roleplay features first.")
     return {
         "title": title,
@@ -354,7 +354,7 @@ class GameEvents:
     async def _earned(self, ctx: ServerContext, event: dict[str, Any], member: str) -> bool:
         """The advancement was earned inside the event, on any linked account."""
         for account in self.core.quests.accounts(member, ctx.server_id):
-            _stats, earned, _saved = await self.core.quests._read(ctx, str(account["uuid"]))
+            _stats, earned, _saved = await self.core.quests.progress.read(ctx, str(account["uuid"]))
             when = earned_at(earned, event["goal"])
             if when is not None and event["starts_at"] <= when <= event["ends_at"]:
                 return True
@@ -417,7 +417,7 @@ class GameEvents:
         return bool(
             event["entry_only"]
             and ctx is not None
-            and roleplay_extras.is_working(ctx, "events")
+            and quests.roleplay_extras.is_working(ctx, "events")
             and not self.db.query_one(
                 "SELECT 1 FROM event_entries WHERE event_id = ? AND discord_id = ?",
                 (event["id"], member),
@@ -447,7 +447,7 @@ class GameEvents:
                     event["id"],
                 ),
             )
-        self.core.quests.spawn(self.core.quests.give_waiting(ctx, member))
+        self.core.quests.spawn(self.core.quests.rewards.give_waiting(ctx, member))
 
     def _take(self, event: dict[str, Any], member: str) -> None:
         """Back out of a mistake: the Level XP and anything not given yet.

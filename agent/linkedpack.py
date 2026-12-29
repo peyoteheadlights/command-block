@@ -37,7 +37,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import modpack
+from . import modpack, modpackread
 from .events import Event
 from .files import file_hash, read_json, write_file
 from .mods.jarinfo import DISABLED_SUFFIX
@@ -112,7 +112,7 @@ def _save(ctx: ServerContext, link: dict[str, Any]) -> None:
     write_file(ctx.config.server_dir / LINK_FILE, json.dumps(link, indent=1))
 
 
-def _file_entry(folder: Path, item: modpack.PackFile) -> dict[str, Any] | None:
+def _file_entry(folder: Path, item: modpackread.PackFile) -> dict[str, Any] | None:
     path = folder / item.path
     if not item.key or not path.is_file():
         return None
@@ -129,14 +129,17 @@ def _file_entry(folder: Path, item: modpack.PackFile) -> dict[str, Any] | None:
     return entry
 
 
-def _override_hashes(pack: modpack.Pack, archive: Path) -> dict[str, str]:
+def _override_hashes(pack: modpackread.Pack, archive: Path) -> dict[str, str]:
     """The sha256 of each override file the pack puts on a server, as the
     pack has it (a server-only file wins over the shared one)."""
     found: dict[str, str] = {}
     with zipfile.ZipFile(archive) as zf:
-        for member, relative in modpack._override_members(zf, pack.folders):
+        for member, relative in modpackread.override_members(zf, pack.folders):
             top = relative.split("/", 1)[0]
-            if top in modpack.CLIENT_ONLY or Path(relative).suffix.lower() in EXECUTABLE_EXTENSIONS:
+            if (
+                top in modpackread.CLIENT_ONLY
+                or Path(relative).suffix.lower() in EXECUTABLE_EXTENSIONS
+            ):
                 continue
             digest = hashlib.sha256()
             with zf.open(member) as source:
@@ -148,7 +151,7 @@ def _override_hashes(pack: modpack.Pack, archive: Path) -> dict[str, str]:
 
 def _new_link(
     found: dict[str, Any],
-    pack: modpack.Pack,
+    pack: modpackread.Pack,
     files: list[dict[str, Any]],
     overrides: dict[str, str],
 ) -> dict[str, Any]:
@@ -165,7 +168,7 @@ def _new_link(
     }
 
 
-async def remember(ctx: ServerContext, pack: modpack.Pack, token: str, archive: Path) -> None:
+async def remember(ctx: ServerContext, pack: modpackread.Pack, token: str, archive: Path) -> None:
     """After a pack went in: link the server to it. A pack picked on a site
     is known; an uploaded one is looked up by its hash. Never fails the
     import: a pack nobody can find just isn't linked."""
@@ -185,7 +188,7 @@ async def remember(ctx: ServerContext, pack: modpack.Pack, token: str, archive: 
         log.warning("couldn't link %s to its modpack", ctx.server_id, exc_info=True)
 
 
-async def _look_up(core: AgentCore, pack: modpack.Pack, archive: Path) -> dict[str, Any] | None:
+async def _look_up(core: AgentCore, pack: modpackread.Pack, archive: Path) -> dict[str, Any] | None:
     """Which site version an uploaded pack file is, by its hash."""
     from .mods.curseforge import CurseForgeClient, fingerprint
     from .mods.modrinth import ModrinthClient
@@ -297,7 +300,7 @@ async def check_quietly(ctx: ServerContext, relay: bool, max_age: float = 0.0) -
 def _need_link(ctx: ServerContext) -> dict[str, Any]:
     link = read_link(ctx)
     if not link:
-        raise modpack.ModpackError("This server isn't linked to a modpack.")
+        raise modpackread.ModpackError("This server isn't linked to a modpack.")
     return link
 
 
@@ -309,14 +312,14 @@ async def preview(ctx: ServerContext, version_id: str | None = None) -> dict[str
     token, pack = await fetch(ctx.core, link["project"], version_id=version_id)
     if modpack.ORIGIN[token]["version_id"] == link["version_id"]:
         modpack.forget(ctx.core, token)
-        raise modpack.ModpackError("This server already has that version of the modpack.")
+        raise modpackread.ModpackError("This server already has that version of the modpack.")
     archive = modpack.upload_path(ctx.core, token)
     plan = await asyncio.to_thread(_plan, ctx, link, pack, archive)
     return {"token": token, "pack": pack.to_dict(), "changes": plan}
 
 
 def _plan(
-    ctx: ServerContext, link: dict[str, Any], pack: modpack.Pack, archive: Path
+    ctx: ServerContext, link: dict[str, Any], pack: modpackread.Pack, archive: Path
 ) -> dict[str, Any]:
     """What changes, compared by hash (and by project for "newer")."""
     folder = ctx.config.server_dir
@@ -344,13 +347,15 @@ def _plan(
         "added_by_you": yours,
         "configs_changed_by_you": configs,
         "new_own_jars": _new_own_jars(link, pack, incoming),
-        "version_change": not modpack._matches(ctx, pack),
+        "version_change": not modpack.matches(ctx, pack),
         "minecraft_version": pack.minecraft,
         "problems": pack.problems,
     }
 
 
-def _new_own_jars(link: dict[str, Any], pack: modpack.Pack, incoming: dict[str, str]) -> list[str]:
+def _new_own_jars(
+    link: dict[str, Any], pack: modpackread.Pack, incoming: dict[str, str]
+) -> list[str]:
     """The pack's own jars that are new or changed since the version the
     owner already said yes to: only these are asked about again."""
     return [rel for rel in pack.own_jars if incoming.get(rel) != link["overrides"].get(rel)]
@@ -390,7 +395,9 @@ async def update(
     link = _need_link(ctx)
     found = modpack.ORIGIN.get(token)
     if not found or found["site"] != link["site"] or found["project"] != link["project"]:
-        raise modpack.ModpackError("That isn't this server's modpack. Check for the update again.")
+        raise modpackread.ModpackError(
+            "That isn't this server's modpack. Check for the update again."
+        )
     archive = modpack.upload_path(ctx.core, token)
     pack = await modpack.read(ctx.core, token, archive)
     plan = await asyncio.to_thread(_plan, ctx, link, pack, archive)
@@ -402,7 +409,8 @@ async def update(
     # Only the files that are new to the server are downloaded: one the
     # owner turned off stays off.
     adding = replace(
-        pack, files=[f for f in pack.files if f.status != modpack.DOWNLOAD or f.key not in old_keys]
+        pack,
+        files=[f for f in pack.files if f.status != modpackread.DOWNLOAD or f.key not in old_keys],
     )
     dropping = [entry for entry in link["files"] if entry["key"] not in new_keys]
 
@@ -424,7 +432,7 @@ async def update(
             result = await modpack.put_in_place(adding, archive, folder, job, ctx.mods, keep)
             ok, detail = await asyncio.to_thread(modpack.check_in_place, adding, folder, result)
             if not ok:
-                raise modpack.ModpackError(f"The update couldn't be checked: {detail}")
+                raise modpackread.ModpackError(f"The update couldn't be checked: {detail}")
 
             def relink() -> None:
                 kept = [entry for entry in link["files"] if entry["key"] in new_keys]
@@ -433,7 +441,7 @@ async def update(
 
             await asyncio.to_thread(relink)
         except BaseException:
-            await asyncio.to_thread(modpack._remove_new_files, folder, new_files)
+            await asyncio.to_thread(modpack.remove_new_files, folder, new_files)
             raise
         return {**result, "removed": removed, "detail": detail}
 
@@ -451,7 +459,7 @@ async def update(
 
     job, outcome = await safe_change_job(ctx, "modpack", plan_change, user, title=title)
     modpack.forget(ctx.core, token)
-    modpack._list_needs(ctx, adding)
+    modpack.list_needs(ctx, adding)
     ctx.core.db.audit(
         "modpack_update",
         user=user,

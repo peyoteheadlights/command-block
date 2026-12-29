@@ -2,9 +2,10 @@ import zipfile
 
 import pytest
 
-from agent.backups.manager import BackupError, BackupManager
+from agent.backups import BackupError, BackupManager
 from agent.database.db import Database
 from agent.events import EventBus
+from agent.files import file_hash
 from agent.minecraft.process import MinecraftServer
 
 
@@ -81,7 +82,7 @@ async def test_restore_refuses_an_archive_with_an_escaping_path(backups, config)
         zf.writestr("../../escaped.txt", "payload")
     # rewrite the stored hash so the archive verifies and the path check is what fires
     backups.db.execute(
-        "UPDATE backups SET sha256 = ? WHERE id = ?", (backups._sha256(path), created["id"])
+        "UPDATE backups SET sha256 = ? WHERE id = ?", (file_hash(path), created["id"])
     )
     with pytest.raises(BackupError):
         await backups.restore(created["id"], user="tester")

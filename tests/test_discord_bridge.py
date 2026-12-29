@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import pytest
 
-from agent.discord import bot as discord_bot
 from agent.discord import bridge
+from agent.discord import chat as discord_chat
 from agent.events import Event
 from agent.minecraft.chat import ChatError, check_message
 from agent.minecraft.commands import CommandError, validate
@@ -27,7 +27,7 @@ from tests.test_discord import (  # noqa: F401  (agent and fake are fixtures)
 
 @pytest.fixture(autouse=True)
 def quick(monkeypatch):
-    monkeypatch.setattr(discord_bot, "BATCH", 0.05)
+    monkeypatch.setattr(discord_chat, "BATCH", 0.05)
 
 
 def sent(ctx) -> list[str]:
@@ -327,7 +327,7 @@ def test_nothing_goes_in_while_the_server_is_offline(agent, fake):  # noqa: F811
             "content": words,
             "author": {"id": MEMBER_ID, "username": "sam"},
         }
-        agent.portal.call(core.discord.from_discord, message)
+        agent.portal.call(core.discord.chat.from_discord, message)
     assert says(core.servers["test"]) == []
     assert not any("/reactions/" in path for _m, path, _b in fake.calls)
 

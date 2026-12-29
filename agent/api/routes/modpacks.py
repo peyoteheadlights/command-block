@@ -11,7 +11,15 @@ from typing import Any
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 
-from ... import downloadlink, linkedpack, modpack, modpackmake, modrinthshare, titlescreen
+from ... import (
+    downloadlink,
+    linkedpack,
+    modpack,
+    modpackmake,
+    modpackread,
+    modrinthshare,
+    titlescreen,
+)
 from ...core import AgentCore
 from ...mods.curseforge import MODPACKS, CurseForgeClient
 from ...mods.modrinth import ModrinthClient
@@ -111,7 +119,7 @@ async def inspect_modpack(
     return _inspected(core, token, pack, server_id)
 
 
-def _inspected(core: AgentCore, token: str, pack: modpack.Pack, server_id: str) -> dict:
+def _inspected(core: AgentCore, token: str, pack: modpackread.Pack, server_id: str) -> dict:
     result: dict = {"token": token, "pack": pack.to_dict()}
     if server_id:
         result["into"] = modpack.plan_into(core.get_server(server_id), pack)

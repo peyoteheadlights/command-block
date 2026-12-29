@@ -266,7 +266,7 @@ class PlayerActions:
 
     async def send_built(
         self, kind: str, name: str, command: str, action: Action, max_length: int = MAX_LENGTH
-    ):
+    ) -> PendingAction:
         """Send a command built from a fixed template (a player button, a
         quest reward) and watch the console for ``action``'s answers.
         max_length is only raised for a long built item, like a book."""

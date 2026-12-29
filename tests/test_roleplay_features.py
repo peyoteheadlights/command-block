@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from agent import roleplay
-from agent.quests import period_of
+from agent.quests import roleplay
+from agent.quests.rules import period_of
 from tests.conftest import build_bedrock_config, build_config
 from tests.test_discord import core_of, signed_in
 from tests.test_discord_levels import ALEX, call
@@ -73,7 +73,7 @@ def on_quest(agent, ctx, quest, uuid, since_days=0):
     core = core_of(agent)
     found = core.quests.get(ctx.server_id, quest["id"])
     period = period_of(found["repeat"])
-    call(agent, core.quests._row, found, ctx, uuid, period)
+    call(agent, core.quests.progress.row, found, ctx, uuid, period)
     start = (datetime.date.today() - datetime.timedelta(days=since_days)).toordinal()
     core.db.execute(
         "UPDATE quest_progress SET baseline = ? WHERE quest_id = ? AND uuid = ?",
@@ -224,10 +224,10 @@ def test_a_login_streak_finishes_and_gives_its_reward(agent):
     player(core, "test", "Alex", ALEX)
     on_quest(agent, ctx, quest, ALEX, since_days=5)
     logged_in(core, "test", "Alex", ALEX, 4, 2, 1)  # a gap on day 3: the streak is 2
-    call(agent, core.quests.check)
+    call(agent, core.quests.progress.check)
     assert progress(core, quest, ALEX) == (2, None)
     logged_in(core, "test", "Alex", ALEX, 3)
-    call(agent, core.quests.check)
+    call(agent, core.quests.progress.check)
     assert progress(core, quest, ALEX)[0] == 4
     assert progress(core, quest, ALEX)[1] is not None
     owed = core.db.query("SELECT kind, value, state FROM quest_rewards")
@@ -244,7 +244,7 @@ def test_days_before_joining_the_quest_dont_count(agent):
     player(core, "test", "Alex", ALEX)
     on_quest(agent, ctx, quest, ALEX, since_days=0)
     logged_in(core, "test", "Alex", ALEX, 2, 1, 0)
-    call(agent, core.quests.check)
+    call(agent, core.quests.progress.check)
     assert progress(core, quest, ALEX) == (1, None)
 
 
@@ -256,7 +256,7 @@ def test_off_pauses_its_quests_and_on_resumes_them_with_progress_kept(agent):
     player(core, "test", "Alex", ALEX)
     on_quest(agent, ctx, quest, ALEX, since_days=3)
     logged_in(core, "test", "Alex", ALEX, 1, 0)
-    call(agent, core.quests.check)
+    call(agent, core.quests.progress.check)
     assert progress(core, quest, ALEX)[0] == 2
     core.db.execute(
         "INSERT INTO quest_rewards (quest_id, discord_id, uuid, period, server_id, kind, value, "
@@ -268,21 +268,21 @@ def test_off_pauses_its_quests_and_on_resumes_them_with_progress_kept(agent):
     shown = page(agent)["quests"][0]
     assert shown["paused"] == note
     core.db.execute("UPDATE quest_progress SET period = 'last' WHERE quest_id = ?", (quest["id"],))
-    call(agent, core.quests.check)
+    call(agent, core.quests.progress.check)
     # Nothing counted or dropped while paused; owed rewards stay.
     assert core.db.query_one("SELECT period FROM quest_progress")["period"] == "last"
     assert core.db.query_one("SELECT state FROM quest_rewards")["state"] == "waiting"
-    assert (
-        call(agent, core.quests._chat_claim, ctx, {"uuid": ALEX, "username": "Alex"}, "1") == note
+    assert call(agent, core.quests.chat.claim, ctx, {"uuid": ALEX, "username": "Alex"}, "1") == note
+    assert f"{quest['id']}. Five days (paused)" in call(
+        agent, core.quests.chat.quest_list, ctx, ALEX
     )
-    assert f"{quest['id']}. Five days (paused)" in call(agent, core.quests._chat_list, ctx, ALEX)
     core.db.execute(
         "UPDATE quest_progress SET period = ? WHERE quest_id = ?",
         (period_of("weekly"), quest["id"]),
     )
     turn(agent, True)
     assert page(agent)["quests"][0]["paused"] is None
-    call(agent, core.quests.check)
+    call(agent, core.quests.progress.check)
     assert progress(core, quest, ALEX)[0] == 2
 
 
@@ -308,7 +308,7 @@ def test_daily_rewards_works_on_bedrock(tmp_path, monkeypatch):
         player(core, "bedrock", "Steve", ALEX)
         on_quest(client, ctx, quest, ALEX, since_days=2)
         logged_in(core, "bedrock", "Steve", ALEX, 1, 0)
-        call(client, core.quests.check)
+        call(client, core.quests.progress.check)
         assert progress(core, quest, ALEX)[1] is not None
         owed = core.db.query_one("SELECT kind, state FROM quest_rewards")
         assert (owed["kind"], owed["state"]) == ("xp", "waiting")  # given on the next join

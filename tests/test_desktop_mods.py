@@ -930,7 +930,7 @@ def test_a_found_modpack_is_read_from_its_own_site_with_a_site_that_is_down_said
 
 
 def test_a_linked_modpack_card_updates_and_unlinks(qapp, agent_http, monkeypatch, tmp_path):
-    from agent import linkedpack, modpack
+    from agent import linkedpack, modpackread
 
     from .test_modpack import make_pack
 
@@ -961,7 +961,7 @@ def test_a_linked_modpack_card_updates_and_unlinks(qapp, agent_http, monkeypatch
         sent.append(("preview", version_id))
         return {
             "token": "0" * 32,
-            "pack": modpack.inspect(make_pack(tmp_path / "p.mrpack")).to_dict(),
+            "pack": modpackread.inspect(make_pack(tmp_path / "p.mrpack")).to_dict(),
             "changes": {
                 "from_version": "1.2.0",
                 "to_version": "1.3.0",

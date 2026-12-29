@@ -3,7 +3,7 @@ scoreboard objective in the world (``cb_coins``), so Vanilla and Bedrock
 servers get money with no install. Players see them under the owner's word
 for them ("Coins", "Gold") in the player list.
 
-Quests pay coins through the money reward template (agent/quests.py). Two
+Quests pay coins through the money reward template (agent/quests/rules.py). Two
 defaults keep coins worth something from the first day:
 
 - the daily cap: a player gets at most this many coins a day from rewards,
@@ -25,13 +25,21 @@ import re
 import time
 from typing import TYPE_CHECKING, Any
 
+from ..minecraft.commands import CommandError
+from ..minecraft.playeractions import (
+    DONE,
+    FAILED,
+    UNCHANGED,
+    Action,
+    PendingAction,
+    PlayerActionError,
+)
 from . import roleplay
-from .minecraft.commands import CommandError
-from .minecraft.playeractions import DONE, FAILED, UNCHANGED, Action, PlayerActionError
 
 if TYPE_CHECKING:
-    from .core import ServerContext
-    from .quests import Quests
+    from ..core import ServerContext
+    from ..database.db import Database
+    from .book import Quests
 
 OBJECTIVE = "cb_coins"
 MAX_REWARD = 10_000  # coins one reward can pay
@@ -94,7 +102,7 @@ class CoinsError(ValueError):
 
 
 # -- settings ------------------------------------------------------------------------
-def settings(db, server_id: str) -> dict[str, Any]:
+def settings(db: Database, server_id: str) -> dict[str, Any]:
     row = db.query_one("SELECT * FROM money_settings WHERE server_id = ?", (server_id,))
     if row is None:
         return dict(DEFAULTS)
@@ -183,7 +191,7 @@ def working(ctx: ServerContext) -> bool:
 
 
 # -- the daily cap ----------------------------------------------------------------------
-def left_today(db, server_id: str, uuid: str, cap: int) -> int:
+def left_today(db: Database, server_id: str, uuid: str, cap: int) -> int:
     """Coins this player can still get from rewards today (PC clock)."""
     midnight = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
     row = db.query_one(
@@ -191,6 +199,7 @@ def left_today(db, server_id: str, uuid: str, cap: int) -> int:
         "WHERE server_id = ? AND uuid = ? AND kind = 'money' AND created_at >= ?",
         (server_id, uuid, midnight),
     )
+    assert row is not None  # COALESCE always answers
     return max(0, cap - int(row["got"]))
 
 
@@ -229,7 +238,9 @@ class Coins:
         or the server said it isn't there)."""
         self._ready.pop(server_id, None)
 
-    async def _send(self, ctx: ServerContext, kind: str, action: Action, **values: Any):
+    async def _send(
+        self, ctx: ServerContext, kind: str, action: Action, **values: Any
+    ) -> tuple[PendingAction, str]:
         name = values.get("name", "")
         command = action.command.format(**values)
         pending = await ctx.player_actions.send_built(f"coins_{kind}", name, command, action)
@@ -318,7 +329,7 @@ class Coins:
             self._buying.discard(key)
 
     async def _buy(self, ctx: ServerContext, name: str, item: str, count: int, price: int) -> str:
-        from .quests import JAVA_REWARDS
+        from .rules import JAVA_REWARDS
 
         coins = settings(self.db, ctx.server_id)["name"]
         balance = await self.balance(ctx, name)

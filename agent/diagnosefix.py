@@ -84,7 +84,7 @@ def find(ctx: ServerContext, result: dict[str, Any]) -> list[Fix]:
     found: dict[str, Fix] = {}
     failed = [line for line in result["lines"] if line["ok"] is False]
     if any(line["group"] == diagnose.SERVER_GROUP for line in failed):
-        if ctx.server.eula_required or ctx.server.eula_not_accepted():
+        if ctx.server.eula_required or ctx.server.launch.eula_not_accepted():
             found["eula"] = _eula(ctx)
         for fix in (_leftover(ctx), _java(ctx, result)):
             if fix:
@@ -117,7 +117,7 @@ def known(ctx: ServerContext, result: dict[str, Any]) -> list[tuple[Problem, Fix
             if line is None or line["what"] == diagnose.STEP_WORDS["connect"]:
                 fix = _restart(ctx, group)
         elif problem.change == "eula" and (
-            ctx.server.eula_required or ctx.server.eula_not_accepted()
+            ctx.server.eula_required or ctx.server.launch.eula_not_accepted()
         ):
             fix = _eula(ctx)
         elif problem.change == "memory":
@@ -286,11 +286,11 @@ def _mod(ctx: ServerContext, line: dict[str, Any], by: str) -> Fix | None:
         kept: dict[str, Any] = {}
 
         async def update() -> None:
-            done = await ctx.mods.update(mod.filename, user, line["version_id"])
+            done = await ctx.mods.updates.update(mod.filename, user, line["version_id"])
             kept.update(done)
 
         async def back() -> None:
-            await ctx.mods.rollback(mod.mod_id, kept["rollback_archive"], user)
+            await ctx.mods.updates.rollback(mod.mod_id, kept["rollback_archive"], user)
 
         return Fix(
             f"mod {mod.mod_id}",
@@ -489,7 +489,7 @@ def java_needed(ctx: ServerContext, result: dict[str, Any]) -> int | None:
     server = ctx.server
     if not ctx.config.server_type.needs_java or ctx.config.server.raw_command:
         return None
-    verdict = server.java_compatibility() or {}
+    verdict = server.launch.java_compatibility() or {}
     if verdict.get("verdict") == "incompatible":
         return int(verdict["required"])
     java = ctx.config.server.java

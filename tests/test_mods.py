@@ -10,8 +10,9 @@ from agent.database.db import Database
 from agent.events import EventBus
 from agent.minecraft.process import MinecraftServer
 from agent.mods.jarinfo import range_satisfies, read_mod_jar, version_satisfies
-from agent.mods.manager import ModError, ModManager
+from agent.mods.manager import ModManager
 from agent.mods.modrinth import ModrinthClient, ModrinthError
+from agent.mods.rules import ModError
 from agent.security.paths import PathSafetyError
 
 
@@ -195,22 +196,24 @@ async def test_mod_writes_are_refused_while_the_server_runs(manager, config):
 
 async def test_upload_refuses_non_jar_content(manager):
     with pytest.raises(ModError):
-        await manager.install_local_file("evil.jar", b"MZ this is an executable", user="tester")
+        await manager.installer.install_local_file(
+            "evil.jar", b"MZ this is an executable", user="tester"
+        )
 
 
 async def test_upload_refuses_executable_filenames(manager):
     with pytest.raises(PathSafetyError):
-        await manager.install_local_file("payload.exe", b"PK\x03\x04", user="tester")
+        await manager.installer.install_local_file("payload.exe", b"PK\x03\x04", user="tester")
 
 
 async def test_upload_refuses_path_traversal(manager):
     with pytest.raises(PathSafetyError):
-        await manager.install_local_file("../../evil.jar", b"PK\x03\x04", user="tester")
+        await manager.installer.install_local_file("../../evil.jar", b"PK\x03\x04", user="tester")
 
 
 async def test_upload_installs_a_valid_fabric_jar(manager, config, tmp_path):
     source = make_jar(tmp_path / "build.jar", "cooltech", "2.1.0")
-    result = await manager.install_local_file(
+    result = await manager.installer.install_local_file(
         "cooltech-2.1.0.jar", source.read_bytes(), user="tester"
     )
     assert result["installed"]["mod_id"] == "cooltech"
@@ -221,7 +224,9 @@ async def test_upload_does_not_silently_overwrite(manager, config, tmp_path):
     make_jar(config.mods_dir / "cooltech.jar", "cooltech", "1.0.0")
     source = make_jar(tmp_path / "new.jar", "cooltech", "2.0.0")
     with pytest.raises(ModError, match="already there"):
-        await manager.install_local_file("cooltech.jar", source.read_bytes(), user="tester")
+        await manager.installer.install_local_file(
+            "cooltech.jar", source.read_bytes(), user="tester"
+        )
 
 
 async def test_rollback_restores_an_archived_version(manager, config, tmp_path):
@@ -233,7 +238,7 @@ async def test_rollback_restores_an_archived_version(manager, config, tmp_path):
     make_jar(config.mods_dir / "cooltech.jar", "cooltech", "2.0.0")
     assert manager.find_by_id("cooltech").version == "2.0.0"
 
-    result = await manager.rollback("cooltech", str(archive), user="tester")
+    result = await manager.updates.rollback("cooltech", str(archive), user="tester")
     assert result["restored"]["version"] == "1.0.0"
     assert result["previous_version"] == "2.0.0"
 
@@ -244,14 +249,14 @@ async def test_rollback_refuses_a_tampered_archive(manager, config):
     archive = manager.archive(config.mods_dir / "cooltech.jar", info, source="test")
     archive.write_bytes(b"PK\x03\x04tampered")
     with pytest.raises(ModError, match="changed since it was saved"):
-        await manager.rollback("cooltech", str(archive), user="tester")
+        await manager.updates.rollback("cooltech", str(archive), user="tester")
 
 
 async def test_rollback_refuses_paths_outside_the_backup_folder(manager, config, tmp_path):
     outside = tmp_path / "elsewhere.jar"
     make_jar(outside, "cooltech")
     with pytest.raises(ModError):
-        await manager.rollback("cooltech", str(outside), user="tester")
+        await manager.updates.rollback("cooltech", str(outside), user="tester")
 
 
 # ---------------------------------------------------------------- downloads

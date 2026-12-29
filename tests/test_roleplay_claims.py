@@ -11,8 +11,8 @@ import json
 
 import pytest
 
-from agent import landclaims, quests, roleplay_mods
-from agent.quests import period_of
+from agent.quests import landclaims, roleplay_mods, rules
+from agent.quests.rules import period_of
 from tests import nbt_files
 from tests.conftest import build_config
 from tests.test_discord import core_of, signed_in
@@ -203,16 +203,16 @@ def test_a_claim_quest_counts_new_claims_and_owes_claim_blocks(paper):
     quest = answer.json()["quests"][-1]
     player(core, "test", "Alex", ALEX)
     found = core.quests.get("test", quest["id"])
-    call(paper, core.quests._row, found, ctx, ALEX, period_of(found["repeat"]))
-    call(paper, core.quests.check)
+    call(paper, core.quests.progress.row, found, ctx, ALEX, period_of(found["repeat"]))
+    call(paper, core.quests.progress.check)
     board = paper.get("/api/servers/test/quests").json()["quests"]
     assert board[-1]["paused"] == landclaims.CANT_CHECK  # no claims folder yet
     folder = gp_folder(paper)
     claim_file(folder, 1, OTHER)
-    call(paper, core.quests.check)
+    call(paper, core.quests.progress.check)
     assert progress(core, quest, ALEX) == (0, None)  # counted from now
     claim_file(folder, 2, ALEX)
-    call(paper, core.quests.check)
+    call(paper, core.quests.progress.check)
     assert progress(core, quest, ALEX)[0] == 1
     assert progress(core, quest, ALEX)[1] is not None
     owed = core.db.query("SELECT kind, value FROM quest_rewards")
@@ -235,13 +235,13 @@ def test_one_unreadable_player_does_not_hold_back_the_others(fabric):
     found = core.quests.get("test", quest["id"])
     for name, uuid in (("Alex", ALEX), ("Sam", OTHER)):
         player(core, "test", name, uuid)
-        call(fabric, core.quests._row, found, ctx, uuid, period_of(found["repeat"]))
-    call(fabric, core.quests.check)  # both start from 0 claims
+        call(fabric, core.quests.progress.row, found, ctx, uuid, period_of(found["repeat"]))
+    call(fabric, core.quests.progress.check)  # both start from 0 claims
     claims = {"claims": [{"state": {}, "positions": [{"x": 0, "z": 0}, {"x": 0, "z": 1}]}]}
     data = {"dimensions": {"minecraft:overworld": claims}}
     (folder / f"{ALEX}.nbt").write_bytes(nbt_files.java_level(data, wrap=False))
     (folder / f"{OTHER}.nbt").write_bytes(b"not nbt")
-    call(fabric, core.quests.check)
+    call(fabric, core.quests.progress.check)
     assert progress(core, quest, ALEX)[0] == 2
     assert progress(core, quest, OTHER)[0] == 0  # kept as it was, never a guess
 
@@ -276,9 +276,9 @@ def test_shop_and_town_quests_say_they_cant_check(paper, key, kind, words):
     assert quest["count"] == (1 if kind == "town" else 5)
     player(core, "test", "Alex", ALEX)
     found = core.quests.get("test", quest["id"])
-    call(paper, core.quests._row, found, ctx, ALEX, period_of(found["repeat"]))
-    call(paper, core.quests.check)
+    call(paper, core.quests.progress.row, found, ctx, ALEX, period_of(found["repeat"]))
+    call(paper, core.quests.progress.check)
     board = paper.get("/api/servers/test/quests").json()["quests"]
-    assert board[-1]["paused"] == quests.CANT_CHECK[kind]
+    assert board[-1]["paused"] == rules.CANT_CHECK[kind]
     assert words in board[-1]["paused"]
     assert progress(core, quest, ALEX) == (0, None)

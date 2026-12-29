@@ -10,7 +10,8 @@ import pytest
 from agent import downtime
 from agent.core import AgentCore
 from agent.events import EventBus
-from agent.minecraft.process import PID_FILE, MinecraftServer, ServerError
+from agent.minecraft.pidfile import PID_FILE
+from agent.minecraft.process import MinecraftServer, ServerError
 from agent.minecraft.state import ExitReason, ServerState
 
 from .conftest import build_multi_config
@@ -192,7 +193,7 @@ async def test_sleep_and_the_crash_loop_block_are_kept_over_an_agent_restart(tmp
     try:
         server = core.get_server("survival").server
         server.stopped_for_sleep = True
-        server.record_crash()
+        server.restarts.record_crash()
         server.auto_restart_blocked = True
         server.auto_restart_block_reason = "5 crashes within 10 minutes"
         server.remember()
@@ -206,7 +207,7 @@ async def test_sleep_and_the_crash_loop_block_are_kept_over_an_agent_restart(tmp
         assert server.stopped_for_sleep is True
         assert server.auto_restart_blocked is True
         assert server.auto_restart_block_reason == "5 crashes within 10 minutes"
-        assert server.recent_crash_count() == 1
+        assert server.restarts.recent_crash_count() == 1
         other = again.get_server("creative").server
         assert other.stopped_for_sleep is False and other.auto_restart_blocked is False
     finally:

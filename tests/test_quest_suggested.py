@@ -9,7 +9,7 @@ import json
 import zipfile
 from pathlib import Path
 
-from agent import modquests
+from agent.quests import modquests
 from tests.test_discord import core_of
 from tests.test_helpers import add_helper
 from tests.test_quests_chat import agent  # noqa: F401

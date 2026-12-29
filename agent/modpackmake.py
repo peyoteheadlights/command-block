@@ -17,7 +17,7 @@ Launcher and our own "New server from a modpack" read):
     from a few sites)
   * the config files the person ticked, in ``overrides/``
   * a plugin server's modpack also carries ``server-overrides/
-    command-block.json`` (agent/modpack.py reads it), since a .mrpack can
+    command-block.json`` (agent/modpackread.py reads it), since a .mrpack can
     only name Fabric, Quilt, Forge or NeoForge. The players' loader is
     picked (Fabric by default). With the Companion plugin on the server,
     its Fabric jar goes in for players (they answer the join check with it)
@@ -45,14 +45,15 @@ import re
 import secrets
 import time
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 from . import companion, titlescreen
 from .discord.client import DiscordError
-from .modpack import INDEX, MAX_PACK_BYTES, SERVER_NOTE, ModpackError
+from .modpack import MAX_PACK_BYTES
+from .modpackread import INDEX, SERVER_NOTE, ModpackError
 from .mods import jarinfo, sides
 from .mods.curseforge import Blocked, file_prints
 from .mods.sources import LABELS, NotFound, SourceError
@@ -171,7 +172,7 @@ def _chat_channels(ctx: ServerContext) -> list[str]:
     if bot is None or not bot.connected:
         return []
     return [
-        r["channel_id"] for r in bot.chat_channels(bot.guilds) if r["server_id"] == ctx.server_id
+        r["channel_id"] for r in bot.chat.channels(bot.guilds) if r["server_id"] == ctx.server_id
     ]
 
 
@@ -473,7 +474,119 @@ def file_path(ctx: ServerContext, token: str) -> Path:
     return _file(ctx, token)
 
 
-async def make(  # noqa: C901
+@dataclass
+class _Contents:
+    """Where each of the server's files goes in the modpack."""
+
+    files: list[dict[str, Any]] = field(default_factory=list)  # downloaded by the launcher
+    members: list[tuple[Path, str]] = field(default_factory=list)  # packed inside, and where
+    own: list[str] = field(default_factory=list)  # the members no site has
+    own_jars: list[dict[str, Any]] = field(default_factory=list)
+    plugins: list[dict[str, Any]] = field(default_factory=list)
+    get_yourself: list[dict[str, Any]] = field(default_factory=list)
+
+
+def _sort_out(items: list[Item], base: Path) -> _Contents:
+    found = _Contents()
+    for item in items:
+        if item.plugin:
+            found.plugins.append({"name": item.name, "site": "Modrinth" if item.url else item.site})
+        if item.need:
+            found.get_yourself.append(item.need)
+        elif item.url:
+            found.files.append(
+                {
+                    "path": item.path,
+                    "hashes": {"sha1": item.sha1, "sha512": item.sha512},
+                    "env": ENV[item.side],
+                    "downloads": [item.url],
+                    "fileSize": item.size,
+                }
+            )
+        elif not item.plugin:
+            found.own.append(f"{SIDE_FOLDER[item.side]}/{item.path}")
+            found.members.append((item.source, found.own[-1]))
+            if item.source.suffix.lower() == ".jar" and is_inside(base, item.source):
+                # Each can be put on Modrinth as its own mod (agent/modrinthshare.py).
+                found.own_jars.append(
+                    {
+                        "name": item.name,
+                        "path": item.source.resolve().relative_to(base.resolve()).as_posix(),
+                        "side": item.side,
+                    }
+                )
+    return found
+
+
+def _check_request(ctx: ServerContext, name: str, version: str) -> None:
+    if ctx.mods.server_type.edition == "bedrock":
+        raise ModpackError("Bedrock servers can't make a modpack. Modpacks are for Java.")
+    if not NAME_RE.match(name or "") or name != name.strip():
+        raise ModpackError(
+            'Give the modpack a name of up to 64 letters, without \\ / : * ? " < > |.'
+        )
+    if not VERSION_RE.fullmatch(version or ""):
+        raise ModpackError("A version is up to 32 letters, numbers, dots or dashes, like 1.2.")
+
+
+async def _check_companion(ctx: ServerContext) -> None:
+    """Required to join only works with the Companion on the server."""
+    if await asyncio.to_thread(companion.on_server, ctx.mods):
+        return
+    if ctx.mods.server_type.content is None:
+        raise ModpackError(
+            "Required to join needs a Fabric server with the Command Block Companion mod. "
+            "Change the server type to Fabric in Settings, then add the Companion."
+        )
+    raise ModpackError(
+        "Required to join needs the Command Block Companion mod on this server. Add it "
+        "on the Mods page, then make the modpack again."
+    )
+
+
+def _picked_configs(ctx: ServerContext, configs: list[str]) -> list[str]:
+    offered = {c["path"] for c in config_files(ctx)}
+    picked = list(dict.fromkeys(configs))
+    unknown = [c for c in picked if c not in offered]
+    if unknown:
+        raise ModpackError(f"{unknown[0]} isn't one of the config files that can go in.")
+    return picked
+
+
+def _remember(
+    ctx: ServerContext,
+    name: str,
+    version: str,
+    result: dict[str, Any],
+    required: bool,
+    chat_line: dict[str, Any],
+    title_screen: dict[str, Any] | None,
+) -> str:
+    """Save this as the newest modpack and drop the older files. Returns the
+    name to download it under."""
+    safe = re.sub(r"[^A-Za-z0-9 ._-]+", "", f"{name} {version}").strip() or "modpack"
+    saved = {
+        "token": result["token"],
+        "filename": f"{safe}.mrpack",
+        "name": name,
+        "version": version,
+        "size_bytes": result["size_bytes"],
+        "made_at": time.time(),
+        "trust_note": bool(result["own_files"]),
+        "get_yourself": [n["name"] for n in result["get_yourself"]],
+        "own_jars": result["own_jars"],
+        "required": required,
+        "chat_line": {"on": bool(chat_line["on"]), "text": chat_line["text"]},
+        "title_screen": title_screen,
+    }
+    ctx.db.set_setting(MADE, saved)
+    for old in _folder(ctx).glob("*.mrpack"):  # only the newest is kept
+        if old.name != f"{result['token']}.mrpack":
+            old.unlink(missing_ok=True)
+    return saved["filename"]
+
+
+async def make(
     ctx: ServerContext,
     name: str,
     version: str,
@@ -487,30 +600,15 @@ async def make(  # noqa: C901
 ) -> dict[str, Any]:
     """Make the modpack, as a job. On the server it only writes the
     Companion's settings (agent/companion.py)."""
-    if ctx.mods.server_type.edition == "bedrock":
-        raise ModpackError("Bedrock servers can't make a modpack. Modpacks are for Java.")
-    if not NAME_RE.match(name or "") or name != name.strip():
-        raise ModpackError(
-            'Give the modpack a name of up to 64 letters, without \\ / : * ? " < > |.'
-        )
-    if not VERSION_RE.fullmatch(version or ""):
-        raise ModpackError("A version is up to 32 letters, numbers, dots or dashes, like 1.2.")
+    _check_request(ctx, name, version)
     chat_line = chat_line or {"on": True, "text": companion.CHAT_LINE_DEFAULT}
     if not companion.chat_line_ok(chat_line.get("text") or ""):
         raise ModpackError(
             f"The chat line is one line of up to {companion.CHAT_LINE_MAX} characters. It can "
             "use {name}, {version}, {link} and {get_it}, and no other { }."
         )
-    if required and not await asyncio.to_thread(companion.on_server, ctx.mods):
-        if ctx.mods.server_type.content is None:
-            raise ModpackError(
-                "Required to join needs a Fabric server with the Command Block Companion mod. "
-                "Change the server type to Fabric in Settings, then add the Companion."
-            )
-        raise ModpackError(
-            "Required to join needs the Command Block Companion mod on this server. Add it "
-            "on the Mods page, then make the modpack again."
-        )
+    if required:
+        await _check_companion(ctx)
     title_screen = titlescreen.check(title_screen, _folder(ctx))
     last = ctx.db.get_setting(MADE)
     if titlescreen.address_moved(last if isinstance(last, dict) else {}, title_screen, version):
@@ -518,11 +616,7 @@ async def make(  # noqa: C901
             "The join button's address changed: give the modpack a new version, so "
             "friends' games pick up the new address."
         )
-    offered = {c["path"] for c in config_files(ctx)}
-    picked = list(dict.fromkeys(configs or []))
-    unknown = [c for c in picked if c not in offered]
-    if unknown:
-        raise ModpackError(f"{unknown[0]} isn't one of the config files that can go in.")
+    picked = _picked_configs(ctx, configs or [])
     base = _server_dir(ctx)
     title = f"Making a modpack from {ctx.name}"
 
@@ -543,61 +637,35 @@ async def make(  # noqa: C901
         items = [i for i in items if i not in left_out]
         dependencies = await _dependencies(ctx, items, players_loader)
 
-        files, members, own, plugins, own_jars = [], [], [], [], []
-        get_yourself = [missing] if missing else []
-        for item in items:
-            if item.plugin:
-                plugins.append({"name": item.name, "site": "Modrinth" if item.url else item.site})
-            if item.need:
-                get_yourself.append(item.need)
-            elif item.url:
-                files.append(
-                    {
-                        "path": item.path,
-                        "hashes": {"sha1": item.sha1, "sha512": item.sha512},
-                        "env": ENV[item.side],
-                        "downloads": [item.url],
-                        "fileSize": item.size,
-                    }
-                )
-            elif not item.plugin:
-                own.append(f"{SIDE_FOLDER[item.side]}/{item.path}")
-                members.append((item.source, own[-1]))
-                if item.source.suffix.lower() == ".jar" and is_inside(base, item.source):
-                    # Each can be put on Modrinth as its own mod (agent/modrinthshare.py).
-                    own_jars.append(
-                        {
-                            "name": item.name,
-                            "path": item.source.resolve().relative_to(base.resolve()).as_posix(),
-                            "side": item.side,
-                        }
-                    )
+        contents = _sort_out(items, base)
+        if missing:
+            contents.get_yourself.insert(0, missing)
         for relative in picked:
             source = base / relative
             if source.is_file() and not source.is_symlink() and is_inside(base, source):
-                members.append((source, f"overrides/{relative}"))
+                contents.members.append((source, f"overrides/{relative}"))
         server_type = ctx.mods.server_type
         note = None
         if server_type.content == "plugins" and not leave_out_server_only:
-            note = {"format": 1, "server_type": server_type.id, "plugins": plugins[:200]}
-        size = sum(source.stat().st_size for source, _ in members)
+            note = {"format": 1, "server_type": server_type.id, "plugins": contents.plugins[:200]}
+        size = sum(source.stat().st_size for source, _ in contents.members)
         if size > MAX_PACK_BYTES:
             raise ModpackError("The files that would go inside add up to more than 1 GB.")
 
-        need_names = [n["name"] for n in get_yourself]
+        need_names = [n["name"] for n in contents.get_yourself]
         index = {
             "formatVersion": 1,
             "game": "minecraft",
             "versionId": version,
             "name": name,
-            "summary": _summary(bool(own), need_names, ctx.name),
-            "files": files,
+            "summary": _summary(bool(contents.own), need_names, ctx.name),
+            "files": contents.files,
             "dependencies": dependencies,
         }
         token = secrets.token_hex(16)
         target = _folder(ctx) / f"{token}.mrpack"
-        job.step("Writing the modpack", total=len(members) or None, unit="files")
-        await asyncio.to_thread(_write, target, index, members, job)
+        job.step("Writing the modpack", total=len(contents.members) or None, unit="files")
+        await asyncio.to_thread(_write, target, index, contents.members, job)
         extra: dict[str, str | bytes] = {
             f"client-overrides/{companion.PLAYERS_FILE}": companion.players_file(
                 name,
@@ -627,37 +695,19 @@ async def make(  # noqa: C901
         )
         return {
             "token": token,
-            "files": len(files) + len(members),
-            "own_files": own,
-            "get_yourself": get_yourself,
-            "plugins_to_get": [p["name"] for p in plugins if p["site"] != "Modrinth"],
+            "files": len(contents.files) + len(contents.members),
+            "own_files": contents.own,
+            "get_yourself": contents.get_yourself,
+            "plugins_to_get": [p["name"] for p in contents.plugins if p["site"] != "Modrinth"],
             "left_out": [i.name for i in left_out],
             "size_bytes": target.stat().st_size,
-            "own_jars": own_jars,
+            "own_jars": contents.own_jars,
         }
 
     job, result = await ctx.core.jobs.run(
         "modpack_make", title, run, server_id=ctx.server_id, user=user
     )
-    safe = re.sub(r"[^A-Za-z0-9 ._-]+", "", f"{name} {version}").strip() or "modpack"
-    saved = {
-        "token": result["token"],
-        "filename": f"{safe}.mrpack",
-        "name": name,
-        "version": version,
-        "size_bytes": result["size_bytes"],
-        "made_at": time.time(),
-        "trust_note": bool(result["own_files"]),
-        "get_yourself": [n["name"] for n in result["get_yourself"]],
-        "own_jars": result["own_jars"],
-        "required": required,
-        "chat_line": {"on": bool(chat_line["on"]), "text": chat_line["text"]},
-        "title_screen": title_screen,
-    }
-    ctx.db.set_setting(MADE, saved)
-    for old in _folder(ctx).glob("*.mrpack"):  # only the newest is kept
-        if old.name != f"{result['token']}.mrpack":
-            old.unlink(missing_ok=True)
+    filename = _remember(ctx, name, version, result, required, chat_line, title_screen)
     ctx.core.db.audit(
         "modpack_make",
         user=user,
@@ -668,7 +718,7 @@ async def make(  # noqa: C901
     return {
         **result,
         "job_id": job.id,
-        "filename": saved["filename"],
+        "filename": filename,
         "trust_note": TRUST_NOTE if result["own_files"] else None,
         "discord": bool(_chat_channels(ctx))
         and (result["size_bytes"] <= DISCORD_LIMIT or bool(_link_on(ctx))),
@@ -705,7 +755,8 @@ async def post_to_discord(ctx: ServerContext, token: str, user: str = "system") 
                 "another way."
             )
     channels = _chat_channels(ctx)
-    if not channels:
+    bot = ctx.core.discord
+    if bot is None or not channels:
         raise ModpackError(
             "The Discord bot isn't on, or this server has no chat channel in Discord."
         )
@@ -724,7 +775,6 @@ async def post_to_discord(ctx: ServerContext, token: str, user: str = "system") 
     else:
         data = await asyncio.to_thread(path.read_bytes)
         files = {"files[0]": (filename, data, "application/zip")}
-    bot = ctx.core.discord
     for channel in channels:
         try:
             await bot.rest.request(

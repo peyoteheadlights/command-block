@@ -15,51 +15,40 @@ Responsibilities:
 * restart after a crash, with crash-loop protection
 
 The supervisor stays alive when Minecraft dies. That is the whole point.
+
+The start command and the checks before a start are in launch.py, the restart
+after a crash in autorestart.py, the process id file in pidfile.py, and reading
+from the console why a server ended in ending.py.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
-import json
 import logging
-import re
-import shutil
 import subprocess
 import time
-from collections import deque
 from collections.abc import Awaitable, Callable
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import psutil
 
 from .. import serveruser
 from ..events import Event, EventBus
-from ..safechange import blocked_message, unfinished
 from ..tasks import stop_tasks
-from . import cpu
+from . import cpu, ending, pidfile
+from .autorestart import CrashRestarts
 from .console import ConsoleBuffer, ConsoleLine, extract_signals
-from .state import NORMAL_REASONS, ExitReason, ServerState
-
-# Paper and Spigot start a plugin's console lines with its name: "[Essentials] ...".
-PLUGIN_TAG = re.compile(r"\[([A-Za-z0-9_.\-]{1,64})\] ")
-# Said when the server ended without Stop and without a crash report.
-STOPPED_BY_ITSELF = "The server stopped without Stop being pressed and left no crash report."
+from .launch import Launch
+from .state import NORMAL_REASONS, ExitReason, ServerError, ServerState
 
 if TYPE_CHECKING:
+    from ..config import ServerConfig
+    from ..database.db import ServerDb
     from .java import JavaInfo
 
 log = logging.getLogger("msc.process")
 
-
-# The only programs a Bedrock server is launched as (house rule 2).
-EXE_NAMES = frozenset({"bedrock_server.exe", "bedrock_server"})
-
-# Written in the server's folder while the agent runs it: which process it
-# is, so an agent that died without stopping it finds it again instead of
-# starting a second copy on the same world.
-PID_FILE = ".command-block.pid"
 NO_CONSOLE = (
     "This server was still running when the agent started, so the agent can't reach its "
     "console until it is restarted."
@@ -70,28 +59,11 @@ STOP_IN_GAME = (
 )
 
 
-class ServerError(RuntimeError):
-    """Operator-visible problem (missing jar, java, wrong state, ...)."""
-
-
-class PreflightResult:
-    def __init__(self) -> None:
-        self.problems: list[str] = []
-        self.warnings: list[str] = []
-
-    @property
-    def ok(self) -> bool:
-        return not self.problems
-
-    def to_dict(self) -> dict[str, Any]:
-        return {"ok": self.ok, "problems": self.problems, "warnings": self.warnings}
-
-
 class MinecraftServer:
-    def __init__(self, config, bus: EventBus, db=None):
+    def __init__(self, config: ServerConfig, bus: EventBus, db: ServerDb | None = None) -> None:
         self.config = config
         self.bus = bus
-        self.db = db
+        self.db: Any = db  # None only for a server built without an agent, as in tests
         self.server_id: str = config.server.id
 
         self.console = ConsoleBuffer(maxlen=2000)
@@ -145,19 +117,14 @@ class MinecraftServer:
         self._restart_after_stop = False
         self._reader_task: asyncio.Task | None = None
         self._waiter_task: asyncio.Task | None = None
-        self._restart_task: asyncio.Task | None = None
-        self._recovery_task: asyncio.Task | None = None
-        self._lock = asyncio.Lock()
+        self.lock = asyncio.Lock()
         self._online_event = asyncio.Event()
         self._exited_event = asyncio.Event()
         self._exited_event.set()
-
-        self._crash_times: deque[float] = deque(maxlen=50)
         # automatic-restart countdown; restart_at is the authoritative deadline
         self.restart_at: float | None = None
         self.restart_delay: float | None = None
         self.auto_restart_cancelled = False
-        self._restart_sleeping = False  # True only while the countdown is waiting
         self.auto_restart_blocked = False
         self.auto_restart_block_reason: str | None = None
 
@@ -180,7 +147,7 @@ class MinecraftServer:
         # True when auto-sleep stopped this server because nobody was
         # playing, so the apps can say why it is off. Cleared on start.
         self._stopped_for_sleep = False
-        # Join protection (agent/joinguard.py): called as the server starts,
+        # Join protection (agent/joining/): called as the server starts,
         # gives extra start arguments (["--port", private] behind the guard).
         # behind_guard is then the public port the guard holds, and
         # launch_args what this run was started with.
@@ -204,13 +171,15 @@ class MinecraftServer:
         # server.properties as the server read it, taken at "Done"
         # (gamesettings.waiting_for_restart compares the file with it).
         self.properties_at_start: dict[str, str] | None = None
+        self.launch = Launch(self)
+        self.restarts = CrashRestarts(self)
         self._load_kept()
 
     # -- kept in the database, so an agent restart doesn't forget them -----
     def _load_kept(self) -> None:
         kept = (self.db.get_setting("lifecycle") if self.db is not None else None) or {}
         self._stopped_for_sleep = bool(kept.get("stopped_for_sleep"))
-        self._crash_times.extend(float(t) for t in kept.get("crash_times") or [])
+        self.restarts.crash_times.extend(float(t) for t in kept.get("crash_times") or [])
         self.auto_restart_block_reason = kept.get("blocked_reason")
         self.auto_restart_blocked = self.auto_restart_block_reason is not None
 
@@ -221,7 +190,7 @@ class MinecraftServer:
             "lifecycle",
             {
                 "stopped_for_sleep": self._stopped_for_sleep,
-                "crash_times": list(self._crash_times),
+                "crash_times": list(self.restarts.crash_times),
                 "blocked_reason": (
                     (self.auto_restart_block_reason or "blocked")
                     if self.auto_restart_blocked
@@ -239,10 +208,6 @@ class MinecraftServer:
         if value != self._stopped_for_sleep:
             self._stopped_for_sleep = value
             self.remember()
-
-    def record_crash(self) -> None:
-        self._crash_times.append(time.time())
-        self.remember()
 
     # ------------------------------------------------------------------
     # info
@@ -321,7 +286,7 @@ class MinecraftServer:
             # a child we launched and are still tracking
             self.state_verified_at = time.time()
             return self.state
-        found = self._find_left_behind()
+        found = pidfile.find(self.config)
         if found is not None:
             self.left_behind, saved = found
             self.pid = self.left_behind.pid
@@ -332,60 +297,13 @@ class MinecraftServer:
             self.state = ServerState.ONLINE
             self.state_verified_at = time.time()
             return self.state
-        self._clear_pid()
+        pidfile.clear(self.config)
         if self.state in (ServerState.CRASHED, ServerState.RESTART_PENDING):
             self.state_verified_at = time.time()
             return self.state
         self.state = ServerState.OFFLINE
         self.state_verified_at = time.time()
         return self.state
-
-    # -- the process id file ------------------------------------------------
-    def _pid_path(self) -> Path | None:
-        return self.config.server_dir / PID_FILE if self.config.server_dir_configured else None
-
-    def _write_pid(self) -> None:
-        path = self._pid_path()
-        if path is None or self.pid is None:
-            return
-        try:
-            created = psutil.Process(self.pid).create_time()
-            path.write_text(
-                json.dumps(
-                    {
-                        "pid": self.pid,
-                        "created": created,
-                        "behind_guard": self.behind_guard,
-                        "launch_args": self.launch_args,
-                    }
-                ),
-                encoding="utf-8",
-            )
-        except (OSError, psutil.Error):
-            log.warning("could not save the server's process id", exc_info=True)
-
-    def _clear_pid(self) -> None:
-        path = self._pid_path()
-        if path is not None:
-            with contextlib.suppress(OSError):
-                path.unlink(missing_ok=True)
-
-    def _find_left_behind(self) -> tuple[psutil.Process, dict[str, Any]] | None:
-        """The process the id file names, only when it is still the same
-        process (same start time, so not a reused number) running in this
-        server's folder."""
-        path = self._pid_path()
-        if path is None:
-            return None
-        try:
-            saved: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
-            proc = psutil.Process(int(saved["pid"]))
-            same = abs(proc.create_time() - float(saved["created"])) < 1.0
-            here = Path(proc.cwd()).resolve() == self.config.server_dir.resolve()
-            alive = proc.status() != psutil.STATUS_ZOMBIE
-        except (OSError, ValueError, TypeError, KeyError, psutil.Error):
-            return None
-        return (proc, saved) if same and here and alive else None
 
     async def watch_left_behind(self) -> None:
         """Notice when a left-behind server ends, like _wait_exit does for
@@ -408,171 +326,6 @@ class MinecraftServer:
                 code = None
                 break
         await self._on_exit(code)
-
-    def detect_java(self):
-        """Detect the Java runtime. Source of truth: `java -version` output."""
-        from .java import detect_java as _detect
-
-        self.java_info = _detect(self.config.server.java)
-        self.java_version = self.java_info.version_string
-        return self.java_info
-
-    def java_compatibility(self) -> dict[str, Any] | None:
-        from .java import check_compatibility
-
-        if not self.java_info or not self.config.server_type.needs_java:
-            return None
-        return check_compatibility(self.java_info, self.mc_version)
-
-    def eula_not_accepted(self) -> bool:
-        """True when this server's eula.txt is there and doesn't say
-        eula=true. A missing file is not a refusal: Minecraft writes it."""
-        if not self.config.server_dir_configured:
-            return False
-        eula = self.config.server_dir / "eula.txt"
-        try:
-            lines = eula.read_text(encoding="utf-8", errors="replace").lower().splitlines()
-        except OSError:
-            return False
-        return not any(line.strip().replace(" ", "") == "eula=true" for line in lines)
-
-    def build_command(self) -> list[str]:
-        """The launch command, from configuration only. Forge and NeoForge
-        are launched from the argument file their installer wrote."""
-        raw = self.config.server.raw_command
-        if raw:
-            return [str(x) for x in raw] + self.launch_args
-        if self.config.server_type.launch == "exe":
-            # Bedrock: the program the app unpacked, by its full path inside
-            # the server folder (checked in preflight). No Java, no memory
-            # flags and no arguments: it reads server.properties itself.
-            return [str(self.config.server_dir / self.config.server.jar)]
-        java = self.config.server.java
-        jvm = [str(a) for a in self.config.server.jvm_args]
-        jvm += cpu.jvm_args(self.config.server.cpu_cores, jvm)
-        args = [str(a) for a in self.config.server.server_args] + self.launch_args
-        args_file = self.config.server.args_file.strip()
-        if self.config.server_type.launch == "args_file" and args_file:
-            # The path is written by the installer this app ran, and is
-            # always inside the server folder (checked in preflight).
-            return [java, *jvm, f"@{args_file}", *args]
-        return [java, *jvm, "-jar", self.config.server.jar, *args]
-
-    def launch_problem(self) -> str | None:
-        """Why this server cannot be launched as configured, or None. Forge
-        and NeoForge need their argument file; the others need their jar."""
-        from ..security.paths import is_inside
-
-        directory = self.config.server_dir
-        server_type = self.config.server_type
-        if server_type.launch == "args_file":
-            relative = self.config.server.args_file.strip()
-            if not relative:
-                return (
-                    f"This {server_type.name} server hasn't been set up yet. Use Change "
-                    "version in Server settings to install it."
-                )
-            path = (directory / relative).resolve()
-            if not is_inside(directory, path):
-                return "The server's start file isn't inside its own folder, so it wasn't used."
-            if not path.is_file():
-                return (
-                    f"{server_type.name}'s start file is missing: {path}. Reinstall this "
-                    "version from Server settings."
-                )
-            return None
-        jar = directory / self.config.server.jar
-        if server_type.launch == "exe":
-            name = self.config.server.jar.strip()
-            if name not in EXE_NAMES or not is_inside(directory, jar.resolve()):
-                # Only Mojang's own program, by its own name, from the
-                # server's own folder (docs/security.md).
-                return (
-                    "The server's program isn't Bedrock's own (bedrock_server.exe) inside "
-                    "the server's folder, so it wasn't started."
-                )
-            if not jar.is_file():
-                return (
-                    f"The {server_type.name} server program isn't there: {jar}. Install it "
-                    "again from Server settings."
-                )
-            return None
-        if not jar.is_file():
-            return f"The server file isn't there: {jar}"
-        return None
-
-    def preflight(self, job_id: str | None = None) -> PreflightResult:
-        result = PreflightResult()
-        doing = self.busy(job_id) if self.busy else self.held_by
-        if doing:
-            result.problems.append(
-                f"Wait for '{doing}' to finish first. The server's files are being "
-                "changed, so it cannot start until that is done."
-            )
-            return result
-        left = unfinished(self.db) if self.db is not None else None
-        if left:
-            result.problems.append(blocked_message(left))
-            return result
-        if not self.config.server_dir_configured:
-            result.problems.append(
-                "The Minecraft server folder is not set. Open config/config.yaml and set "
-                "server.directory to the folder that contains your server jar."
-            )
-            return result
-        directory = self.config.server_dir
-        if not directory.is_dir():
-            result.problems.append(f"The server's folder isn't there: {directory}")
-            return result
-        if not self.config.server.raw_command:
-            problem = self.launch_problem()
-            if problem:
-                result.problems.append(problem)
-            java = self.config.server.java
-            if not self.config.server_type.needs_java:
-                pass
-            elif not (Path(java).is_file() or shutil.which(java)):
-                result.problems.append(f"Java isn't installed on this PC (looked for {java}).")
-            else:
-                # Detect the runtime and compare it against the Minecraft
-                # version we have actually observed. An unknown result is a
-                # warning, never a silent pass and never a block.
-                info = self.java_info or self.detect_java()
-                verdict = self.java_compatibility() or {}
-                if verdict.get("verdict") == "incompatible":
-                    result.problems.append(verdict["detail"])
-                elif verdict.get("verdict") == "unknown" and info.version_major is None:
-                    result.warnings.append(
-                        "The installed Java version could not be detected, so compatibility "
-                        "with Minecraft could not be checked."
-                    )
-        cores = self.config.server.cpu_cores
-        if cores:
-            result.problems.extend(cpu.problems(cores))
-            supported, why = cpu.supported()
-            if not supported:
-                result.warnings.append(f"{why}, so the server will use every core.")
-        if self.start_guard:
-            result.problems.extend(self.start_guard())
-        if self.start_warnings:
-            result.warnings.extend(self.start_warnings())
-        content = self.config.server_type.content
-        if content and not self.config.mods_dir.is_dir():
-            result.warnings.append(f"The {content} folder is missing: {self.config.mods_dir}")
-        if self.eula_not_accepted():
-            result.problems.append(
-                "Minecraft's rules (the EULA) haven't been accepted for this server yet, "
-                "so it won't start. Accept them in Server settings."
-            )
-        try:
-            free_gb = shutil.disk_usage(directory).free / 1024**3
-            if free_gb < 2:
-                result.problems.append(f"Only {free_gb:.1f} GB free on the server drive")
-            elif free_gb < self.config.thresholds.disk_free_gb:
-                result.warnings.append(f"Low disk space: {free_gb:.1f} GB free")
-        except OSError as exc:  # pragma: no cover
-            result.warnings.append(f"Could not read disk usage: {exc}")
-        return result
 
     def status(self) -> dict[str, Any]:
         return {
@@ -599,10 +352,10 @@ class MinecraftServer:
             "fabric_loader_source": "server console" if self.loader_version else None,
             "loader_version": self.loader_version,
             "loader_name": self.loader_name or self.config.server_type.loader_name,
-            "eula_required": self.eula_required or self.eula_not_accepted(),
+            "eula_required": self.eula_required or self.launch.eula_not_accepted(),
             "java_version": self.java_version,
             "java": self.java_info.to_dict() if self.java_info else None,
-            "java_compatibility": self.java_compatibility(),
+            "java_compatibility": self.launch.java_compatibility(),
             "port": self.detected_port or self.config.server.port,
             "directory": str(self.config.server_dir),
             "memory": " ".join(str(a) for a in self.config.server.jvm_args),
@@ -629,15 +382,15 @@ class MinecraftServer:
             "stopped_for_sleep": self.stopped_for_sleep,
             "autosleep": self.config.server.autosleep,
             "autosleep_minutes": self.config.server.autosleep_minutes,
-            "recent_crashes": self.recent_crash_count(),
+            "recent_crashes": self.restarts.recent_crash_count(),
             "checking_jars": self.checking_jars,
         }
 
     # ------------------------------------------------------------------
     # internals
     # ------------------------------------------------------------------
-    async def _set_state(
-        self, state: ServerState, message: str = "", level: str = "info", **data
+    async def set_state(
+        self, state: ServerState, message: str = "", level: str = "info", **data: Any
     ) -> None:
         previous = self.state
         self.state = state
@@ -662,7 +415,7 @@ class MinecraftServer:
     async def start(
         self, actor: str = "system", _from_pending: bool = False, job_id: str | None = None
     ) -> dict[str, Any]:
-        async with self._lock:
+        async with self.lock:
             if self.state in (ServerState.STARTING, ServerState.ONLINE, ServerState.STOPPING):
                 raise ServerError(
                     f"The server is already {self.state.value.lower()}; start ignored"
@@ -674,14 +427,14 @@ class MinecraftServer:
                     "An automatic restart is already scheduled. "
                     "Use Restart Now to start immediately, or Cancel to stay stopped."
                 )
-            if not _from_pending and self._restart_task and not self._restart_task.done():
-                self._restart_task.cancel()
+            if not _from_pending and self.restarts.task and not self.restarts.task.done():
+                self.restarts.task.cancel()
             self.restart_at = None
             self.restart_delay = None
             self.auto_restart_cancelled = False
-            pre = self.preflight(job_id)
+            pre = self.launch.preflight(job_id)
             if not pre.ok:
-                await self._set_state(
+                await self.set_state(
                     ServerState.OFFLINE,
                     "Start blocked by preflight checks",
                     level="error",
@@ -690,7 +443,7 @@ class MinecraftServer:
                 raise ServerError("; ".join(pre.problems))
 
             self.launch_args = await self.before_launch() if self.before_launch else []
-            cmd = self.build_command()
+            cmd = self.launch.build_command()
             self._stop_requested = False
             self._stop_reason = ExitReason.UNKNOWN
             self._restart_after_stop = False
@@ -705,7 +458,7 @@ class MinecraftServer:
             self.properties_at_start = None
             self.launched_command = cmd
             self.started_at = time.time()
-            await self._set_state(ServerState.STARTING, "Starting Minecraft", command=cmd)
+            await self.set_state(ServerState.STARTING, "Starting Minecraft", command=cmd)
             self._emit_console(f"[agent] launching: {' '.join(cmd)}")
 
             # NEW_PROCESS_GROUP keeps a Ctrl-C in the agent from reaching Minecraft.
@@ -749,11 +502,11 @@ class MinecraftServer:
                     if isinstance(exc, serveruser.ServerUserMissing | serveruser.FolderRightsFailed)
                     else f"Could not launch Minecraft: {exc}"
                 )
-                await self._set_state(ServerState.OFFLINE, words, level="error")
+                await self.set_state(ServerState.OFFLINE, words, level="error")
                 raise ServerError(words) from exc
 
             self.pid = self.process.pid
-            self._write_pid()
+            pidfile.write(self.config, self.pid, self.behind_guard, self.launch_args)
             if self.config.server.cpu_cores:
                 await self.apply_cpu_cores()
             if self.config.server.low_priority:
@@ -842,16 +595,6 @@ class MinecraftServer:
             return PropertiesFile.read(path).values() if path.is_file() else {}
         except (OSError, ValueError):
             return {}
-
-    def command_changed(self) -> bool:
-        """True when this run was started with a different command than the
-        settings make now (memory, Java, Java arguments)."""
-        if not self.running or self.launched_command is None:
-            return False
-        try:
-            return self.build_command() != self.launched_command
-        except Exception:  # a broken setting is the start's business, not this check's
-            return False
 
     async def wait_online(self, timeout: float | None = None) -> bool:
         timeout = timeout or self.config.server.start_timeout
@@ -953,7 +696,7 @@ class MinecraftServer:
             self.properties_at_start = self._read_properties()
             self.startup_confirmed = True
             self._online_event.set()
-            await self._set_state(
+            await self.set_state(
                 ServerState.ONLINE,
                 f"Online in {sig.done_seconds:.1f}s",
                 level="success",
@@ -969,7 +712,7 @@ class MinecraftServer:
             )
         if sig.stopping and self.state == ServerState.ONLINE and not self._stop_requested:
             self._stop_reason = ExitReason.CLEAN_EXIT
-            await self._set_state(ServerState.STOPPING, "Server is shutting down")
+            await self.set_state(ServerState.STOPPING, "Server is shutting down")
 
         if self.signal_hook:
             await self.signal_hook(sig, line)
@@ -992,7 +735,7 @@ class MinecraftServer:
         self._stop_requested = True
         self._stop_reason = reason
         self._restart_after_stop = restart
-        await self._set_state(ServerState.STOPPING, f"Stop requested by {actor}")
+        await self.set_state(ServerState.STOPPING, f"Stop requested by {actor}")
         if self.db:
             self.db.add_event(self.server_id, "server_stop_requested", f"Stop requested by {actor}")
 
@@ -1053,7 +796,7 @@ class MinecraftServer:
         if self.left_behind is not None:
             raise ServerError(STOP_IN_GAME)
         if self.running:
-            await self._set_state(ServerState.RESTARTING, f"Restart requested by {actor}")
+            await self.set_state(ServerState.RESTARTING, f"Restart requested by {actor}")
             await self.stop(actor=actor, reason=ExitReason.USER_STOP, restart=True)
             deadline = time.time() + 120
             while time.time() < deadline:
@@ -1077,46 +820,6 @@ class MinecraftServer:
                 await asyncio.wait_for(asyncio.shield(self._reader_task), timeout=10)
         await self._on_exit(code)
 
-    def _saw_clean_shutdown(self) -> bool:
-        markers = (
-            "Stopping the server",
-            "Stopping server",
-            "Saving worlds",
-            "Server closed",
-            "Quit correctly",  # Bedrock
-        )
-        return any(any(mk in ln.raw for mk in markers) for ln in self.console.tail(60))
-
-    def _last_plugin_seen(self) -> str | None:
-        """The installed plugin that last wrote to the console, from the
-        "[Name]" at the start of its line. None when no line names one."""
-        if not self.plugin_names:
-            return None
-        try:
-            names = {n.lower(): n for n in self.plugin_names() if n}
-        except Exception:
-            log.exception("could not list plugins")
-            return None
-        for line in reversed(self.console.tail(300)):
-            tag = PLUGIN_TAG.match(line.message) if line.source == "stdout" else None
-            if tag and tag.group(1).lower() in names:
-                return names[tag.group(1).lower()]
-        return None
-
-    def _stopped_by_itself(self) -> dict[str, Any]:
-        """What the stop event carries when nobody pressed Stop and there
-        is no crash report: a flag and the last plugin seen, if any. Empty
-        when someone typed stop in the console or in the game."""
-        for line in self.console.tail(300):
-            typed = line.source == "command" and line.raw.strip() in ("> stop", "> /stop")
-            if typed or "issued server command: /stop" in line.message:
-                return {}
-        plugin = self._last_plugin_seen()
-        message = STOPPED_BY_ITSELF
-        if plugin:
-            message += f" The last plugin in the log was {plugin}."
-        return {"stopped_by_itself": True, "last_plugin": plugin, "message": message}
-
     def _classify_exit(self, code: int | None) -> ExitReason:
         if self._stop_requested:
             return (
@@ -1139,7 +842,7 @@ class MinecraftServer:
                 return ExitReason.CLEAN_EXIT
         except ValueError:
             pass  # a bad setting is refused when saved; never blocks a crash alert
-        if code == 0 and self._saw_clean_shutdown():
+        if code == 0 and ending.saw_clean_shutdown(self.console):
             return ExitReason.CLEAN_EXIT
         return ExitReason.CRASH
 
@@ -1148,7 +851,7 @@ class MinecraftServer:
         reason = self._classify_exit(code)
         self.last_exit_reason = reason
         self.left_behind = None
-        self._clear_pid()
+        pidfile.clear(self.config)
         pid, self.pid = self.pid, None
         uptime = self.uptime
         restart_wanted = self._restart_after_stop
@@ -1162,9 +865,13 @@ class MinecraftServer:
         self._emit_console(f"[agent] process {pid} exited with code {code} ({reason.value})")
 
         if reason in NORMAL_REASONS or reason in (ExitReason.FORCE_KILLED, ExitReason.UNKNOWN):
-            itself = self._stopped_by_itself() if reason == ExitReason.CLEAN_EXIT else {}
+            itself = (
+                ending.stopped_by_itself(self.console, self.plugin_names)
+                if reason == ExitReason.CLEAN_EXIT
+                else {}
+            )
             self.started_at = None
-            await self._set_state(
+            await self.set_state(
                 ServerState.OFFLINE,
                 "Server stopped" if reason != ExitReason.FORCE_KILLED else "Server force stopped",
                 exit_code=code,
@@ -1203,10 +910,10 @@ class MinecraftServer:
             return
 
         # ---------------- crash path ----------------
-        async with self._lock:  # never between a Start's check and its launch
+        async with self.lock:  # never between a Start's check and its launch
             self.started_at = None
-            self.record_crash()
-            await self._set_state(
+            self.restarts.record_crash()
+            await self.set_state(
                 ServerState.CRASHED,
                 "Server crashed" if reason == ExitReason.CRASH else "Server failed to start",
                 level="error",
@@ -1222,7 +929,7 @@ class MinecraftServer:
         crashed = reason == ExitReason.CRASH
         message = "Server crashed" if crashed else "Server failed to start"
         if crashed and not context.get("crash_report"):
-            itself = self._stopped_by_itself()
+            itself = ending.stopped_by_itself(self.console, self.plugin_names)
             message = itself.pop("message", message)
             context = {**context, **itself}
         await self.bus.publish(
@@ -1238,185 +945,7 @@ class MinecraftServer:
         # almost always fail the same way again (a bad mod, a port in use),
         # so it waits for someone to look; the alert still goes out.
         if crashed:
-            self._restart_task = asyncio.create_task(self._maybe_auto_restart())
-
-    def recent_crash_count(self) -> int:
-        window = self.config.monitor.crash_window_minutes * 60
-        cutoff = time.time() - window
-        return len([t for t in self._crash_times if t >= cutoff])
-
-    def may_restart_by_itself(self) -> str | None:
-        """Why the agent must not restart this server by itself (crash
-        restart and the not-answering watchdog), or None when it may."""
-        if not self.config.monitor.auto_restart:
-            return "Automatic restart is off. Press Restart to fix it."
-        if self.auto_restart_blocked:
-            return (
-                f"Automatic restart is stopped after {self.auto_restart_block_reason}. "
-                "Press Restart after looking at the reason."
-            )
-        if self.maintenance and self.config.maintenance.block_auto_restart:
-            return "Maintenance mode is on, so it wasn't restarted by itself. Press Restart."
-        return None
-
-    async def _maybe_auto_restart(self) -> None:
-        if not self.config.monitor.auto_restart or self.auto_restart_blocked:
-            return
-        if self.may_restart_by_itself():
-            await self.bus.publish(
-                Event(
-                    type="auto_restart_skipped",
-                    message="Automatic restart skipped: maintenance mode is on",
-                    level="warn",
-                )
-            )
-            return
-        max_crashes = self.config.monitor.max_crashes
-        window_min = self.config.monitor.crash_window_minutes
-        recent = self.recent_crash_count()
-        if recent >= max_crashes:
-            self.auto_restart_blocked = True
-            self.auto_restart_block_reason = f"{recent} crashes within {window_min:.0f} minutes"
-            self.remember()
-            await self.bus.publish(
-                Event(
-                    type="crash_loop",
-                    message=f"Automatic restart disabled: {self.auto_restart_block_reason}",
-                    level="error",
-                    data={
-                        "crashes": recent,
-                        "window_minutes": window_min,
-                        "max_crashes": max_crashes,
-                    },
-                )
-            )
-            return
-        delay = self.config.monitor.restart_delay
-        async with self._lock:
-            # A Start pressed since the crash has already won.
-            if self.state is not ServerState.CRASHED:
-                return
-            self.restart_delay = delay
-            self.restart_at = time.time() + delay
-            await self._set_state(
-                ServerState.RESTART_PENDING,
-                f"Restarting automatically in {delay:.0f}s",
-                level="warn",
-                restart_at=self.restart_at,
-                delay=delay,
-            )
-        log.info("restart_scheduled delay=%.0fs crash=%d/%d", delay, recent, max_crashes)
-        await self.bus.publish(
-            Event(
-                type="restart_scheduled",
-                message=f"Restarting automatically in {delay:.0f}s (crash {recent} of {max_crashes})",
-                level="warn",
-                data={"delay": delay, "restart_at": self.restart_at, "crash_count": recent},
-            )
-        )
-        self._restart_sleeping = True
-        try:
-            await asyncio.sleep(delay)
-        except asyncio.CancelledError:
-            return  # cancelled, or "restart now" took over
-        finally:
-            self._restart_sleeping = False
-        try:
-            await self._run_pending_restart("auto-restart")
-        except ServerError:
-            pass  # already published as auto_restart_failed
-
-    async def _run_pending_restart(self, actor: str, forced: bool = False) -> dict[str, Any]:
-        """Leave RESTART_PENDING by starting the server. Only this method may
-        start from that state, and the lock in start() makes it single-shot."""
-        try:
-            result = await self.start(actor=actor, _from_pending=True)
-        except ServerError as exc:
-            self.restart_at = None
-            await self.bus.publish(
-                Event(
-                    type="auto_restart_failed",
-                    level="error",
-                    message=f"The automatic restart could not start the server: {exc}",
-                )
-            )
-            if self.state == ServerState.RESTART_PENDING:
-                await self._set_state(
-                    ServerState.CRASHED, "Automatic restart failed", level="error"
-                )
-            raise
-        log.info("restart_started actor=%s forced=%s", actor, forced)
-        await self.bus.publish(
-            Event(
-                type="restart_started",
-                level="info",
-                message="Starting the server after the crash",
-                data={"actor": actor, "forced": forced},
-            )
-        )
-        self._recovery_task = asyncio.create_task(self._announce_recovery(), name="mc-recovery")
-        return result
-
-    async def _announce_recovery(self) -> None:
-        # "Recovered" only once startup has actually completed.
-        if await self.wait_online():
-            await self.bus.publish(
-                Event(
-                    type="server_recovered",
-                    message="Server recovered after a crash",
-                    level="success",
-                    data={"startup_seconds": self.startup_seconds},
-                )
-            )
-
-    def _pending_or_raise(self) -> None:
-        if self.state != ServerState.RESTART_PENDING:
-            raise ServerError(
-                f"No automatic restart is pending (the server is {self.state.value.lower()})."
-            )
-        task = self._restart_task
-        if task and not task.done() and not self._restart_sleeping:
-            # The countdown already reached zero and the start is under way.
-            # Interrupting it now could leave a half-launched process.
-            raise ServerError("The automatic restart is already starting the server.")
-
-    async def restart_now(self, actor: str = "system") -> dict[str, Any]:
-        """Skip the rest of the countdown and start immediately."""
-        self._pending_or_raise()
-        task = self._restart_task
-        if task and not task.done() and task is not asyncio.current_task():
-            task.cancel()
-        log.info("restart_forced actor=%s", actor)
-        await self.bus.publish(
-            Event(type="restart_forced", level="info", message=f"Restart now requested by {actor}")
-        )
-        return await self._run_pending_restart(actor, forced=True)
-
-    async def cancel_pending_restart(self, actor: str = "system") -> dict[str, Any]:
-        """Stop the countdown. The server stays stopped."""
-        self._pending_or_raise()
-        task = self._restart_task
-        if task and not task.done():
-            task.cancel()
-        self.restart_at = None
-        self.restart_delay = None
-        self.auto_restart_cancelled = True
-        await self._set_state(ServerState.CRASHED, f"Automatic restart cancelled by {actor}")
-        log.info("restart_cancelled actor=%s", actor)
-        await self.bus.publish(
-            Event(
-                type="restart_cancelled",
-                level="info",
-                message="Automatic restart cancelled. The server will stay stopped.",
-            )
-        )
-        return {"cancelled": True}
-
-    def clear_crash_block(self) -> None:
-        self._crash_times.clear()
-        self.auto_restart_blocked = False
-        self.auto_restart_block_reason = None
-        self.remember()
+            self.restarts.task = asyncio.create_task(self.restarts.after_crash())
 
     # ------------------------------------------------------------------
     # console commands
@@ -1446,4 +975,4 @@ class MinecraftServer:
     async def shutdown(self) -> None:
         """Called when the agent itself stops, after agent/downtime.py has
         stopped Minecraft (a server it couldn't stop is left running)."""
-        await stop_tasks(self._reader_task, self._waiter_task, self._restart_task, self._slow_task)
+        await stop_tasks(self._reader_task, self._waiter_task, self.restarts.task, self._slow_task)

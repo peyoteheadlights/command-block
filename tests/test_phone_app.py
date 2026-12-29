@@ -350,7 +350,7 @@ def test_signing_out_forgets_the_phone(multi_client, owner, google, how):
         [entry] = [s for s in sessions if s["label"] == "Pixel"]
         multi_client.delete(f"/api/sessions/{entry['id']}", headers=owner)
     else:
-        core.auth.revoke_all()
+        core.auth.sessions.revoke_all()
     assert core.db.query("SELECT * FROM app_phones") == []
     google["calls"].clear()
     send(core, crash())

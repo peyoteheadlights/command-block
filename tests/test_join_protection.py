@@ -22,9 +22,14 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from agent import joinguard
+from agent import joining
 from agent.core import AgentCore
-from agent.joinguard import PRESETS, Listener, Rules, address_key, proxy_addon
+from agent.joining import PRESETS, address_key
+from agent.joining.guard import WORDS
+from agent.joining.listener import Listener
+from agent.joining.packets import PROXY_V2
+from agent.joining.rules import LOGIN_EVERY, Rules
+from agent.joining.server import proxy_addon
 from agent.main import create_app
 from agent.minecraft.state import ServerState
 from agent.security.auth import hash_password
@@ -121,7 +126,7 @@ class Hub:
         self.failed: list[str] = []
 
     def words(self, key, **values):
-        return joinguard.WORDS[key].format(**values)
+        return WORDS[key].format(**values)
 
     def wake(self, server_id):
         self.woken.append(server_id)
@@ -190,7 +195,7 @@ def test_the_real_address_goes_in_a_proxy_header_only_when_the_server_reads_it(g
 
 
 def test_bytes_that_arent_minecraft_are_closed_and_counted(game, monkeypatch):
-    monkeypatch.setattr(joinguard, "HANDSHAKE_SECONDS", 0.3)
+    monkeypatch.setattr(joining.listener, "HANDSHAKE_SECONDS", 0.3)
 
     async def go():
         guard = await guard_for(game)
@@ -211,7 +216,7 @@ def test_bytes_that_arent_minecraft_are_closed_and_counted(game, monkeypatch):
 
 
 def test_a_slow_hello_is_cut_off(game, monkeypatch):
-    monkeypatch.setattr(joinguard, "HANDSHAKE_SECONDS", 0.3)
+    monkeypatch.setattr(joining.listener, "HANDSHAKE_SECONDS", 0.3)
 
     async def go():
         guard = await guard_for(game)
@@ -280,7 +285,7 @@ def test_one_login_every_4_seconds_per_address(game):
 
     first, second, third = run(go())
     assert first[0] == "in" and third[0] == "in"
-    assert second == ("out", joinguard.WORDS["join.too_fast"])
+    assert second == ("out", WORDS["join.too_fast"])
 
 
 def test_too_many_pings_a_second_count_as_a_break(game):
@@ -357,7 +362,7 @@ def test_the_two_sizes_are_the_agreed_numbers():
         "small": {"connections": 3, "new_names": 15, "pings": 10, "slow_rate": 10},
         "big": {"connections": 6, "new_names": 60, "pings": 30, "slow_rate": 60},
     }
-    assert (joinguard.LOGIN_EVERY, joinguard.HANDSHAKE_SECONDS) == (4.0, 5.0)
+    assert (LOGIN_EVERY, joining.listener.HANDSHAKE_SECONDS) == (4.0, 5.0)
 
 
 def test_home_network_and_tailscale_only():
@@ -449,7 +454,7 @@ def test_a_place_in_line_is_kept_2_minutes_by_name_and_address():
 
 
 def test_the_queue_holds_a_player_then_lets_them_in(game, monkeypatch):
-    monkeypatch.setattr(joinguard, "HOLD_SECONDS", 3.0)
+    monkeypatch.setattr(joining.listener, "HOLD_SECONDS", 3.0)
 
     async def go():
         guard = await guard_for(game)
@@ -470,7 +475,7 @@ def test_the_queue_holds_a_player_then_lets_them_in(game, monkeypatch):
 
 
 def test_a_long_wait_says_the_place_in_line(game, monkeypatch):
-    monkeypatch.setattr(joinguard, "HOLD_SECONDS", 1.0)
+    monkeypatch.setattr(joining.listener, "HOLD_SECONDS", 1.0)
 
     async def go():
         guard = await guard_for(game)
@@ -485,13 +490,13 @@ def test_a_long_wait_says_the_place_in_line(game, monkeypatch):
 
     first, second = run(go())
     assert first[0] == "in"
-    assert second == ("out", joinguard.WORDS["join.in_line"].format(place=1))
+    assert second == ("out", WORDS["join.in_line"].format(place=1))
 
 
 # ------------------------------------------------------------ playit
 def proxy_v2(host: str, port: int) -> bytes:
     body = socket.inet_aton(host) + socket.inet_aton("127.0.0.1") + struct.pack("!HH", port, 25565)
-    return joinguard.PROXY_V2 + bytes([0x21, 0x11]) + struct.pack("!H", len(body)) + body
+    return PROXY_V2 + bytes([0x21, 0x11]) + struct.pack("!H", len(body)) + body
 
 
 def test_a_proxy_header_from_this_pc_gives_the_real_address(game):
@@ -541,7 +546,7 @@ def test_this_pc_without_a_header_skips_per_address_limits(game):
 def test_a_slept_server_says_so_and_a_login_wakes_it(game):
     async def go():
         guard = await guard_for(game, mode="asleep")
-        guard.asleep_words = joinguard.WORDS["join.asleep"]
+        guard.asleep_words = WORDS["join.asleep"]
         try:
             status = await ping(guard.port)
             got = await join(guard.port, "Steve")
@@ -553,7 +558,7 @@ def test_a_slept_server_says_so_and_a_login_wakes_it(game):
     assert status["description"]["text"] == "Asleep, join to start it"
     assert status["commandblock"] == {"asleep": True}, "the Companion's join button reads it"
     assert status["players"]["online"] == 0 and status["version"]["protocol"] == 767
-    assert got == ("out", joinguard.WORDS["join.starting"])
+    assert got == ("out", WORDS["join.starting"])
     assert guard.hub.woken == ["s"] and game.seen == []
 
 
@@ -617,8 +622,8 @@ def test_proxy_add_ons_are_offered_for_their_types():
 def agent(tmp_path, monkeypatch):
     """The real agent with two fake servers. survival is Fabric (the fake
     server listens when started with --port)."""
-    monkeypatch.setattr(joinguard, "RAW_COMMAND_OK", True)
-    monkeypatch.setattr(joinguard, "SUPERVISE_SECONDS", 0.2)
+    monkeypatch.setattr(joining.server, "RAW_COMMAND_OK", True)
+    monkeypatch.setattr(joining.guard, "SUPERVISE_SECONDS", 0.2)
     config = build_multi_config(
         tmp_path,
         servers=[("survival", "Survival", free_port()), ("creative", "Creative", free_port())],
@@ -754,7 +759,7 @@ def test_start_when_someone_joins_wakes_a_slept_server_once(agent):
     status = asyncio.run(ping(public))
     assert status["description"]["text"] == "Asleep, join to start it"
     first = asyncio.run(join(public, "Steve"))
-    assert first == ("out", joinguard.WORDS["join.starting"])
+    assert first == ("out", WORDS["join.starting"])
     try:  # a second friend while it starts: the message, or the port is already the server's
         asyncio.run(join(public, "Alex", src="127.0.0.3"))
     except OSError:
@@ -847,16 +852,18 @@ def test_blocks_made_by_the_guard_and_the_owner_at_once_are_all_kept(agent):
 
 def test_size_follows_who_its_for_and_the_owners_pick(agent):
     ctx = ctx_of(agent)
-    assert joinguard.size(ctx) == "small"
+    assert joining.server.size(ctx) == "small"
     ctx.config.set("server.played_by", "community")
-    assert joinguard.size(ctx) == "big"
+    assert joining.server.size(ctx) == "big"
     ctx.config.set("server.played_by", "friends")
     ctx.db.set_setting("join_peak", {"count": 20, "at": time.time()})
-    assert joinguard.size(ctx) == "big"
+    assert joining.server.size(ctx) == "big"
     ctx.db.set_setting("join_peak", {"count": 20, "at": time.time() - 31 * 86400})
-    assert joinguard.size(ctx) == "small"
+    assert joining.server.size(ctx) == "small"
     settings(agent, **{"server.join_size": "big", "server.join_limits": {"pings": 50}})
-    assert joinguard.limits(ctx)["pings"] == 50 and joinguard.limits(ctx)["connections"] == 6
+    assert (
+        joining.server.limits(ctx)["pings"] == 50 and joining.server.limits(ctx)["connections"] == 6
+    )
     response = agent.put(f"{BASE}/settings", json={"updates": {"server.join_size": "huge"}})
     assert response.json()["rejected"]
     response = agent.put(

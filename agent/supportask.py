@@ -8,7 +8,7 @@ pruned; with no start measured, the card never shows (house rule 1).
 It waits while anything is wrong: a server still being set up (its getting
 started card is showing), a crash or another problem in Recommendations, a
 newest backup that didn't check out, or an alert the owner hasn't read
-(the bell's read marker, AuthManager.alerts_read).
+(the bell's read marker, the account's preferences).
 Pressing either button hides it for good, on every device. Owner only; the
 route's permission keeps it from moderators.
 """
@@ -75,7 +75,7 @@ def something_wrong(core: AgentCore) -> bool:
         shown = recommendations.visible(ctx.db, found, save=False)["recommendations"]
         if any(r["id"] in PROBLEMS for r in shown):
             return True
-    read = core.auth.alerts_read(core.config.admin_username)
+    read = core.auth.preferences.alerts_read(core.config.admin_username)
     unread = core.db.query_one("SELECT 1 FROM app_alerts WHERE id > ? LIMIT 1", (read,))
     return unread is not None
 

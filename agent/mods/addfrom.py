@@ -1,7 +1,7 @@
 """Add from a file or a link: an add-on the owner already has, or one on a
 GitHub release page.
 
-A file is read before anything is written (ModManager.install_local_file):
+A file is read before anything is written (ModInstaller.install_local_file):
 a mod, a plugin or a datapack, checked against the server's type and the
 safety notes' list of known bad files. A jar is looked up by its hash on
 Modrinth and Hangar first, and on CurseForge by its fingerprint (a jar
@@ -31,7 +31,7 @@ from ..safechange import SafeChange, run_safe_change
 from ..security.auth import AuthError
 from . import github, live
 from .curseforge import MALWARE, fingerprint
-from .manager import LIVE, OWN_JAR_NEEDED, ModError, is_datapack
+from .rules import LIVE, OWN_JAR_NEEDED, ModError, is_datapack
 from .sources import SourceError
 from .updateall import folder_in_server
 
@@ -107,12 +107,16 @@ async def add_file(
         elif not confirm:
             # Read and checked like any add (wrong kind, known bad, already
             # there), then stopped before anything is written: it asks first.
-            await mods.install_local_file(filename, data, user, ask_first=True)
-    folder = folder_in_server(ctx, mods.datapacks_dir if datapack else ctx.config.mods_dir)
+            await mods.installer.install_local_file(filename, data, user, ask_first=True)
+    folder = folder_in_server(
+        ctx, mods.installer.datapacks_dir if datapack else ctx.config.mods_dir
+    )
     title = f"Add {filename}"
 
     async def place() -> dict[str, Any]:
-        return await mods.install_local_file(filename, data, user, source=source, version=version)
+        return await mods.installer.install_local_file(
+            filename, data, user, source=source, version=version
+        )
 
     async def change(job: JobHandle | None) -> dict[str, Any]:
         if running_datapack:

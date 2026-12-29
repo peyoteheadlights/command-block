@@ -6,7 +6,7 @@ folder" names a folder (a plugin's build/libs, say); each time the server
 starts, the jars in it are copied into the server's mods or plugins folder.
 Nothing in the folder is ever run, and each jar gets the same checks as an
 add-on added from a file: the size cap, the safety notes' known bad list,
-and the right kind for this server (agent/mods/manager.py).
+and the right kind for this server (agent/mods/rules.py).
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 
 from .config import PROJECT_ROOT
 from .mods.jarinfo import read_mod_jar
-from .mods.manager import MAX_FILE_BYTES, ModError, refuse_known_bad
+from .mods.rules import MAX_FILE_BYTES, ModError, refuse_known_bad
 from .security.paths import PathSafetyError, assert_not_symlink, is_inside, system_folders
 
 if TYPE_CHECKING:
@@ -91,11 +91,11 @@ def copy_builds(ctx: ServerContext) -> list[str]:
         part = target_dir / f".{jar.name}.part"
         part.write_bytes(data)
         try:
-            mods._check_loader(read_mod_jar(part))
+            mods.check_loader(read_mod_jar(part))
             os.replace(part, target)
         finally:
             part.unlink(missing_ok=True)
         copied.append(jar.name)
     if copied:
-        mods._cache = None
+        mods.forget_scan()
     return copied

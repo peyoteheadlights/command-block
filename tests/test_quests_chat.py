@@ -10,10 +10,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent import quests
 from agent.database import db as dbmodule
 from agent.database.db import Database
 from agent.minecraft.playeractions import PlayerActions
+from agent.quests import rules
 from tests.conftest import build_bedrock_config, build_config
 from tests.fake_discord import wait_for
 from tests.test_discord import console, core_of, online, signed_in
@@ -24,7 +24,7 @@ from tests.test_discord_quests import lines, make, rewards
 @pytest.fixture
 def agent(tmp_path, monkeypatch):
     monkeypatch.delenv("MCSC_DISCORD_BOT_TOKEN", raising=False)
-    monkeypatch.setattr(quests, "CHAT_EVERY", 0)
+    monkeypatch.setattr(rules, "CHAT_EVERY", 0)
     client = signed_in(build_config(tmp_path), monkeypatch)
     yield client
     client.__exit__(None, None, None)
@@ -40,7 +40,7 @@ def joined(agent, *players):
 
 
 def say(agent, ctx, name, words):
-    call(agent, core_of(agent).quests.heard, ctx, name, words)
+    call(agent, core_of(agent).quests.chat.heard, ctx, name, words)
 
 
 def told(ctx, name):
@@ -161,7 +161,7 @@ def test_only_the_speakers_own_known_commands_do_anything(agent):
 
 
 def test_chat_commands_are_rate_limited_per_player(agent, monkeypatch):
-    monkeypatch.setattr(quests, "CHAT_EVERY", 60)
+    monkeypatch.setattr(rules, "CHAT_EVERY", 60)
     ctx = joined(agent, ("Alex", ALEX), ("Bob", ALT))
     for _ in range(3):
         say(agent, ctx, "Alex", "!quests")
@@ -198,7 +198,7 @@ def test_bedrock_whispers_use_bedrock_tellraw(agent):
 
 def test_a_bedrock_reward_the_server_doesnt_confirm_stays_sent(tmp_path, monkeypatch):
     monkeypatch.delenv("MCSC_DISCORD_BOT_TOKEN", raising=False)
-    monkeypatch.setattr(quests, "WAIT", 0)
+    monkeypatch.setattr(rules, "WAIT", 0)
     client = signed_in(build_bedrock_config(tmp_path), monkeypatch)
     try:
         core = core_of(client)
@@ -222,8 +222,8 @@ def test_a_bedrock_reward_the_server_doesnt_confirm_stays_sent(tmp_path, monkeyp
         quest = core.quests.get("bedrock", answer.json()["quests"][-1]["id"])
 
         async def finish():
-            await core.quests._row(quest, ctx, uuid, "once")
-            await core.quests.finish(quest, ctx, uuid, "once")
+            await core.quests.progress.row(quest, ctx, uuid, "once")
+            await core.quests.rewards.finish(quest, ctx, uuid, "once")
 
         call(client, finish)
         wait_for(lambda: rewards(core, "sent"))

@@ -23,7 +23,7 @@ import pytest
 from agent import downloads, notes, savedlists, signing
 from agent.core import AgentCore
 from agent.minecraft import java
-from agent.mods.manager import ModError
+from agent.mods.rules import ModError
 from agent.servertypes import versions as versions_module
 
 from .conftest import build_multi_config
@@ -189,20 +189,20 @@ async def test_update_checks_use_modrinths_saved_list_and_never_call_it_up_to_da
         return httpx.Response(200, json=up["answer"])
 
     manager.modrinth = modrinth_with_transport(config, handler)
-    first = await manager.update_plan()
+    first = await manager.updates.update_plan()
     assert [u["latest_version"] for u in first["updates"]] == ["2.0"]
     assert first["updates"][0]["saved"] is None
 
     up["down"] = True
-    saved = await manager.update_plan()
+    saved = await manager.updates.update_plan()
     assert [u["latest_version"] for u in saved["updates"]] == ["2.0"]
     assert saved["updates"][0]["saved"].endswith("couldn't reach Modrinth.")
 
     # A saved list showing nothing newer is "not checked", never "up to date".
     up.update(down=False, answer=modrinth_answer("1.0"))
-    await manager.update_plan()
+    await manager.updates.update_plan()
     up["down"] = True
-    plan = await manager.update_plan()
+    plan = await manager.updates.update_plan()
     assert plan["updates"] == []
     assert "couldn't reach Modrinth" in plan["unchecked"][0]["reason"]
 
@@ -216,8 +216,8 @@ async def test_picking_a_version_reads_the_java_mojang_asks_for(core):
     ctx = core.servers["survival"]
     ctx.server.java_info = java.JavaInfo(version_major=21)
     ctx.server.mc_version = MC
-    assert ctx.server.java_compatibility()["verdict"] == "incompatible"
-    assert ctx.server.java_compatibility()["required"] == 22
+    assert ctx.server.launch.java_compatibility()["verdict"] == "incompatible"
+    assert ctx.server.launch.java_compatibility()["required"] == 22
 
 
 async def test_snapshots_get_their_java_from_mojang(core):
@@ -509,9 +509,9 @@ async def test_a_known_bad_file_is_refused_and_one_already_there_is_flagged(
     serve_notes(net, monkeypatch, *signed(body, key))
     await core.notes.check_now()
     with pytest.raises(ModError, match="known bad files"):
-        await ctx.mods.install_local_file("bad2.jar", bad_bytes, user="owner")
+        await ctx.mods.installer.install_local_file("bad2.jar", bad_bytes, user="owner")
     assert not (ctx.config.mods_dir / "bad2.jar").exists()
-    await ctx.mods.install_local_file(
+    await ctx.mods.installer.install_local_file(
         "fine.jar", good.read_bytes(), user="owner", allow_replace=True
     )
     found = {r.id: r for r in recommendations.evaluate(recommendations.gather(ctx))}

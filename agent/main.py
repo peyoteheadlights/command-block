@@ -38,7 +38,7 @@ from .api.routes import router
 from .api.ws import ws_router
 from .config import Config
 from .core import AgentCore
-from .datafolder import MoveResult, apply_at_startup, use_data_in_use
+from .datafolder import MovePlan, MoveResult, apply_at_startup, use_data_in_use
 from .diagnostics import run_diagnostics
 from .events import Event
 from .logging_setup import setup_logging
@@ -505,7 +505,65 @@ def main(argv: list[str] | None = None) -> int:
     return code
 
 
-def _main(argv: list[str] | None = None) -> int:  # noqa: C901
+def _use_new_data_folder(config: Config) -> MoveResult | None:
+    """Before anything creates folders in the new data folder or reads the
+    certificate: an old <server>/mcsc-data is copied there once."""
+    data_move = apply_at_startup(config)
+    if data_move is not None:
+        startup_diag.record(
+            "data_folder_moved" if data_move.ok else "data_folder_not_moved",
+            ok=data_move.ok,
+            detail=data_move.message,
+            source=str(data_move.source),
+            target=str(data_move.target),
+            warnings=data_move.warnings,
+        )
+    lock_down_data_folder(config, startup_diag)
+    return data_move
+
+
+def _print_check(config: Config, args: argparse.Namespace, data_plan: MovePlan | None) -> int:
+    """The --check report. Returns the exit code: 1 when something failed."""
+    report = run_diagnostics(config, deep=args.deep, data_plan=data_plan)
+    if args.json:
+        import json
+
+        print(json.dumps(report.to_dict(), indent=2))
+    else:
+        print(report.render())
+    return 0 if not report.failures else 1
+
+
+def _https_files(config: Config, host: str, port: int) -> tuple[str, str] | None:
+    """The certificate and key to serve with, or None for plain HTTP, which
+    only this PC itself may use. Raises TLSConfigError with what to tell the
+    person when the agent can't start."""
+    if config.tls_enabled:
+        try:
+            ssl_files = resolve_tls(config)
+        except TLSConfigError as exc:
+            log.error("HTTPS cannot start: %s", exc)
+            startup_diag.record("tls_failed", error=str(exc))
+            raise TLSConfigError(f"HTTPS cannot start:\n{exc}") from exc
+        if ssl_files:
+            startup_diag.record("tls_ready", certificate=ssl_files[0])
+        return ssl_files
+    if host not in LOOPBACK:
+        log.error(
+            "Refusing to serve plain HTTP on %s. Credentials would cross the network "
+            "unencrypted. Enable tls.enabled, or bind to 127.0.0.1.",
+            host,
+        )
+        raise TLSConfigError(
+            f"Refusing to serve plain HTTP on {host}.\n"
+            "HTTP is only allowed on 127.0.0.1. Enable TLS in config.yaml "
+            "(tls.enabled: true) and run: python -m installer.make_certs"
+        )
+    log.warning("TLS is disabled. Serving plain HTTP on %s:%s (loopback only).", host, port)
+    return None
+
+
+def _main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         config = Config.load(args.config, args.env)
@@ -540,33 +598,14 @@ def _main(argv: list[str] | None = None) -> int:  # noqa: C901
         # the new one before the agent has copied the old one there.
         data_plan = use_data_in_use(config)
     else:
-        # Before anything creates folders in the new data folder or reads the
-        # certificate: an old <server>/mcsc-data is copied there once.
-        data_move = apply_at_startup(config)
-        if data_move is not None:
-            startup_diag.record(
-                "data_folder_moved" if data_move.ok else "data_folder_not_moved",
-                ok=data_move.ok,
-                detail=data_move.message,
-                source=str(data_move.source),
-                target=str(data_move.target),
-                warnings=data_move.warnings,
-            )
-        lock_down_data_folder(config, startup_diag)
+        data_move = _use_new_data_folder(config)
     config.ensure_dirs()
 
     host = config.network.host
     port = config.network.port
 
     if args.check:
-        report = run_diagnostics(config, deep=args.deep, data_plan=data_plan)
-        if args.json:
-            import json
-
-            print(json.dumps(report.to_dict(), indent=2))
-        else:
-            print(report.render())
-        return 0 if not report.failures else 1
+        return _print_check(config, args, data_plan)
 
     setup_logging(config.log_dir, level=config.logging.level)
     if data_move is not None:
@@ -580,32 +619,11 @@ def _main(argv: list[str] | None = None) -> int:  # noqa: C901
             "refused. Run: python -m installer.make_secrets"
         )
 
-    ssl_files = None
-    if config.tls_enabled:
-        try:
-            ssl_files = resolve_tls(config)
-        except TLSConfigError as exc:
-            log.error("HTTPS cannot start: %s", exc)
-            startup_diag.record("tls_failed", error=str(exc))
-            print(f"\nHTTPS cannot start:\n{exc}\n", file=sys.stderr)
-            return 2
-        if ssl_files:
-            startup_diag.record("tls_ready", certificate=ssl_files[0])
-    else:
-        if host not in LOOPBACK:
-            log.error(
-                "Refusing to serve plain HTTP on %s. Credentials would cross the network "
-                "unencrypted. Enable tls.enabled, or bind to 127.0.0.1.",
-                host,
-            )
-            print(
-                f"\nRefusing to serve plain HTTP on {host}.\n"
-                "HTTP is only allowed on 127.0.0.1. Enable TLS in config.yaml "
-                "(tls.enabled: true) and run: python -m installer.make_certs\n",
-                file=sys.stderr,
-            )
-            return 2
-        log.warning("TLS is disabled. Serving plain HTTP on %s:%s (loopback only).", host, port)
+    try:
+        ssl_files = _https_files(config, host, port)
+    except TLSConfigError as exc:
+        print(f"\n{exc}\n", file=sys.stderr)
+        return 2
 
     if host in ("0.0.0.0", "::"):
         log.warning(

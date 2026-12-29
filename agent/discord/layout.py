@@ -16,11 +16,13 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections.abc import Iterable
 from typing import Any
 
+from ..database.db import Database
 from ..security import permissions as P
 from ..security.auth import Access, Principal
-from .client import DiscordError
+from .client import DiscordError, Rest
 
 log = logging.getLogger(__name__)
 
@@ -109,7 +111,7 @@ def invite_url(application_id: str) -> str:
 
 
 # -- what's saved -----------------------------------------------------------
-def channels(db, guild_id: str) -> list[dict[str, Any]]:
+def channels(db: Database, guild_id: str) -> list[dict[str, Any]]:
     return db.query(
         "SELECT kind, server_id, channel_id FROM discord_channels WHERE guild_id = ? "
         "ORDER BY kind, server_id",
@@ -117,7 +119,7 @@ def channels(db, guild_id: str) -> list[dict[str, Any]]:
     )
 
 
-def tie(db, guild_id: str, kind: str, server_id: str, channel_id: str | None) -> None:
+def tie(db: Database, guild_id: str, kind: str, server_id: str, channel_id: str | None) -> None:
     if channel_id:
         db.execute(
             "INSERT INTO discord_channels (guild_id, kind, server_id, channel_id) VALUES (?, ?, ?, ?) "
@@ -131,7 +133,7 @@ def tie(db, guild_id: str, kind: str, server_id: str, channel_id: str | None) ->
         )
 
 
-def servers_of(db, guild_id: str) -> list[str]:
+def servers_of(db: Database, guild_id: str) -> list[str]:
     """The Minecraft servers a Discord server is for: the ones with a
     channel of their own there."""
     rows = db.query(
@@ -141,7 +143,7 @@ def servers_of(db, guild_id: str) -> list[str]:
     return sorted(r["server_id"] for r in rows)
 
 
-def server_of_channel(db, guild_id: str, channel_id: str) -> str | None:
+def server_of_channel(db: Database, guild_id: str, channel_id: str) -> str | None:
     row = db.query_one(
         "SELECT server_id FROM discord_channels WHERE guild_id = ? AND channel_id = ? "
         "AND server_id != '' LIMIT 1",
@@ -150,7 +152,7 @@ def server_of_channel(db, guild_id: str, channel_id: str) -> str | None:
     return row["server_id"] if row else None
 
 
-def shared_channel(db, guild_id: str, kind: str) -> str | None:
+def shared_channel(db: Database, guild_id: str, kind: str) -> str | None:
     """The channel of a kind shared by the Discord server's Minecraft servers."""
     row = db.query_one(
         "SELECT channel_id FROM discord_channels WHERE guild_id = ? AND kind = ? AND server_id = ''",
@@ -159,13 +161,13 @@ def shared_channel(db, guild_id: str, kind: str) -> str | None:
     return row["channel_id"] if row else None
 
 
-def levels_channel(db, guild_id: str) -> str | None:
+def levels_channel(db: Database, guild_id: str) -> str | None:
     """Where level-ups and the leaderboard go: #levels, or #quests on a
     Discord server set up before #levels was made."""
     return shared_channel(db, guild_id, "levels") or shared_channel(db, guild_id, "quests")
 
 
-def alert_channels(db, server_id: str, guild_ids) -> list[str]:
+def alert_channels(db: Database, server_id: str, guild_ids: Iterable[str]) -> list[str]:
     """Where a server's alerts go: in each Discord server it's tied to, its
     own alerts channel, else the shared one."""
     rows = db.query(
@@ -184,12 +186,12 @@ def alert_channels(db, server_id: str, guild_ids) -> list[str]:
 ADDRESSES_KEY = "discord_addresses"
 
 
-def addresses(db) -> dict[str, str]:
+def addresses(db: Database) -> dict[str, str]:
     """The address the owner typed for each server, for /ip and the status message."""
     return db.get_setting(ADDRESSES_KEY, {}) or {}
 
 
-def set_address(db, server_id: str, address: str | None) -> None:
+def set_address(db: Database, server_id: str, address: str | None) -> None:
     saved = addresses(db)
     if address:
         saved[server_id] = address
@@ -198,12 +200,12 @@ def set_address(db, server_id: str, address: str | None) -> None:
     db.set_setting(ADDRESSES_KEY, saved)
 
 
-def our_roles(db, guild_id: str) -> dict[str, str]:
+def our_roles(db: Database, guild_id: str) -> dict[str, str]:
     rows = db.query("SELECT kind, role_id FROM discord_roles WHERE guild_id = ?", (guild_id,))
     return {r["kind"]: r["role_id"] for r in rows}
 
 
-def consoles(db, guild_ids) -> dict[str, list[str]]:
+def consoles(db: Database, guild_ids: Iterable[str]) -> dict[str, list[str]]:
     """Each server's console channels in these Discord servers."""
     out: dict[str, list[str]] = {}
     for row in db.query(
@@ -217,7 +219,7 @@ def consoles(db, guild_ids) -> dict[str, list[str]]:
 OPTIONS_KEY = "discord_guild_options"  # guild id -> its options
 
 
-def guild_options(db, guild_id: str) -> dict[str, Any]:
+def guild_options(db: Database, guild_id: str) -> dict[str, Any]:
     """remove_on_leave: take someone off the whitelist when they leave;
     reminders: an event's reminder as a "ping" in the events channel or a
     "private" message to each member going."""
@@ -225,7 +227,7 @@ def guild_options(db, guild_id: str) -> dict[str, Any]:
     return {"remove_on_leave": False, "reminders": "ping", **saved}
 
 
-def set_guild_options(db, guild_id: str, **changes: Any) -> dict[str, Any]:
+def set_guild_options(db: Database, guild_id: str, **changes: Any) -> dict[str, Any]:
     everything = db.get_setting(OPTIONS_KEY, {}) or {}
     everything[guild_id] = {**guild_options(db, guild_id), **changes}
     db.set_setting(OPTIONS_KEY, everything)
@@ -236,7 +238,7 @@ def set_guild_options(db, guild_id: str, **changes: Any) -> dict[str, Any]:
 LEVELS_KEY = "discord_levels"  # guild id -> its Level settings
 
 
-def level_roles(db, guild_id: str) -> list[tuple[int, str]]:
+def level_roles(db: Database, guild_id: str) -> list[tuple[int, str]]:
     """(Level, role id) for each Level role, lowest first."""
     rows = db.query(
         "SELECT kind, role_id FROM discord_roles WHERE guild_id = ? AND kind GLOB 'level_*'",
@@ -250,7 +252,7 @@ def role_for(level: int, roles: list[tuple[int, str]]) -> str | None:
     return next((rid for at, rid in reversed(roles) if level >= at), None)
 
 
-def store_roles(db, guild_id: str) -> dict[str, str]:
+def store_roles(db: Database, guild_id: str) -> dict[str, str]:
     """Store rank id (agent/store.py) -> the Discord role that goes with it."""
     rows = db.query(
         "SELECT kind, role_id FROM discord_roles WHERE guild_id = ? AND kind GLOB 'store_*'",
@@ -259,7 +261,7 @@ def store_roles(db, guild_id: str) -> dict[str, str]:
     return {r["kind"].split("_", 1)[1]: r["role_id"] for r in rows}
 
 
-def set_store_roles(db, guild_id: str, pairs: dict[str, str]) -> None:
+def set_store_roles(db: Database, guild_id: str, pairs: dict[str, str]) -> None:
     """Replace the Store rank roles (already checked with level_role_refused).
     A role that stops being one is taken back by the next sync."""
     db.execute("DELETE FROM discord_roles WHERE guild_id = ? AND kind GLOB 'store_*'", (guild_id,))
@@ -270,14 +272,14 @@ def set_store_roles(db, guild_id: str, pairs: dict[str, str]) -> None:
         )
 
 
-def level_settings(db, guild_id: str) -> dict[str, Any]:
+def level_settings(db: Database, guild_id: str) -> dict[str, Any]:
     """announce: post level-ups; leaderboard_day: 0 (Monday) to 6, or None
     for no weekly leaderboard; custom: the owner changed the Level roles."""
     saved = (db.get_setting(LEVELS_KEY, {}) or {}).get(guild_id) or {}
     return {"announce": True, "leaderboard_day": None, "custom": False, **saved}
 
 
-def set_level_settings(db, guild_id: str, **changes: Any) -> dict[str, Any]:
+def set_level_settings(db: Database, guild_id: str, **changes: Any) -> dict[str, Any]:
     everything = db.get_setting(LEVELS_KEY, {}) or {}
     everything[guild_id] = {**level_settings(db, guild_id), **changes}
     db.set_setting(LEVELS_KEY, everything)
@@ -299,7 +301,7 @@ def level_role_refused(
     return None
 
 
-def set_level_roles(db, guild_id: str, roles: list[tuple[int, str]]) -> None:
+def set_level_roles(db: Database, guild_id: str, roles: list[tuple[int, str]]) -> None:
     """Replace the Level roles (already checked with level_role_refused).
     Roles that stop being Level roles are "retired": the next time
     everyone's roles are set, members lose them."""
@@ -318,7 +320,7 @@ def set_level_roles(db, guild_id: str, roles: list[tuple[int, str]]) -> None:
     set_level_settings(db, guild_id, custom=True, retired=sorted(retired - keep))
 
 
-def grants(db, guild_id: str) -> dict[str, dict[str, list[str]]]:
+def grants(db: Database, guild_id: str) -> dict[str, dict[str, list[str]]]:
     """role id -> server id -> permissions."""
     out: dict[str, dict[str, list[str]]] = {}
     for row in db.query(
@@ -329,7 +331,9 @@ def grants(db, guild_id: str) -> dict[str, dict[str, list[str]]]:
     return out
 
 
-def set_grant(db, guild_id: str, role_id: str, role_name: str, server_id: str, wanted) -> list[str]:
+def set_grant(
+    db: Database, guild_id: str, role_id: str, role_name: str, server_id: str, wanted: Iterable[str]
+) -> list[str]:
     """Save what a Discord role may do on a server, made whole like a
     moderator's (permissions.grant refuses anything not per-server, so
     nothing owner-only). An empty set removes the grant."""
@@ -349,7 +353,7 @@ def set_grant(db, guild_id: str, role_id: str, role_name: str, server_id: str, w
     return granted
 
 
-def member_principal(db, guild_id: str, user: dict, role_ids: list[str]) -> Principal:
+def member_principal(db: Database, guild_id: str, user: dict, role_ids: list[str]) -> Principal:
     """A Discord member as a sign-in. Everyone in a Discord server sees the
     Minecraft servers it's for (the self-service commands); their Discord
     roles' grants add the rest. @everyone's role id is the guild's id."""
@@ -409,7 +413,9 @@ def top_position(roles: list[dict], role_ids: list[str]) -> int:
     return max((r.get("position", 0) for r in roles if r["id"] in role_ids), default=0)
 
 
-async def inspect(rest, db, guild_id: str, bot_id: str, names: dict[str, str]) -> dict[str, Any]:
+async def inspect(
+    rest: Rest, db: Database, guild_id: str, bot_id: str, names: dict[str, str]
+) -> dict[str, Any]:
     """Read the Discord server and check what the bot needs there. Each
     problem names exactly what to fix; ``names`` is server id -> name."""
     roles = await rest.request("GET", f"/guilds/{guild_id}/roles")
@@ -484,7 +490,7 @@ async def inspect(rest, db, guild_id: str, bot_id: str, names: dict[str, str]) -
     }
 
 
-async def keep_slowmode(rest, channel: dict) -> bool:
+async def keep_slowmode(rest: Rest, channel: dict) -> bool:
     """Slowmode back on a chat channel where it's off or lower. True when
     it had to be set."""
     if int(channel.get("rate_limit_per_user") or 0) >= SLOWMODE:
@@ -499,7 +505,9 @@ def slug(name: str, fallback: str) -> str:
     return out[:80] or fallback
 
 
-async def set_up(rest, db, guild_id: str, servers: dict[str, str]) -> dict[str, Any]:
+async def set_up(
+    rest: Rest, db: Database, guild_id: str, servers: dict[str, str]
+) -> dict[str, Any]:
     """Create what's missing for these Minecraft servers (id -> name): the
     category, the shared channels, each server's own channels and the
     Discord roles. Returns what it made."""

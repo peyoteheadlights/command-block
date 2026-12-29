@@ -30,7 +30,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from .backups.manager import BackupManager
+    from .backups import BackupManager
 
 
 # ``undone`` while Undo or Redo of the row runs.

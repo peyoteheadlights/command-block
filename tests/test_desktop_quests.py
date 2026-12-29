@@ -109,7 +109,9 @@ def test_claims_are_approved_with_their_screenshot_and_ideas_answered(qapp, fake
     )
     fake.command("quest suggest", {"title": "Dull idea", "server": "survival"})
     wait_for(
-        lambda: core.quests.claims("survival") and len(core.quests.suggestions("survival")) == 2
+        lambda: (
+            core.quests.claims.waiting("survival") and len(core.quests.suggestions("survival")) == 2
+        )
     )
     page.load()
     wait_for_window(qapp, lambda: 'sam says they did "Castle"' in shown_text(page))
@@ -205,7 +207,7 @@ def test_the_page_has_three_parts_and_a_guide_box_by_server_type(qapp, quests_pa
         if w.property("key") == "quests.guide.title" and w.isVisibleTo(page)
     )
     box.findChild(QtWidgets.QPushButton, "dontShowAgain").click()
-    wait_for(lambda: "quests.guide.title" in core.auth.hidden("admin"))
+    wait_for(lambda: "quests.guide.title" in core.auth.preferences.hidden("admin"))
     page.load()
     wait_for_window(qapp, lambda: "How quests work" not in shown_text(page))
     assert "Make quest" in [b.text() for b in page.findChildren(QtWidgets.QPushButton)]
@@ -291,7 +293,7 @@ def test_races_are_renamed_and_a_pick_is_reset_from_the_page(
     quests_page,
     discord_http,  # noqa: F811
 ):
-    from agent import characters
+    from agent.quests import characters
 
     window, page, core = quests_page
     assert not page.race_card.isVisibleTo(page)
@@ -387,7 +389,7 @@ def test_claim_blocks_follow_land_claims_and_griefprevention(qapp):
 
 def test_a_starter_set_button_turns_its_features_on(qapp, quests_page):
     window, page, core = quests_page
-    from agent import roleplay
+    from agent.quests import roleplay
 
     named(page, QtWidgets.QPushButton, "Turn on the Kids starter set").click()
     ctx = core.servers["survival"]
@@ -476,7 +478,7 @@ def test_the_player_guide_is_turned_on_edited_and_reviewed(qapp, quests_page):
             for b in page.findChildren(QtWidgets.QPushButton)
         ),
     )
-    from agent import playerguide
+    from agent.quests import playerguide
 
     assert playerguide.sections(ctx)[0]["text"] == "Be kind, and say !quests."
     named(page, QtWidgets.QPushButton, "Use Command Block's text: Quests").click()

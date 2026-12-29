@@ -22,11 +22,11 @@ from typing import TYPE_CHECKING, Any
 
 import yaml
 
-from .minecraft import nbt
-from .minecraft.playeractions import Action
+from ..minecraft import nbt
+from ..minecraft.playeractions import Action
 
 if TYPE_CHECKING:
-    from .core import ServerContext
+    from ..core import ServerContext
 
 CANT_CHECK = "Command Block can't check skill levels right now, so progress waits."
 CANT_COUNT_SPELLS = "Command Block can't count spells cast yet, so progress waits."
@@ -116,7 +116,7 @@ def levels(ctx: ServerContext, uuid: str) -> dict[str, int] | None:
         if on_plugins(ctx):
             path = Path(ctx.mods.mods_dir) / "AuraSkills" / "userdata" / f"{uuid}.yml"
             return _from_plugin(path)
-        from .addons import world_path
+        from ..addons import world_path
 
         return _from_mod(world_path(ctx) / "playerdata" / f"{uuid}.dat")
     except (OSError, UnicodeDecodeError, yaml.YAMLError, nbt.NbtError, ValueError, TypeError):

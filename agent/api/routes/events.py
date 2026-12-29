@@ -65,7 +65,7 @@ class EventsPage(Open):
 def page_of(ctx: ServerContext, changed: bool = True) -> dict:
     found, bot = ctx.core.game_events, ctx.core.discord
     if bot is not None and changed:
-        bot.spawn(bot.update_events())  # Discord's posts follow the change
+        bot.spawn(bot.posts.update_events())  # Discord's posts follow the change
     return {
         "events": found.page(ctx.server_id),
         "polls": found.poll_page(ctx.server_id),

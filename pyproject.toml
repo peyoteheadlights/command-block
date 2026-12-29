@@ -153,8 +153,14 @@ module = [
 disable_error_code = ["attr-defined"]
 
 [[tool.mypy.overrides]]
-# Every function in the API says what it takes and returns.
-module = ["agent.api.*"]
+# Every function here says what it takes and returns. Add to the list, never take off it.
+module = ["agent.api.*", "agent.backups.*", "agent.config", "agent.core",
+    "agent.database.*",
+    "agent.discord.*", "agent.joining.*",
+    "agent.minecraft.autorestart", "agent.minecraft.ending", "agent.minecraft.launch",
+    "agent.minecraft.pidfile", "agent.minecraft.process", "agent.modpack", "agent.modpackread",
+    "agent.mods.installer", "agent.mods.manager", "agent.mods.rules", "agent.mods.updates", "agent.quests.*",
+    "agent.security.auth.*", "agent.servercontext", "agent.settings"]
 disallow_untyped_defs = true
 disallow_incomplete_defs = true
 
@@ -199,3 +205,41 @@ name = "Only agent/main.py loads the API: calls go from the API to the server lo
 type = "protected"
 protected_modules = ["agent.api"]
 allowed_importers = ["agent.main"]
+
+[[tool.importlinter.contracts]]
+name = "The rest of the agent imports agent/backups, never a file inside it. Fix the root cause: export what is needed in agent/backups/__init__.py."
+type = "protected"
+protected_modules = ["agent.backups.*"]
+allowed_importers = ["agent.backups"]
+
+[[tool.importlinter.contracts]]
+name = "The rest of the agent imports agent/joining, never a file inside it. Fix the root cause: export what is needed in agent/joining/__init__.py."
+type = "protected"
+protected_modules = ["agent.joining.*"]
+allowed_importers = ["agent.joining"]
+
+[[tool.importlinter.contracts]]
+name = "The rest of the agent imports agent/quests, never a file inside it. Fix the root cause: export what is needed in agent/quests/__init__.py."
+type = "protected"
+protected_modules = ["agent.quests.*"]
+allowed_importers = ["agent.quests"]
+
+[[tool.importlinter.contracts]]
+name = "The rest of the agent imports agent/security/auth, never a file inside it. Fix the root cause: export what is needed in agent/security/auth/__init__.py."
+type = "protected"
+protected_modules = ["agent.security.auth.*"]
+allowed_importers = ["agent.security.auth"]
+
+[[tool.importlinter.contracts]]
+name = "The parts of the Discord bot are reached through the bot itself (bot.roles, bot.posts), never imported. Fix the root cause: call it through the bot."
+type = "protected"
+protected_modules = [
+    "agent.discord.answers",
+    "agent.discord.chat",
+    "agent.discord.membercommands",
+    "agent.discord.posts",
+    "agent.discord.questcommands",
+    "agent.discord.roles",
+    "agent.discord.servercommands",
+]
+allowed_importers = ["agent.discord"]

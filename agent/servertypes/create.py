@@ -42,11 +42,12 @@ from ..config import PROJECT_ROOT, check_server_id
 from ..minecraft.playeractions import PlayerActionError, check_name
 from ..security.auth import PLAYED_BY_DEFAULT
 from ..security.paths import check_new_server_folder
+from . import ServerType
 from .install import InstallError, install_plan
 from .versions import java_for, list_versions, make_plan
 
 if TYPE_CHECKING:
-    from ..core import AgentCore
+    from ..core import AgentCore, ServerContext
     from ..jobs import JobHandle
 
 log = logging.getLogger("msc.servertypes.create")
@@ -70,6 +71,17 @@ DEFAULT_PROPERTIES: dict[str, str] = {
     "white-list": "false",
 }
 PLAYED_BY = ("", "friends", "kids", "community")
+# A few friends or kids: whitelist on with their names. A community or no
+# answer: Minecraft's own default (off).
+WHITELISTED = ("friends", "kids")
+EULA_NEEDED = (
+    "Minecraft's rules (the EULA) have to be accepted before a server can be "
+    "created. Tick the box to accept them."
+)
+BEDROCK_EULA_NEEDED = (
+    "Mojang's EULA and Privacy Policy have to be accepted before the Bedrock "
+    "server can be downloaded. Tick the box to accept them."
+)
 # Memory for a new server, from the PC's real RAM.
 MIN_MEMORY_MB = 2048
 MAX_DEFAULT_MEMORY_MB = 8192
@@ -222,7 +234,7 @@ async def options(core: AgentCore, user: str = "") -> dict[str, Any]:
         "palette": colors.palette(),
         "eula_url": EULA_URL,
         "played_by": core.db.get_setting(PLAYED_BY_DEFAULT, "") or "",
-        "kind_tips": core.auth.kind_tips(user) if user else [],
+        "kind_tips": core.auth.preferences.kind_tips(user) if user else [],
         "bedrock": {
             "port": bedrock_ports[0] if bedrock_ports else None,
             "port_v6": bedrock_ports[1] if bedrock_ports else None,
@@ -248,7 +260,76 @@ async def _take_off(core, server_id: str, folder: Path, existed: bool, user: str
         shutil.rmtree(folder, ignore_errors=True)
 
 
-async def create_server(  # noqa: C901
+def _who_plays(
+    core: AgentCore, played_by: str | None, players: list[str] | None, dialect: str
+) -> tuple[str, list[str]]:
+    """Who the server is for, and the names for its whitelist. ``played_by``
+    None takes this PC's first-run answer."""
+    if played_by is None:
+        played_by = core.db.get_setting(PLAYED_BY_DEFAULT, "") or ""
+    if played_by not in PLAYED_BY:
+        raise InstallError("Who the server is for has to be friends, kids or community.")
+    try:
+        names = [check_name(n.strip(), dialect) for n in players or [] if n.strip()]
+    except PlayerActionError as exc:
+        raise InstallError(str(exc)) from None
+    seen: dict[str, str] = {}
+    for n in names:  # Minecraft names ignore case
+        seen.setdefault(n.lower(), n)
+    names = list(seen.values())
+    if names and played_by not in WHITELISTED:
+        raise InstallError("Friends' names are only asked for when the whitelist is on.")
+    return played_by, names
+
+
+async def _check_version(core: AgentCore, server_type: ServerType, minecraft: str) -> None:
+    """The site offers this version, and the Java on this PC can run it."""
+    versions = await list_versions(server_type.id)
+    entry = next((v for v in versions if v.minecraft == minecraft), None)
+    if entry is None:
+        raise InstallError(f"{server_type.name} doesn't offer Minecraft {minecraft}.")
+    if server_type.needs_java:
+        await java_for(minecraft)
+        problem = java_problem(minecraft, core.config.server.java)
+        if problem:
+            raise InstallError(problem["problem"])
+
+
+def _ports_and_memory(
+    core: AgentCore, is_bedrock: bool, memory_mb: int | None
+) -> tuple[int, int | None, int]:
+    """The port, Bedrock's second port (for IPv6) and the memory in MB."""
+    if is_bedrock:
+        pair = core.ports.suggest_bedrock_server()
+        if pair is None:
+            raise InstallError(
+                "No free pair of UDP ports was found for the Bedrock server near 19132."
+            )
+        return pair[0], pair[1], 0  # Bedrock has no memory setting
+    port = core.ports.suggest() or 25565
+    memory = int(memory_mb or default_memory_mb()[0])
+    if not MIN_MEMORY_MB // 2 <= memory <= 1024 * 64:
+        raise InstallError("That amount of memory isn't a sensible size for a server.")
+    return port, None, memory
+
+
+def _bedrock_settings(
+    ctx: ServerContext, folder: Path, port: int, port_v6: int | None, name: str, whitelist_on: bool
+) -> None:
+    """Fill in the settings file Mojang's download came with."""
+    from ..minecraft.properties import PropertiesFile
+
+    written = set_bedrock_properties(
+        folder, port, port_v6 or port + 1, name, allow_list=whitelist_on
+    )
+    # The player limit the app shows is Mojang's own default from
+    # the file, not this app's Java default.
+    limit = (PropertiesFile.read(written).get("max-players") or "").strip()
+    if limit.isdigit():
+        ctx.config.set("server.max_players", int(limit))
+
+
+async def create_server(
     core: AgentCore,
     *,
     name: str,
@@ -282,63 +363,17 @@ async def create_server(  # noqa: C901
         raise InstallError("Give the new server a name.")
     is_bedrock = server_type.dialect == "bedrock"
     if not eula_accepted:
-        if is_bedrock:
-            raise InstallError(
-                "Mojang's EULA and Privacy Policy have to be accepted before the Bedrock "
-                "server can be downloaded. Tick the box to accept them."
-            )
-        raise InstallError(
-            "Minecraft's rules (the EULA) have to be accepted before a server can be "
-            "created. Tick the box to accept them."
-        )
-    # "Who's this server for?": None takes this PC's first-run answer. A few
-    # friends or kids: whitelist on with their names; a community or no
-    # answer: Minecraft's own default (off).
-    if played_by is None:
-        played_by = core.db.get_setting(PLAYED_BY_DEFAULT, "") or ""
-    if played_by not in PLAYED_BY:
-        raise InstallError("Who the server is for has to be friends, kids or community.")
-    whitelist_on = played_by in ("friends", "kids")
-    try:
-        names = [check_name(n.strip(), server_type.dialect) for n in players or [] if n.strip()]
-    except PlayerActionError as exc:
-        raise InstallError(str(exc)) from None
-    seen: dict[str, str] = {}
-    for n in names:  # Minecraft names ignore case
-        seen.setdefault(n.lower(), n)
-    names = list(seen.values())
-    if names and not whitelist_on:
-        raise InstallError("Friends' names are only asked for when the whitelist is on.")
+        raise InstallError(BEDROCK_EULA_NEEDED if is_bedrock else EULA_NEEDED)
+    played_by, names = _who_plays(core, played_by, players, server_type.dialect)
+    whitelist_on = played_by in WHITELISTED
     registered = [(ctx.name, ctx.config.server_dir) for ctx in core.servers.values()]
     folder = check_new_server_folder(
         directory, protected=[PROJECT_ROOT, core.config.data_dir], registered=registered
     )
-    versions = await list_versions(server_type.id)
-    entry = next((v for v in versions if v.minecraft == minecraft), None)
-    if entry is None:
-        raise InstallError(f"{server_type.name} doesn't offer Minecraft {minecraft}.")
-    if server_type.needs_java:
-        await java_for(minecraft)
-        problem = java_problem(minecraft, core.config.server.java)
-        if problem:
-            raise InstallError(problem["problem"])
-
+    await _check_version(core, server_type, minecraft)
     plan = await make_plan(server_type.id, minecraft, loader)
     server_id = new_server_id(name, core.config.server_ids)
-    port_v6: int | None = None
-    if is_bedrock:
-        pair = core.ports.suggest_bedrock_server()
-        if pair is None:
-            raise InstallError(
-                "No free pair of UDP ports was found for the Bedrock server near 19132."
-            )
-        port, port_v6 = pair
-        memory = 0  # Bedrock has no memory setting
-    else:
-        port = core.ports.suggest() or 25565
-        memory = int(memory_mb or default_memory_mb()[0])
-        if not MIN_MEMORY_MB // 2 <= memory <= 1024 * 64:
-            raise InstallError("That amount of memory isn't a sensible size for a server.")
+    port, port_v6, memory = _ports_and_memory(core, is_bedrock, memory_mb)
     if is_bedrock:
         # Recorded before anything is downloaded: the person ticked the box.
         from . import bedrock
@@ -352,7 +387,6 @@ async def create_server(  # noqa: C901
         if job:
             job.step("Making the server's folder")
         folder.mkdir(parents=True, exist_ok=True)
-        created_here = True
         try:
             if server_type.content_folder:
                 (folder / server_type.content_folder).mkdir(exist_ok=True)
@@ -383,7 +417,7 @@ async def create_server(  # noqa: C901
             # take it off the list again if the install fails.
             ctx = await core.add_server(entry_config, user=user)
         except Exception:
-            if created_here and not existed:
+            if not existed:
                 shutil.rmtree(folder, ignore_errors=True)
             raise
         # Nothing (a click, a schedule, a phone) starts it until it is made.
@@ -391,16 +425,7 @@ async def create_server(  # noqa: C901
         try:
             result = await install_plan(ctx, plan, folder, job=job)
             if is_bedrock:
-                written = set_bedrock_properties(
-                    folder, port, port_v6 or port + 1, name, allow_list=whitelist_on
-                )
-                # The player limit the app shows is Mojang's own default from
-                # the file, not this app's Java default.
-                from ..minecraft.properties import PropertiesFile
-
-                limit = (PropertiesFile.read(written).get("max-players") or "").strip()
-                if limit.isdigit():
-                    ctx.config.set("server.max_players", int(limit))
+                _bedrock_settings(ctx, folder, port, port_v6, name, whitelist_on)
             ctx.config.set("server.jar", result["jar"])
             ctx.config.set("server.args_file", result["args_file"])
             if server_type.content_folder:
@@ -410,7 +435,7 @@ async def create_server(  # noqa: C901
             ctx.config.save()
             if names:  # sent once the server is online (it needs Minecraft running)
                 core.whitelist.add_later(ctx, names, user)
-            core.auth.made_kind(user, welcome_kind(server_type))
+            core.auth.preferences.made_kind(user, welcome_kind(server_type))
             if vanilla_spawns and server_type.changes_farms:
                 from ..gamesettings import write_vanilla_spawns
 

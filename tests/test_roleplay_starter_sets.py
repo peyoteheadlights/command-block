@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from agent import roleplay, roleplay_mods
+from agent.quests import roleplay, roleplay_mods
 from tests.conftest import build_config
 from tests.test_discord import core_of, signed_in
 from tests.test_helpers import add_helper
@@ -174,7 +174,7 @@ def test_a_failed_download_leaves_the_built_in_features_on(fabric, monkeypatch):
     async def broken(*args, **kwargs):
         raise roleplay.RoleplayError("Modrinth didn't answer.")
 
-    monkeypatch.setattr(mods, "install_from_site", broken)
+    monkeypatch.setattr(mods.installer, "install_from_site", broken)
     answer = fabric.post(f"{SETS}/kids/install", json={"card": card["id"]})
     assert answer.status_code == 400
     assert "Modrinth didn't answer." in answer.json()["detail"]

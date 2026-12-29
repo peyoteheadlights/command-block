@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from agent import roleplay_extras
+from agent.quests import roleplay_extras
 from tests.fake_discord import wait_for
 from tests.test_companion_checks import signals
 from tests.test_discord import console, core_of
@@ -154,12 +154,12 @@ def test_slash_quests_lists_and_claims_for_that_player(agent):  # noqa: F811
         f"{quest['id']}. Bring diamonds (not joined)",
     ]
     core = core_of(agent)
-    call(agent, core.quests.asked, ctx, ALEX, f"claim {quest['id']}")
+    call(agent, core.quests.chat.asked, ctx, ALEX, f"claim {quest['id']}")
     assert told(ctx, "Alex")[-1] == (
         f"You joined quest {quest['id']}: Bring diamonds. "
         f"Say /quests claim {quest['id']} again with the 10 diamond on you."
     )
-    call(agent, core.quests.asked, ctx, ALEX, "claim")
+    call(agent, core.quests.chat.asked, ctx, ALEX, "claim")
     assert told(ctx, "Alex")[-1] == (
         "Say /quests claim and a quest's number, like /quests claim 1. /quests lists them."
     )
@@ -168,7 +168,7 @@ def test_slash_quests_lists_and_claims_for_that_player(agent):  # noqa: F811
 
 def test_other_words_get_a_short_help(agent):  # noqa: F811
     ctx = joined(agent, ("Alex", ALEX))
-    call(agent, core_of(agent).quests.asked, ctx, ALEX, "dance")
+    call(agent, core_of(agent).quests.chat.asked, ctx, ALEX, "dance")
     assert told(ctx, "Alex") == [
         "/quests lists the quests here. /quests claim 1 claims quest 1.",
         "/quests top shows the leaderboards.",
@@ -177,5 +177,5 @@ def test_other_words_get_a_short_help(agent):  # noqa: F811
 
 def test_a_player_who_is_not_online_gets_nothing(agent):  # noqa: F811
     ctx = joined(agent, ("Alex", ALEX))
-    call(agent, core_of(agent).quests.asked, ctx, ALT, "list")
+    call(agent, core_of(agent).quests.chat.asked, ctx, ALT, "list")
     assert told(ctx, "Alex") == []

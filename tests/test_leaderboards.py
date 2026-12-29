@@ -10,8 +10,8 @@ import time
 
 import pytest
 
-from agent import leaderboards, roleplay
 from agent.discord import progress
+from agent.quests import leaderboards, roleplay
 from tests.fake_discord import wait_for
 from tests.test_coins import money_on, paid
 from tests.test_discord import core_of
@@ -30,8 +30,8 @@ def finish(agent, ctx, uuid, title="Help out"):  # noqa: F811
     quest = core.quests.get("test", make(agent, title=title, kind="approval")["id"])
 
     async def done():
-        await core.quests._row(quest, ctx, uuid, "once")
-        await core.quests.finish(quest, ctx, uuid, "once")
+        await core.quests.progress.row(quest, ctx, uuid, "once")
+        await core.quests.rewards.finish(quest, ctx, uuid, "once")
 
     call(agent, done)
 
@@ -125,7 +125,9 @@ def test_ending_a_season_crowns_the_top_players_and_starts_again(agent):  # noqa
     core = core_of(agent)
     held = core.db.query("SELECT uuid, title FROM titles_held WHERE title = 'Quest Champion'")
     assert [(r["uuid"], r["title"]) for r in held] == [(ALEX, "Quest Champion")]
-    [title] = [r for r in core.quests.rewards("test", ("waiting",)) if r["kind"] == "title"]
+    [title] = [
+        r for r in core.quests.rewards.of_server("test", ("waiting",)) if r["kind"] == "title"
+    ]
     assert (title["uuid"], title["title"]) == (ALEX, "Leaderboard season")  # waits for Titles
     words = "Season 1 ended. The boards start again now! Top players: Alex (Quest Champion)"
     wait_for(lambda: words in told(ctx, "Bob"))

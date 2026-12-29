@@ -43,7 +43,7 @@ def test_only_from_this_pc(client):
 def test_only_within_ten_minutes(client, monkeypatch):
     code = a_code(client)
     later = time.time() + 10 * 60 + 1
-    monkeypatch.setattr(auth.time, "time", lambda: later)
+    monkeypatch.setattr(time, "time", lambda: later)
     answer = on_this_pc(client).post("/api/auth/once", json={"code": code})
     assert answer.status_code == 401
     assert "password" in answer.json()["detail"]

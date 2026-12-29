@@ -125,9 +125,9 @@ def test_the_launch_command_is_mojangs_program_and_nothing_else(tmp_path):
     view = config.for_server("bedrock")
     view.set("server.raw_command", [])
     server = MinecraftServer(view, EventBus())
-    command = server.build_command()
+    command = server.launch.build_command()
     assert command == [str(view.server_dir / "bedrock_server.exe")]
-    assert server.launch_problem() is None
+    assert server.launch.launch_problem() is None
 
 
 @pytest.mark.parametrize("name", ["cmd.exe", "../bedrock_server.exe", "x/bedrock_server.exe"])
@@ -137,7 +137,7 @@ def test_another_program_name_is_refused(tmp_path, name):
     view = build_bedrock_config(tmp_path).for_server("bedrock")
     view.set("server.raw_command", [])
     view.set("server.jar", name)
-    problem = MinecraftServer(view, EventBus()).launch_problem()
+    problem = MinecraftServer(view, EventBus()).launch.launch_problem()
     assert problem and "wasn't started" in problem
 
 
@@ -1065,7 +1065,7 @@ async def test_a_bedrock_world_is_packed_as_a_mcworld(tmp_path, monkeypatch):
             (staging / world.name).mkdir()
             (staging / world.name / "level.dat").write_bytes(b"held")
 
-        monkeypatch.setattr(hold, "copy_world", held)
+        monkeypatch.setattr(worldimport, "copy_world", held)
         monkeypatch.setattr(MinecraftServer, "running", property(lambda self: True))
         monkeypatch.setattr(ctx.server, "state", ServerState.ONLINE)
         running = await worldimport.prepare_download(ctx, user="admin")
@@ -1076,7 +1076,7 @@ async def test_a_bedrock_world_is_packed_as_a_mcworld(tmp_path, monkeypatch):
         async def refused(*args):
             raise hold.HoldError("The server didn't answer")
 
-        monkeypatch.setattr(hold, "copy_world", refused)
+        monkeypatch.setattr(worldimport, "copy_world", refused)
         with pytest.raises(Exception, match="didn't answer"):
             await worldimport.prepare_download(ctx, user="admin")
         assert not list(path.parent.glob("mcsc-hold-*"))  # nothing left behind

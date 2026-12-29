@@ -124,7 +124,7 @@ async def alerts(
         "latest": latest,
         "more": more,
         "enabled": False,
-        "read_up_to": core.auth.alerts_read(principal.user),
+        "read_up_to": core.auth.preferences.alerts_read(principal.user),
     }
 
 
@@ -134,7 +134,11 @@ async def mark_alerts_read(
 ) -> dict[str, Any]:
     """This account has read every alert up to ``up_to`` (never past the newest)."""
     newest = core.notifier.newest_alert()
-    return {"read_up_to": core.auth.mark_alerts_read(principal.user, min(payload.up_to, newest))}
+    return {
+        "read_up_to": core.auth.preferences.mark_alerts_read(
+            principal.user, min(payload.up_to, newest)
+        )
+    }
 
 
 async def _phone_state(core: AgentCore, principal: Principal, platform: str = "android") -> dict:

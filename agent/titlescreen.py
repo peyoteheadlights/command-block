@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from .discord import layout
 from .files import write_file
-from .modpack import ModpackError
+from .modpackread import ModpackError
 from .security.paths import is_inside
 
 if TYPE_CHECKING:

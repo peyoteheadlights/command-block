@@ -15,9 +15,9 @@ import zipfile
 import httpx
 import pytest
 
-from agent import downloads, modpack
+from agent import downloads, modpack, modpackread
 from agent.database.db import Database
-from agent.mods.manager import ModError
+from agent.mods.rules import ModError
 from agent.security import antivirus
 
 from .test_modpack import make_pack
@@ -149,13 +149,13 @@ def test_the_test_file_is_not_written_whole_in_the_source():
 async def test_an_upload_it_finds_something_in_is_refused(amsi, manager, config, tmp_path):  # noqa: F811
     data = bad_mod(tmp_path / "sneaky.jar").read_bytes()
     with pytest.raises(ModError, match="Windows antivirus found something in sneaky.jar"):
-        await manager.install_local_file("sneaky.jar", data, user="tester")
+        await manager.installer.install_local_file("sneaky.jar", data, user="tester")
     assert not list(config.mods_dir.glob("*sneaky*"))
 
 
 async def test_an_upload_it_finds_nothing_in_is_installed(amsi, manager, config, tmp_path):  # noqa: F811
     data = make_jar(tmp_path / "fine.jar", "fine").read_bytes()
-    await manager.install_local_file("fine.jar", data, user="tester")
+    await manager.installer.install_local_file("fine.jar", data, user="tester")
     assert (config.mods_dir / "fine.jar").is_file()
 
 
@@ -193,8 +193,8 @@ def test_a_jar_in_a_modpack_overrides_is_checked(amsi, tmp_path):
     archive = make_pack(
         tmp_path / "p.mrpack", files=[], overrides={"overrides/mods/extra.jar": jar}
     )
-    pack = modpack.inspect(archive)
+    pack = modpackread.inspect(archive)
     folder = tmp_path / "server"
-    with pytest.raises(modpack.ModpackError, match="Windows antivirus found something"):
+    with pytest.raises(modpackread.ModpackError, match="Windows antivirus found something"):
         modpack._extract_overrides(pack, archive, folder)
     assert not list(folder.rglob("*.jar*"))

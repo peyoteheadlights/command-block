@@ -172,7 +172,7 @@ async def test_preflight_reports_missing_jar(make_config):
     config = make_config(**{"server.raw_command": None, "server.jar": "does-not-exist.jar"})
     bus = EventBus()
     server = MinecraftServer(config, bus)
-    result = server.preflight()
+    result = server.launch.preflight()
     assert result.ok is False
     assert any("jar" in p for p in result.problems)
     with pytest.raises(ServerError):

@@ -275,7 +275,7 @@ async def bot_link_call(
     core.auth.api_rate.check(f"api:{client_ip(request)}")
     core.botpc.check_link(request.headers.get(PC_HEADER, ""), request.headers.get(LINK_HEADER, ""))
     if what == "interaction":
-        from ...discord.bot import on_the_list
+        from ...discord.commands import on_the_list
 
         check_bot_link(what, on_the_list(payload.interaction or {}))
     else:
