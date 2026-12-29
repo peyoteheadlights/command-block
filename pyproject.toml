@@ -154,7 +154,8 @@ disable_error_code = ["attr-defined"]
 
 [[tool.mypy.overrides]]
 # Every function here says what it takes and returns. Add to the list, never take off it.
-module = ["agent.api.*", "agent.database.*"]
+module = ["agent.api.*", "agent.config", "agent.core",
+    "agent.database.*", "agent.servercontext", "agent.settings"]
 disallow_untyped_defs = true
 disallow_incomplete_defs = true
 

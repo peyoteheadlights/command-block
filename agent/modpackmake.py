@@ -705,7 +705,8 @@ async def post_to_discord(ctx: ServerContext, token: str, user: str = "system") 
                 "another way."
             )
     channels = _chat_channels(ctx)
-    if not channels:
+    bot = ctx.core.discord
+    if bot is None or not channels:
         raise ModpackError(
             "The Discord bot isn't on, or this server has no chat channel in Discord."
         )
@@ -724,7 +725,6 @@ async def post_to_discord(ctx: ServerContext, token: str, user: str = "system") 
     else:
         data = await asyncio.to_thread(path.read_bytes)
         files = {"files[0]": (filename, data, "application/zip")}
-    bot = ctx.core.discord
     for channel in channels:
         try:
             await bot.rest.request(

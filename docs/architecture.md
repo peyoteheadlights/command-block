@@ -215,9 +215,12 @@ about 0%.
 
 ```
 agent/
-  config.py            layered config as typed sections (one place for
-                       every default), the server list, secrets from env only
-  core.py              AgentCore (shared) and ServerContext (one per server)
+  settings.py          the config sections: every setting with its type and
+                       its one default
+  config.py            reading and saving config.yaml, the server list,
+                       secrets from env only
+  core.py              AgentCore, shared by every server
+  servercontext.py     ServerContext, one per server
   datafolder.py        the one-time move of the data folder
   jobs.py              long operations with real progress
   ports.py             game ports and start conflicts between servers

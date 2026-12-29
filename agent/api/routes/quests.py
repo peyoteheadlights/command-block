@@ -67,9 +67,8 @@ def page_of(ctx: ServerContext, principal: Principal) -> dict:
 
     quests, bot = ctx.core.quests, ctx.core.discord
     board = quests.board(ctx.server_id)
-    connected = bot is not None and bot.connected
     guilds = []
-    if connected:
+    if bot is not None and bot.connected:
         for gid, guild in bot.guilds.items():
             if ctx.server_id in layout.servers_of(ctx.db, gid):
                 roles = (bot.reports.get(gid) or {}).get("roles") or []
@@ -127,7 +126,7 @@ def page_of(ctx: ServerContext, principal: Principal) -> dict:
         "economy": economy.page(ctx),
         **roleplay_extras.page(ctx),
         **characters.page(ctx),
-        "bot": connected,
+        "bot": bot is not None and bot.connected,
         "guilds": guilds,
         **guide_of(ctx),
     }

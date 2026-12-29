@@ -13,7 +13,7 @@ from collections.abc import Iterator
 from dataclasses import fields
 from pathlib import Path
 
-from agent import config
+from agent import settings
 from agent.downloads import ALLOWED_HOSTS
 from agent.servertypes import TYPES
 from scripts import check_style
@@ -91,8 +91,6 @@ def test_routes_hold_no_database_queries():
 MOST_LINES = 1000
 LONG_FILES = {
     "agent/backups/manager.py",
-    "agent/config.py",
-    "agent/core.py",
     "agent/discord/bot.py",
     "agent/joinguard.py",
     "agent/minecraft/process.py",
@@ -185,7 +183,7 @@ def test_every_setting_is_used():
     }
     unread = {
         f"{name}.{field.name}"
-        for name, kind in vars(config).items()
+        for name, kind in vars(settings).items()
         if name.endswith("Settings")
         for field in fields(kind)
         if field.name not in read
