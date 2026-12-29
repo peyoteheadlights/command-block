@@ -17,15 +17,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from .. import requestid
+from .. import quests, requestid
 from ..addons import AddonError
 from ..backups.hold import HoldError
 from ..backups.manager import BackupError
 from ..bringin import BringInError
 from ..changes import ChangeError
-from ..characters import CharactersError
 from ..cleanup import CleanupError
-from ..coins import CoinsError
 from ..colors import ColorError
 from ..config import ConfigError
 from ..configfiles import ConfigFileError, FileChanged
@@ -40,7 +38,6 @@ from ..filebrowse import BrowseError
 from ..gamerules import GameRuleError
 from ..guides import GuideError
 from ..jobs import JobConflict, JobNotFound
-from ..leaderboards import BoardError
 from ..memory import MemoryLimitError
 from ..minecraft.chat import ChatError
 from ..minecraft.commands import CommandError
@@ -51,14 +48,9 @@ from ..modpackread import ModpackError
 from ..mods.dependencies import DependencyError
 from ..mods.manager import ModError
 from ..mods.sources import SourceError
-from ..modswap import SwapError
-from ..playerguide import GuideError as PlayerGuideError
 from ..playit import PlayitError
 from ..protection import ProtectionError
-from ..quests import QuestError
 from ..rented import PanelError
-from ..roleplay import RoleplayError
-from ..roleplay_extras import ExtrasError
 from ..safechange import SafeChangeError
 from ..scheduler.scheduler import NeedsConfirmation, ScheduleError
 from ..seasons import SeasonError
@@ -137,14 +129,14 @@ ERROR_STATUS: dict[type[Exception], int] = {
     MoveRefused: 409,
     ShareError: 400,
     PanelError: 502,  # the host's panel failed, not the request
-    QuestError: 400,
-    CharactersError: 400,
-    CoinsError: 400,
-    BoardError: 400,
-    ExtrasError: 400,
-    PlayerGuideError: 400,
-    RoleplayError: 400,
-    SwapError: 400,
+    quests.QuestError: 400,
+    quests.characters.CharactersError: 400,
+    quests.coins.CoinsError: 400,
+    quests.leaderboards.BoardError: 400,
+    quests.roleplay_extras.ExtrasError: 400,
+    quests.playerguide.GuideError: 400,
+    quests.roleplay.RoleplayError: 400,
+    quests.modswap.SwapError: 400,
 }
 DOMAIN_ERRORS: tuple[type[Exception], ...] = tuple(ERROR_STATUS)
 

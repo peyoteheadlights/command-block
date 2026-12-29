@@ -291,7 +291,7 @@ def test_races_are_renamed_and_a_pick_is_reset_from_the_page(
     quests_page,
     discord_http,  # noqa: F811
 ):
-    from agent import characters
+    from agent.quests import characters
 
     window, page, core = quests_page
     assert not page.race_card.isVisibleTo(page)
@@ -387,7 +387,7 @@ def test_claim_blocks_follow_land_claims_and_griefprevention(qapp):
 
 def test_a_starter_set_button_turns_its_features_on(qapp, quests_page):
     window, page, core = quests_page
-    from agent import roleplay
+    from agent.quests import roleplay
 
     named(page, QtWidgets.QPushButton, "Turn on the Kids starter set").click()
     ctx = core.servers["survival"]
@@ -476,7 +476,7 @@ def test_the_player_guide_is_turned_on_edited_and_reviewed(qapp, quests_page):
             for b in page.findChildren(QtWidgets.QPushButton)
         ),
     )
-    from agent import playerguide
+    from agent.quests import playerguide
 
     assert playerguide.sections(ctx)[0]["text"] == "Be kind, and say !quests."
     named(page, QtWidgets.QPushButton, "Use Command Block's text: Quests").click()

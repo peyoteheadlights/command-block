@@ -1,5 +1,5 @@
 """Spiget: a public copy of SpigotMC's plugin list, as a source for the
-plugins Roleplay and Quests needs on Paper (agent/roleplay_mods.py).
+plugins Roleplay and Quests needs on Paper (agent/quests/roleplay_mods.py).
 
 SpigotMC itself sits behind a bot check, so its files are read through
 Spiget's API (``api.spiget.org``) and its file host (``cdn.spiget.org``).

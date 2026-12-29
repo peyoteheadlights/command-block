@@ -44,17 +44,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ..addons import world_path
+from ..minecraft import nbt
+from ..minecraft.commands import CommandError
+from ..minecraft.playeractions import DONE, Action, PlayerActionError, check_name
+from ..minecraft.properties import world_folders
+from ..safechange import SafeChange, SafeChangeError, before, safe_change_job
 from . import characters, roleplay, roleplay_mods, skillsmagic
-from .addons import world_path
-from .minecraft import nbt
-from .minecraft.commands import CommandError
-from .minecraft.playeractions import DONE, Action, PlayerActionError, check_name
-from .minecraft.properties import world_folders
-from .safechange import SafeChange, SafeChangeError, before, safe_change_job
 
 if TYPE_CHECKING:
-    from .core import ServerContext
-    from .jobs import JobHandle
+    from ..core import ServerContext
+    from ..jobs import JobHandle
 
 log = logging.getLogger(__name__)
 

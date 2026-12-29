@@ -10,8 +10,8 @@ import time
 
 import pytest
 
-from agent import leaderboards, roleplay
 from agent.discord import progress
+from agent.quests import leaderboards, roleplay
 from tests.fake_discord import wait_for
 from tests.test_coins import money_on, paid
 from tests.test_discord import core_of

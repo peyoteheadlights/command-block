@@ -10,7 +10,7 @@ that says how attendance is decided, only from what Command Block measures:
   and who said Going) waits for the owner or a moderator to approve.
 
 Who came gets 50 Level XP and the event's rewards, from the same templates
-as quests (agent/quests.py), queued in ``quest_rewards`` so items and
+as quests (agent/quests/), queued in ``quest_rewards`` so items and
 Minecraft XP wait for the next join and Discord roles go through the bot.
 Attendance can be fixed for 7 days after the end, and every fix is audited.
 
@@ -31,7 +31,7 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any
 
-from . import levels, roleplay_extras
+from . import levels, quests
 from .events import Event
 from .quests import QuestError, check_rewards, one_line, parse_id
 from .stats import earned_at
@@ -105,7 +105,7 @@ def check_event(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:
     if not SHORTEST <= ends - starts <= LONGEST:
         raise QuestError("An event lasts from 15 minutes to 24 hours.")
     entry_only = bool(wanted.get("entry_only"))
-    if entry_only and not roleplay_extras.is_working(ctx, "events"):
+    if entry_only and not quests.roleplay_extras.is_working(ctx, "events"):
         raise QuestError("Turn on Events in Roleplay features first.")
     return {
         "title": title,
@@ -417,7 +417,7 @@ class GameEvents:
         return bool(
             event["entry_only"]
             and ctx is not None
-            and roleplay_extras.is_working(ctx, "events")
+            and quests.roleplay_extras.is_working(ctx, "events")
             and not self.db.query_one(
                 "SELECT 1 FROM event_entries WHERE event_id = ? AND discord_id = ?",
                 (event["id"], member),

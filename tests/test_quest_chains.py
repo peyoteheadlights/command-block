@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from agent import quests, roleplay
+from agent.quests import roleplay, rules
 from tests.fake_discord import wait_for
 from tests.test_discord_levels import ALEX, ALT
 from tests.test_discord_quests import make
@@ -111,7 +111,7 @@ def test_each_starter_set_has_a_chain_every_server_can_check():
         assert starter.chain, starter.key
         for step in starter.chain:
             assert step["kind"] in ("playtime", "joins", "approval")
-            assert len(step["title"]) <= quests.TITLE_MAX
+            assert len(step["title"]) <= rules.TITLE_MAX
     assert roleplay.STARTER_SETS["kids"].chain[0]["title"].startswith("Welcome tour")
 
 

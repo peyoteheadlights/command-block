@@ -1,5 +1,5 @@
 """Titles, Bounties, Events and Boss events: four built-in roleplay
-features (agent/roleplay.py) that need nothing installed, only vanilla
+features (agent/quests/roleplay.py) that need nothing installed, only vanilla
 commands sent through the player actions' validation.
 
 - Titles: a quest reward. On Java a title is a team whose prefix shows
@@ -19,7 +19,7 @@ Bedrock Dedicated Server prints no deaths to its console, so Bounties and
 Boss events are Java only.
 
 The "Talk to NPC X" and "Find dungeons" goals of NPCs and Dungeons (which
-need a plugin or mod, agent/roleplay_mods.py) are counted here too, from the
+need a plugin or mod, agent/quests/roleplay_mods.py) are counted here too, from the
 Companion mod's events (companion/PROTOCOL.md).
 """
 
@@ -32,16 +32,16 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from ..minecraft.commands import CommandError
+from ..minecraft.console import PLAYER
+from ..minecraft.playeractions import DONE, UNCHANGED, Action, PlayerActionError, check_name
+from ..servertypes.versions import version_key
 from . import roleplay
-from .minecraft.commands import CommandError
-from .minecraft.console import PLAYER
-from .minecraft.playeractions import DONE, UNCHANGED, Action, PlayerActionError, check_name
-from .servertypes.versions import version_key
 
 if TYPE_CHECKING:
-    from .core import ServerContext
-    from .events import Event
-    from .quests import Quests
+    from ..core import ServerContext
+    from ..events import Event
+    from .book import Quests
 
 TITLE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ]{0,23}$")
 # Rewards that only change what Command Block keeps: no command, no player online.

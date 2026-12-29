@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from agent import roleplay
-from agent.quests import period_of
+from agent.quests import roleplay
+from agent.quests.rules import period_of
 from tests.conftest import build_bedrock_config, build_config
 from tests.test_discord import core_of, signed_in
 from tests.test_discord_levels import ALEX, call

@@ -17,11 +17,11 @@ from contextlib import closing
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .minecraft import nbt
-from .minecraft.playeractions import Action
+from ..minecraft import nbt
+from ..minecraft.playeractions import Action
 
 if TYPE_CHECKING:
-    from .core import ServerContext
+    from ..core import ServerContext
 
 CANT_CHECK = "Command Block can't check job levels right now, so progress waits."
 MAX_LEVEL = 1000
@@ -95,7 +95,7 @@ def levels(ctx: ServerContext, uuid: str) -> dict[str, int] | None:
     try:
         if on_plugins(ctx):
             return _from_plugin(Path(ctx.mods.mods_dir) / "Jobs" / "jobs.sqlite.db", uuid)
-        from .addons import world_path
+        from ..addons import world_path
 
         return _from_mod(world_path(ctx) / "playerdata" / f"{uuid}.dat")
     except (OSError, sqlite3.Error, nbt.NbtError, ValueError, TypeError):

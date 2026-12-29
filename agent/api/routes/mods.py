@@ -12,7 +12,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 
-from ... import linkedpack, protection, roleplay_mods, suggestions
+from ... import linkedpack, protection, quests, suggestions
 from ...core import AgentCore, ServerContext
 from ...jobs import JobConflict
 from ...mods import copy as copy_module
@@ -123,7 +123,7 @@ async def list_mods(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
         pass
     mods = ctx.mods.list_installed()
     sides.add_marks(ctx, mods)
-    used_by = roleplay_mods.used_by(ctx)
+    used_by = quests.roleplay_mods.used_by(ctx)
     for mod in mods:
         mod["used_by"] = used_by.get(mod["mod_id"], [])
     checks = ctx.mods.check_all()
@@ -446,7 +446,7 @@ async def dismiss_needs_you(
 async def mod_impact(filename: str, principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     with respond_as(404):
         impact = ctx.mods.removal_impact(filename)
-    roleplay = roleplay_mods.removal_warning(ctx, impact["mod"]["mod_id"])
+    roleplay = quests.roleplay_mods.removal_warning(ctx, impact["mod"]["mod_id"])
     if roleplay:
         impact["warning"] = " ".join(w for w in (impact["warning"], roleplay) if w)
     return impact
@@ -459,7 +459,7 @@ async def without_roleplay(
     features that used it (their quests pause, their data folders stay)."""
     mod_id = ctx.mods.find(filename).mod_id
     result = await change()
-    await roleplay_mods.mod_gone(ctx, mod_id, user)
+    await quests.roleplay_mods.mod_gone(ctx, mod_id, user)
     return result
 
 

@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import pytest
 
-from agent import roleplay_extras
 from agent.discord.progress import task
+from agent.quests import roleplay_extras
 from tests import test_roleplay_skills_magic as sm
 from tests.test_companion_checks import signals
 from tests.test_discord import core_of

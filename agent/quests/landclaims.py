@@ -19,11 +19,11 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .minecraft import nbt
-from .minecraft.playeractions import Action
+from ..minecraft import nbt
+from ..minecraft.playeractions import Action
 
 if TYPE_CHECKING:
-    from .core import ServerContext
+    from ..core import ServerContext
 
 CANT_CHECK = "Command Block can't check land claims right now, so progress waits."
 OWNER_RE = re.compile(r"^Owner:\s*['\"]?([0-9a-fA-F-]*)['\"]?\s*$", re.M)
@@ -53,7 +53,7 @@ def count(ctx: ServerContext, uuid: str) -> int | None:
     try:
         if on_plugins(ctx):
             return _from_plugin(Path(ctx.mods.mods_dir) / "GriefPreventionData" / "ClaimData", uuid)
-        from .addons import world_path
+        from ..addons import world_path
 
         folder = world_path(ctx) / "data" / "openpartiesandclaims" / "player-claims"
         return _from_mod(folder, uuid)

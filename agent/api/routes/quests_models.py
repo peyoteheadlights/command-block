@@ -40,7 +40,7 @@ class GuideTurn(BaseModel):
 
 class GuideSection(BaseModel):
     # None: mark the section read as it is. Empty: Command Block's text again.
-    # Checked again in agent/playerguide.py (SECTION_MAX).
+    # Checked again in agent/quests/playerguide.py (SECTION_MAX).
     text: str | None = Field(None, max_length=2000)
 
 
@@ -70,14 +70,14 @@ class FeatureSwap(BaseModel):
 
 
 class MoneySettings(BaseModel):
-    # Left out: stays as it is. agent/coins.py checks each value.
+    # Left out: stays as it is. agent/quests/coins.py checks each value.
     name: str | None = Field(None, max_length=40)
     daily_cap: int | None = None
     shop: bool | None = None
 
 
 class BoardSettings(BaseModel):
-    # Left out: stays as it is. agent/leaderboards.py checks each value.
+    # Left out: stays as it is. agent/quests/leaderboards.py checks each value.
     names: bool | None = None
     sidebar: str | None = Field(None, max_length=20)
     seasons: str | None = Field(None, max_length=20)
@@ -95,7 +95,7 @@ class MoneySource(BaseModel):
 
 
 class RaceIn(BaseModel):
-    # No key: a new race. agent/characters.py checks each value.
+    # No key: a new race. agent/quests/characters.py checks each value.
     key: str | None = Field(None, max_length=40)
     name: str = Field(max_length=40)
     stats: dict[str, int] = Field(default_factory=dict)

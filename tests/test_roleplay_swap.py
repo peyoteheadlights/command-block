@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from agent import characters, modswap, roleplay_mods
 from agent.addons import world_path
+from agent.quests import characters, modswap, roleplay_mods
 from tests import nbt_files
 from tests.fake_discord import wait_for
 from tests.test_discord import console, core_of, online

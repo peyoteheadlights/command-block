@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from agent import roleplay, roleplay_mods
+from agent.quests import roleplay, roleplay_mods
 from tests.conftest import build_config
 from tests.test_discord import core_of, signed_in
 from tests.test_helpers import add_helper

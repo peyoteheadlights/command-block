@@ -9,8 +9,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent import quests
 from agent.discord import progress
+from agent.quests import book as quests
 from tests.fake_discord import wait_for
 from tests.test_discord import core_of
 from tests.test_discord_levels import ALEX, ALT, call

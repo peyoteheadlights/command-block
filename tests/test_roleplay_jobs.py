@@ -13,7 +13,8 @@ from contextlib import closing
 import httpx
 import pytest
 
-from agent import downloads, joblevels, roleplay_mods
+from agent import downloads
+from agent.quests import joblevels, roleplay_mods
 from tests import nbt_files
 from tests.conftest import build_config
 from tests.test_dependency_resolution import FakeModrinth

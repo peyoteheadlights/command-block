@@ -10,11 +10,12 @@ import json
 
 import pytest
 
-from agent import levels, quests
+from agent import levels
 from agent.addons import world_path
 from agent.discord import layout
 from agent.discord.bot import COMMANDS, command_list
-from agent.quests import QuestError, check_quest, check_rewards, period_of
+from agent.quests import Quests, rules
+from agent.quests.rules import QuestError, check_quest, check_rewards, period_of
 from agent.security import permissions as P
 from tests.conftest import build_bedrock_config
 from tests.fake_discord import GUILD_ID, MEMBER_ID, wait_for
@@ -217,7 +218,7 @@ def test_a_stat_quest_counts_from_joining_and_gives_its_rewards(agent, fake):  #
 
 @pytest.fixture
 def quick_quests(monkeypatch):
-    monkeypatch.setattr(quests, "CHECK_EVERY", 0.2)
+    monkeypatch.setattr(rules, "CHECK_EVERY", 0.2)
 
 
 def test_play_while_the_bot_is_down_still_counts(quick_quests, agent, fake):  # noqa: F811
@@ -259,7 +260,7 @@ def test_an_offline_player_gets_items_on_their_next_join(agent, fake):  # noqa: 
 
 
 def test_a_reward_with_no_answer_stays_sent_and_is_never_sent_again(agent, fake, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(quests, "WAIT", 0)  # the console's answer comes too late
+    monkeypatch.setattr(rules, "WAIT", 0)  # the console's answer comes too late
     set_up(agent)
     core = core_of(agent)
     played(core, "Alex", ALEX, 0)
@@ -289,7 +290,7 @@ def test_a_reward_left_sending_by_a_stop_is_sent_at_start(agent, fake):  # noqa:
     agent.post(f"/api/servers/test/quests/claims/{claim['id']}", json={"answer": "approve"})
     core.db.execute("UPDATE quest_rewards SET state = 'sending'")  # the agent stopped here
     core.quests.stop()
-    core.quests = quests.Quests(core)
+    core.quests = Quests(core)
     assert [r["state"] for r in rewards(core)] == ["sent"]
     assert "stopped" in rewards(core)[0]["answer"]
 
@@ -321,7 +322,7 @@ def test_finishing_again_stacks_the_discord_role(agent, fake, monkeypatch):  # n
     )
     run(fake, "quest join", {"quest": quest["id"]})
     for times, day in ((1, "2026-10-24"), (2, "2026-10-25"), (3, "2026-10-26")):
-        monkeypatch.setattr(quests, "period_of", lambda repeat, now=None, d=day: d)
+        monkeypatch.setattr(rules, "period_of", lambda repeat, now=None, d=day: d)
         check(agent)  # the new day's start
         core.db.execute("UPDATE players SET sessions = sessions + 1 WHERE uuid = ?", (ALEX,))
         check(agent)
@@ -438,7 +439,7 @@ def test_a_claim_with_a_screenshot_is_approved_once(agent, fake):  # noqa: F811
     again = agent.post(f"/api/servers/test/quests/claims/{claim['id']}", json={"answer": "refuse"})
     assert again.status_code == 400
     assert levels.all_xp(core.db)[MEMBER_ID] == 50
-    assert not list((core.config.data_dir / quests.SCREENSHOTS).iterdir())  # deleted once answered
+    assert not list((core.config.data_dir / rules.SCREENSHOTS).iterdir())  # deleted once answered
     told = wait_for(lambda: [m for m in fake.messages if "approved" in m.get("content", "")])
     assert told[0]["allowed_mentions"] == {"users": [MEMBER_ID]}
 
@@ -473,7 +474,7 @@ def test_claims_of_an_ended_quest_go_with_their_screenshots(agent, fake):  # noq
     run(fake, "quest done", {"quest": quest["id"], "screenshot": "1"}, resolved=picture)
     page = agent.delete(f"/api/servers/test/quests/{quest['id']}").json()
     assert page["quests"] == [] and page["claims"] == []
-    assert not list((core.config.data_dir / quests.SCREENSHOTS).iterdir())
+    assert not list((core.config.data_dir / rules.SCREENSHOTS).iterdir())
     assert "no quest" in run(fake, "quest join", {"quest": quest["id"]})[0]
 
 

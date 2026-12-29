@@ -11,7 +11,7 @@ import json
 
 import pytest
 
-from agent import modswap, roleplay_mods
+from agent.quests import modswap, roleplay_mods
 from tests.fake_discord import wait_for
 from tests.test_dependency_resolution import jar_with
 from tests.test_discord import core_of, online

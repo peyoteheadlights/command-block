@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from agent import economy, roleplay_mods
+from agent.quests import economy, roleplay_mods
 from tests.conftest import build_config
 from tests.fake_discord import wait_for
 from tests.test_coins import money_on, paid

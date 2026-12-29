@@ -209,7 +209,7 @@ class QuestReward(BaseModel):
     count: int | None = Field(None, ge=1, le=64)
     levels: int | None = Field(None, ge=1, le=30)
     # Level XP up to 500, coins up to 10,000, job XP up to 100,000:
-    # agent/quests.py checks each, and only job XP may go past 10,000.
+    # agent/quests/rules.py checks each, and only job XP may go past 10,000.
     amount: int | None = Field(None, ge=1, le=100_000)
     title: str | None = Field(None, max_length=40)
     boss: str | None = Field(None, max_length=40)

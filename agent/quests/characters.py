@@ -1,5 +1,5 @@
 """Races and Character cards and dice: two built-in roleplay features
-(agent/roleplay.py) that need nothing installed. Players use them from the
+(agent/quests/roleplay.py) that need nothing installed. Players use them from the
 game's chat, read from the console like the quests' "!quests" (Java only:
 Bedrock prints no chat to its console).
 
@@ -27,14 +27,14 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from ..minecraft.commands import CommandError
+from ..minecraft.playeractions import DONE, Action, PlayerActionError, check_name
+from ..servertypes.versions import version_key
 from . import roleplay
-from .minecraft.commands import CommandError
-from .minecraft.playeractions import DONE, Action, PlayerActionError, check_name
-from .servertypes.versions import version_key
 
 if TYPE_CHECKING:
-    from .core import ServerContext
-    from .quests import Quests
+    from ..core import ServerContext
+    from .book import Quests
 
 log = logging.getLogger(__name__)
 

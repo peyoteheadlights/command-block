@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from agent import roleplay_extras
+from agent.quests import roleplay_extras
 from tests.fake_discord import wait_for
 from tests.test_companion_checks import signals
 from tests.test_discord import console, core_of

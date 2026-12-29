@@ -18,7 +18,7 @@ from . import (
     linkedpack,
     memory,
     protection,
-    roleplay_extras,
+    quests,
     safechange,
     watchers,
 )
@@ -101,7 +101,7 @@ class ServerContext:
         self.spam = watchers.ChatSpam(self)
         # The Companion mod reports kills since this server started, and when
         # a boss's death line counted one ((player id, boss) -> monotonic
-        # time), so the same kill never counts twice (agent/roleplay_extras.py).
+        # time), so the same kill never counts twice (agent/quests/roleplay_extras.py).
         self.companion_kills = False
         self.boss_counted: dict[tuple[str, str], float] = {}
         # Online and really answering, or online and stuck.
@@ -194,13 +194,13 @@ class ServerContext:
         if sig.companion_events:
             self.companion_kills = True
         if sig.named_death:
-            roleplay_extras.boss_died(self, sig.named_death)
+            quests.roleplay_extras.boss_died(self, sig.named_death)
         if sig.companion_kill:
-            roleplay_extras.boss_killed(self, *sig.companion_kill)
+            quests.roleplay_extras.boss_killed(self, *sig.companion_kill)
         if sig.companion_npc:
-            roleplay_extras.npc_talked(self, *sig.companion_npc)
+            quests.roleplay_extras.npc_talked(self, *sig.companion_npc)
         if sig.companion_structure:
-            roleplay_extras.structure_entered(self, *sig.companion_structure)
+            quests.roleplay_extras.structure_entered(self, *sig.companion_structure)
         if sig.companion_quests:
             self.core.quests.spawn(self.core.quests.asked(self, *sig.companion_quests))
         await self.core.whitelist.heard(self, line)

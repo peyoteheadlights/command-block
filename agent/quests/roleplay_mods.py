@@ -32,15 +32,15 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from ..mods.dependencies import modrinth_slug_for
+from ..mods.manager import AlreadyHere
+from ..mods.modrinth import newest
+from ..mods.sources import LABELS, NotFound, SourceError, split
 from . import roleplay
-from .mods.dependencies import modrinth_slug_for
-from .mods.manager import AlreadyHere
-from .mods.modrinth import newest
-from .mods.sources import LABELS, NotFound, SourceError, split
 
 if TYPE_CHECKING:
-    from .core import ServerContext
-    from .mods.jarinfo import ModInfo
+    from ..core import ServerContext
+    from ..mods.jarinfo import ModInfo
 
 CARD_TTL = 30 * 60
 LOOK_UP_TTL = 60 * 60  # an hour between version lookups on Modrinth

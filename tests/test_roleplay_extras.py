@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from agent import quests, roleplay_extras
-from agent.quests import QuestError, check_rewards
-from agent.roleplay_extras import BOSSES, ExtrasError, team_of
+from agent.quests import roleplay_extras, rules
+from agent.quests.roleplay_extras import BOSSES, ExtrasError, team_of
+from agent.quests.rules import QuestError, check_rewards
 from tests.fake_discord import MEMBER_ID, wait_for
 from tests.test_discord import console, core_of
 from tests.test_discord_levels import ALEX, ALT, call, linked
@@ -60,7 +60,7 @@ def counting(agent, ctx, quest, uuid=ALEX):  # noqa: F811
     """The player is on the quest: counting starts now."""
     core = core_of(agent)
     found = core.quests.get("test", quest["id"])
-    call(agent, core.quests._row, found, ctx, uuid, quests.period_of(found["repeat"]))
+    call(agent, core.quests._row, found, ctx, uuid, rules.period_of(found["repeat"]))
 
 
 def progress(core, quest):
@@ -125,7 +125,7 @@ def test_a_removed_team_is_made_again_and_the_title_waits(agent):  # noqa: F811
 
 
 def test_bedrock_titles_are_a_tag():
-    template = quests.BEDROCK_REWARDS["title"]
+    template = rules.BEDROCK_REWARDS["title"]
     assert template.command.format(name="Alex", team="cbt_1") == 'tag "Alex" add cbt_1'
 
 
@@ -379,7 +379,7 @@ def test_defeating_a_boss_counts_and_gives_its_trophy(agent):  # noqa: F811
 
 
 def test_boss_events_and_bounties_are_java_only():
-    from agent import roleplay
+    from agent.quests import roleplay
 
     for key in ("bounties", "boss_events"):
         assert roleplay.FEATURES[key].dialects == ("java",)

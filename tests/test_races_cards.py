@@ -10,9 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from agent import characters, transfer
-from agent.characters import CharactersError, check_races, roll
-from agent.quests import QuestError, check_quest
+from agent import transfer
+from agent.quests import characters
+from agent.quests.characters import CharactersError, check_races, roll
+from agent.quests.rules import QuestError, check_quest
 from tests.fake_discord import wait_for
 from tests.test_discord import core_of
 from tests.test_discord_levels import ALEX, ALT, call
@@ -167,7 +168,7 @@ def test_from_1_21_2_the_attributes_have_no_generic_part(agent, monkeypatch):  #
 
 
 def test_races_and_cards_are_java_only():
-    from agent import roleplay
+    from agent.quests import roleplay
 
     for key in ("races", "character_cards"):
         assert roleplay.FEATURES[key].dialects == ("java",)

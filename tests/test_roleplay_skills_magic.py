@@ -10,9 +10,9 @@ import json
 
 import pytest
 
-from agent import roleplay_mods, skillsmagic
 from agent.mods.modrinth import ModrinthNotFound
 from agent.mods.sources import SourceError
+from agent.quests import roleplay_mods, skillsmagic
 from tests import nbt_files
 from tests.conftest import build_config
 from tests.test_discord import core_of, signed_in
@@ -429,7 +429,7 @@ def test_origins_runs_races_and_our_stats_step_aside(fabric):
     assert options(fabric, "races") == {"origins": ("in_use", None)}
     ctx = ctx_of(fabric)
     assert roleplay_mods.chosen(ctx, "races") == "origins"
-    from agent import characters
+    from agent.quests import characters
 
     assert characters.wanted_stats(ctx, ALEX) == {}
     assert fabric.get("/api/servers/test/quests").json()["races"]["origins"] is True

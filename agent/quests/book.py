@@ -7,16 +7,16 @@ Progress only comes from what Command Block can measure: a stat or an advancemen
 world's stats files, hours played and joins from our own player sessions,
 items in the inventory (counted with ``clear <name> <item> 0``, which never
 takes anything), a job level from the jobs plugin or mod's own files
-(agent/joblevels.py), land claims from the claims plugin or mod's own files
-(agent/landclaims.py), a skill level from the skills plugin or mod's own files
-(agent/skillsmagic.py), or a person pressing Approve. It's counted from when the
+(agent/quests/joblevels.py), land claims from the claims plugin or mod's own files
+(agent/quests/landclaims.py), a skill level from the skills plugin or mod's own files
+(agent/quests/skillsmagic.py), or a person pressing Approve. It's counted from when the
 player joined (from the start of the day, week, month or year for a quest
 that repeats).
 
 Rewards only come from fixed templates (ADR 0004): a Discord role, an item,
 Minecraft XP, Level XP, or what a roleplay feature that is on adds: coins
-(agent/coins.py), a title, a boss trophy, an event entry or a double-reward
-hour (agent/roleplay_extras.py), job XP, a job pay boost, bonus claim blocks, skill XP
+(agent/quests/coins.py), a title, a boss trophy, an event entry or a double-reward
+hour (agent/quests/roleplay_extras.py), job XP, a job pay boost, bonus claim blocks, skill XP
 or a wand or spell book. A quest never holds a command; the item, XP and coin
 commands are built here from validated values and pass the console's own
 validation. A player who is offline gets them on their next join.
@@ -35,10 +35,22 @@ import logging
 import os
 import re
 import time
-from collections.abc import Collection
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, get_args
+from typing import TYPE_CHECKING, Any
 
+from .. import levels
+from ..events import Event
+from ..minecraft.commands import CommandError
+from ..minecraft.playeractions import (
+    DONE,
+    FAILED,
+    SENT,
+    UNCHANGED,
+    PlayerActionError,
+    check_name,
+)
+from ..servertypes.versions import version_key
+from ..stats import advancement_done, raw_files
 from . import (
     characters,
     coins,
@@ -46,534 +58,54 @@ from . import (
     joblevels,
     landclaims,
     leaderboards,
-    levels,
     modswap,
     playerguide,
     roleplay,
     roleplay_extras,
+    rules,
     skillsmagic,
 )
-from .events import Event
-from .minecraft.commands import CommandError
-from .minecraft.playeractions import (
-    DONE,
-    FAILED,
-    SENT,
-    UNCHANGED,
-    Action,
-    PlayerActionError,
-    check_name,
+from .rules import (
+    BAR_ADD,
+    BAR_REMOVE,
+    BAR_SET,
+    BEDROCK_REWARDS,
+    BOSSBAR_FROM,
+    CANT_CHECK,
+    CHAT_COMMANDS,
+    CHAT_SAY,
+    CHECKED,
+    DETAILS_MAX,
+    FORM,
+    FORM_MOST,
+    FROM_FILES,
+    GAME_PLAYER,
+    ITEM_CHECK,
+    JAVA_REWARDS,
+    MAX_ACTIVE,
+    MAX_SHOWN,
+    MENU_PARTS,
+    MENU_WORDS,
+    NO_ACCOUNT,
+    NOT_SENDABLE_RE,
+    PLAYER_REWARDS,
+    ROLEPLAY_COMMANDS,
+    SCREENSHOTS,
+    SLASH_SAY,
+    SUGGESTIONS_PER_MEMBER,
+    SUGGESTIONS_PER_SERVER,
+    TELL,
+    TITLE_MAX,
+    QuestError,
+    _cut,
+    check_quest,
+    one_line,
 )
-from .servertypes.versions import version_key
-from .stats import advancement_done, raw_files
 
 if TYPE_CHECKING:
-    from .core import AgentCore, ServerContext
+    from ..core import AgentCore, ServerContext
 
 log = logging.getLogger("msc.quests")
-
-Kind = Literal[
-    "stat",
-    "advancement",
-    "playtime",
-    "joins",
-    "items",
-    "approval",
-    "streak",
-    "bounty",
-    "boss",
-    "event",
-    "card",
-    "job",
-    "claims",
-    "sales",
-    "town",
-    "skill",
-    "spells",
-    "npc",
-    "dungeon",
-]
-KINDS = ("stat", "advancement", "playtime", "joins", "items", "approval")
-FROM_FILES = ("stat", "advancement")  # need the world's stats files
-CHECKED = tuple(k for k in get_args(Kind) if k not in ("items", "approval"))  # every minute
-REPEATS = ("once", "daily", "weekly", "monthly", "yearly")
-# What a server goal can count: numbers that add up across players.
-SHARED_KINDS = ("stat", "playtime", "joins", "bounty", "boss", "npc", "dungeon", "event")
-BOSSBAR_FROM = "1.13"  # Java's /bossbar
-# Days in a row a login streak can ask for: no more than its period holds.
-STREAK_MOST = {"once": 365, "yearly": 365, "monthly": 28, "weekly": 7}
-TITLE_MAX = 80
-DETAILS_MAX = 300
-MAX_COUNT = 100_000
-MAX_ITEMS_HELD = 36 * 64  # a full inventory
-MAX_ACTIVE = 25  # per server: what one board message can show
-MAX_SHOWN = 50  # members listed per quest in the apps
-# Reward templates: the only things a quest can give, with their caps.
-MAX_ITEM_COUNT = 64
-MAX_XP_LEVELS = 30
-MAX_LEVEL_XP = 500
-MAX_STACK = 10  # "Dragon Slayer ×10" at most (Discord allows 250 roles)
-SUGGESTIONS_PER_MEMBER = 3
-SUGGESTIONS_PER_SERVER = 50
-SCREENSHOTS = "quest-screenshots"
-# Progress kept from before quests belonged to players, for a Discord member
-# with no linked account: "discord:<member id>". Never a player's UUID.
-NO_ACCOUNT = "discord:"
-# Who sent a quest idea from the game with no linked Discord: "player:<uuid>".
-GAME_PLAYER = "player:"
-# An item, stat or advancement id: "minecraft:diamond", "create:zinc_ore",
-# "minecraft:end/kill_dragon".
-ID_RE = re.compile(r"^[a-z0-9_.-]+:[a-z0-9_./-]+$")
-ROLE_ID_RE = re.compile(r"^\d{5,25}$")
-WAIT = 20.0  # seconds a command waits for the console's answer
-CHECK_EVERY = 60.0  # seconds between progress checks, with or without the bot
-
-# Said in the game's chat by a player with no Discord: "!quests" lists the
-# quests, "!claim <number>" joins one or says it's done, and "!shop" and
-# "!buy <number>" are the coin shop (agent/coins.py), "!suggest <idea>"
-# sends a quest idea, "!guide" gives the player guide (agent/playerguide.py),
-# "!top" shows the leaderboards (agent/leaderboards.py), and "!race", "!card",
-# "!roll" and "!me" are for roleplay (agent/characters.py). Anything else starting with "!" is left
-# alone (other add-ons use "!" too).
-ROLEPLAY_COMMANDS = ("!race", "!card", "!roll", "!me")
-CHAT_COMMANDS = (
-    "!quests",
-    "!claim",
-    "!suggest",
-    "!guide",
-    "!top",
-    "!shop",
-    "!buy",
-    *ROLEPLAY_COMMANDS,
-)
-CHAT_EVERY = 2.0  # seconds between one player's chat commands
-# Bedrock players on a Geyser server get a Floodgate menu instead of typing:
-# /quests with no words asks for it, and each button sends the same words
-# as the chat command (companion/PROTOCOL.md, "Bedrock menu").
-MENU_WORDS = ("menu", "howtoplay", "guidepart")
-FORM = Action("quests form {name} {menu}", done=())
-FORM_MOST = 16_000  # characters of the encoded menu the Companion mod takes
-MENU_PARTS = 39  # guide parts, with a Back button: the menu holds 40
-# How the answers name the commands: chat, or the Companion mod's /quests.
-CHAT_SAY = {
-    "list": "!quests",
-    "claim": "!claim",
-    "suggest": "!suggest",
-    "guide": "!guide",
-    "top": "!top",
-}
-SLASH_SAY = {
-    "list": "/quests",
-    "claim": "/quests claim",
-    "suggest": "/quests suggest",
-    "guide": "/quests guide",
-    "top": "/quests top",
-}
-# Characters a console command can't carry; a private message drops them.
-NOT_SENDABLE_RE = re.compile(r"[`;&|<>$\r\n\0]")
-
-# Java's answers, as vanilla (and Paper, Fabric, Forge) print them.
-JAVA_REWARDS = {
-    "item": Action(
-        "give {name} {item} {count}",
-        done=(r"Gave \d+ \[.+\] to {name}\b",),
-        failed=(r"No player was found", r"Unknown item"),
-    ),
-    "xp": Action(
-        "xp add {name} {levels} levels",
-        done=(r"Gave \d+ experience levels to {name}\b",),
-        failed=(r"No player was found",),
-    ),
-    "money": Action(
-        f"scoreboard players add {{name}} {coins.OBJECTIVE} {{amount}}",
-        done=(r"Added \d+ to \[.+\] for {name}\b",),
-        failed=(r"Unknown scoreboard objective",),
-    ),
-    "title": Action(
-        "team join {team} {name}",
-        done=(r"Added {name} to team\b",),
-        failed=(r"Unknown team",),
-    ),
-    "trophy": Action(
-        "give {name} {item} 1",
-        done=(r"Gave 1 \[.+\] to {name}\b",),
-        failed=(r"No player was found",),
-    ),
-}
-# Bedrock Dedicated Server: its own syntax, and answers nobody has checked
-# yet, so these stay "sent" rather than claiming they worked.
-BEDROCK_REWARDS = {
-    "item": Action('give "{name}" {item} {count}', done=()),
-    "xp": Action('xp {levels}L "{name}"', done=()),
-    "money": Action(f'scoreboard players add "{{name}}" {coins.OBJECTIVE} {{amount}}', done=()),
-    "title": Action('tag "{name}" add {team}', done=()),
-}
-# Rewards a player with no Discord member can be owed.
-PLAYER_REWARDS = (
-    *JAVA_REWARDS,
-    "double_hour",
-    *joblevels.PLUGIN_REWARDS,
-    *landclaims.PLUGIN_REWARDS,
-    *skillsmagic.PLUGIN_REWARDS,
-    "spell",
-)
-# Why a quest's progress waits, for the kinds whose numbers come from a plugin
-# or mod. Shop sales and towns are kept in the plugin's own database, which
-# Command Block can't read, so those always wait.
-CANT_CHECK = {
-    "job": joblevels.CANT_CHECK,
-    "claims": landclaims.CANT_CHECK,
-    "sales": "Command Block can't count shop sales yet, so progress waits.",
-    "town": "Command Block can't see towns yet, so progress waits.",
-    "skill": skillsmagic.CANT_CHECK,
-    "spells": skillsmagic.CANT_COUNT_SPELLS,
-    "npc": roleplay_extras.NEEDS_COMPANION,
-    "dungeon": roleplay_extras.NEEDS_COMPANION,
-}
-# Count only: with a count of 0, clear takes nothing.
-ITEM_CHECK = Action(
-    "clear {name} {item} 0",
-    done=(r"Found (\d+) matching items?(?:\(s\))? on player {name}\b",),
-    unchanged=(r"No items were found on player {name}\b",),
-    failed=(r"No player was found",),
-)
-# A message only one player sees; {words} is the JSON text.
-TELL = {
-    "java": Action("tellraw {name} {words}", done=()),
-    "bedrock": Action('tellraw "{name}" {words}', done=()),
-}
-# A server goal's progress bar on Java; {bar} is commandblock:goal_<id>.
-BAR_ADD = Action("bossbar add {bar} {words}", done=())
-BAR_SET = Action("bossbar set {bar} {what}", done=())
-BAR_REMOVE = Action("bossbar remove {bar}", done=())
-
-
-class QuestError(ValueError):
-    """Written for people: shown in Discord and the apps as it is."""
-
-
-def _cut(text: str, most: int) -> str:
-    """At most ``most`` characters as Java counts them (UTF-16 units)."""
-    units = 0
-    for i, char in enumerate(text):
-        units += 2 if ord(char) > 0xFFFF else 1
-        if units > most:
-            return text[:i]
-    return text
-
-
-# -- checking what's typed -------------------------------------------------------
-def one_line(value: Any, most: int, what: str) -> str:
-    words = " ".join(str(value or "").split())
-    if len(words) > most:
-        raise QuestError(f"Keep the {what} to {most} characters.")
-    return words
-
-
-def parse_id(value: Any, what: str) -> str:
-    """An id as Minecraft writes it; "diamond" means "minecraft:diamond"."""
-    found = str(value or "").strip().lower()
-    if found and ":" not in found:
-        found = f"minecraft:{found}"
-    if not ID_RE.match(found):
-        raise QuestError(f'That isn\'t {what} id. Ids look like "minecraft:diamond".')
-    return found
-
-
-def parse_stat(value: Any) -> str:
-    """A stat as "<type> <name>": "mined:diamond_ore" or the scoreboard's
-    "minecraft.mined:minecraft.diamond_ore" both mean "minecraft:mined
-    minecraft:diamond_ore" (how the stats file keeps it)."""
-    kind, _, name = str(value or "").strip().lower().partition(":")
-    if not kind or not name:
-        raise QuestError('Write the stat as "mined:diamond_ore" or "killed:zombie".')
-    parts = [parse_id(p.replace(".", ":", 1), "a stat") for p in (kind, name)]
-    return " ".join(parts)
-
-
-def allowed_kinds(ctx: ServerContext) -> list[str]:
-    """Bedrock has no stats files and no clear command that counts, so its
-    quests are the ones from our own player sessions, and approval. Roleplay
-    features that are on add their own kinds."""
-    server_type = ctx.config.server_type
-    return [
-        k
-        for k in KINDS
-        if (k not in FROM_FILES or server_type.stats_files)
-        and (k != "items" or server_type.dialect == "java")
-    ] + roleplay.goal_kinds(ctx)
-
-
-def check_rewards(rewards: Any, extra: Collection[str] = ()) -> list[dict[str, Any]]:  # noqa: C901
-    """Each reward is one of the templates, with its values in range. A
-    reward can't hold anything else (no command, no text). ``extra`` are the
-    reward kinds the working roleplay features add (like "money")."""
-    out: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    for given in rewards or []:
-        if not isinstance(given, dict) or given.get("kind") in seen:
-            raise QuestError("Each kind of reward can only be given once.")
-        kind = given.get("kind")
-        seen.add(str(kind))
-        feature = roleplay.reward_feature(str(kind))
-        if feature and kind not in extra:
-            raise QuestError(f"Turn on {feature.name} in Roleplay features first.")
-
-        def number(key: str, top: int, what: str, given: dict = given) -> int:
-            try:
-                value = int(given.get(key) or 0)
-            except (TypeError, ValueError):
-                value = 0
-            if not 1 <= value <= top:
-                raise QuestError(f"{what} goes from 1 to {top:,}.")
-            return value
-
-        if kind == "role":
-            role = str(given.get("role_id") or "")
-            if not ROLE_ID_RE.match(role):
-                raise QuestError("Pick a Discord role.")
-            out.append({"kind": "role", "role_id": role})
-        elif kind == "item":
-            out.append(
-                {
-                    "kind": "item",
-                    "item": parse_id(given.get("item"), "an item"),
-                    "count": number("count", MAX_ITEM_COUNT, "The number of items"),
-                }
-            )
-        elif kind == "xp":
-            out.append({"kind": "xp", "levels": number("levels", MAX_XP_LEVELS, "Minecraft XP")})
-        elif kind == "level_xp":
-            out.append({"kind": "level_xp", "amount": number("amount", MAX_LEVEL_XP, "Level XP")})
-        elif kind == "money":
-            out.append(
-                {"kind": "money", "amount": number("amount", coins.MAX_REWARD, "A coin reward")}
-            )
-        elif kind == "title":
-            try:
-                out.append(roleplay_extras.check_title(given.get("title")))
-            except roleplay_extras.ExtrasError as exc:
-                raise QuestError(str(exc)) from None
-        elif kind == "trophy":
-            try:
-                boss = roleplay_extras.find_boss(given.get("boss"))
-            except roleplay_extras.ExtrasError as exc:
-                raise QuestError(str(exc)) from None
-            out.append({"kind": "trophy", "boss": boss.key, "item": boss.trophy})
-        elif kind == "event_entry":
-            out.append({"kind": "event_entry", "event_id": number("event_id", 2**62, "The event")})
-        elif kind == "double_hour":
-            out.append({"kind": "double_hour"})
-        elif kind == "job_xp":
-            out.append(
-                {
-                    "kind": "job_xp",
-                    "job": job_of(given.get("job")),
-                    "amount": number("amount", joblevels.MAX_JOB_XP, "Job XP"),
-                }
-            )
-        elif kind == "claim_blocks":
-            out.append({"kind": "claim_blocks", "amount": number("amount", 10_000, "Claim blocks")})
-        elif kind == "skill_xp":
-            out.append(
-                {
-                    "kind": "skill_xp",
-                    "skill": skill_of(given.get("skill")),
-                    "amount": number("amount", skillsmagic.MAX_SKILL_XP, "Skill XP"),
-                }
-            )
-        elif kind == "spell":
-            out.append(
-                {"kind": "spell", "item": parse_id(given.get("item"), "a wand or spell book")}
-            )
-        elif kind == "job_pay_boost":
-            percent = number("percent", 100, "The pay boost in percent")
-            if percent < 10:
-                raise QuestError("The pay boost goes from 10% to 100%.")
-            minutes = number("minutes", 120, "The pay boost's minutes")
-            if minutes < 5:
-                raise QuestError("The pay boost lasts from 5 to 120 minutes.")
-            out.append(
-                {
-                    "kind": "job_pay_boost",
-                    "job": job_of(given.get("job")),
-                    "percent": percent,
-                    "minutes": minutes,
-                    "rate": f"{percent / 100:g}",
-                }
-            )
-        else:
-            raise QuestError(
-                "A reward is a Discord role, an item, Minecraft XP, Level XP or one a "
-                "Roleplay feature adds."
-            )
-    return out
-
-
-def skill_of(value: Any) -> str:
-    skill = joblevels.plain(str(value or ""))
-    if not joblevels.JOB_RE.match(skill):
-        raise QuestError("Pick a skill.")
-    return skill
-
-
-def job_of(value: Any) -> str:
-    job = joblevels.plain(str(value or ""))
-    if not joblevels.JOB_RE.match(job):
-        raise QuestError("Pick a job.")
-    return job
-
-
-def period_of(repeat: str, now: datetime.datetime | None = None) -> str:
-    """The period a quest's progress counts in, on the PC's clock."""
-    day = (now or datetime.datetime.now()).date()
-    return {
-        "once": "once",
-        "daily": day.isoformat(),
-        "weekly": (day - datetime.timedelta(days=day.weekday())).isoformat(),
-        "monthly": day.strftime("%Y-%m"),
-        "yearly": str(day.year),
-    }[repeat]
-
-
-def end_of(day: str | None) -> float | None:
-    """The end of a "last day" (00:00 after it, PC clock), or None."""
-    if not day:
-        return None
-    try:
-        last = datetime.date.fromisoformat(str(day))
-    except ValueError:
-        raise QuestError("Write the last day as 2026-12-31.") from None
-    ends = datetime.datetime.combine(last + datetime.timedelta(days=1), datetime.time())
-    if ends.timestamp() <= time.time():
-        raise QuestError("The last day has already gone.")
-    return ends.timestamp()
-
-
-def check_quest(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:  # noqa: C901
-    """A new quest, every value checked. Discord roles are checked against
-    Discord by the caller (they need the bot)."""
-    title = one_line(wanted.get("title"), TITLE_MAX, "title")
-    if not title:
-        raise QuestError("Give the quest a title.")
-    kind = wanted.get("kind")
-    if kind not in KINDS and roleplay.feature_of(str(kind)) is None:
-        raise QuestError("Pick what the quest asks for.")
-    if kind not in allowed_kinds(ctx):
-        raise QuestError(
-            roleplay.unmeasurable(ctx, str(kind))
-            or f"{ctx.name} doesn't keep stats files or count items, so its quests are about "
-            "playtime, joins or a moderator's approval."
-        )
-    repeat = wanted.get("repeat") or "once"
-    if repeat not in REPEATS:
-        raise QuestError("Pick how often the quest comes back.")
-    if kind == "advancement" and repeat != "once":
-        raise QuestError("An advancement is earned once, so that quest can't come back.")
-    if kind == "card" and repeat != "once":
-        raise QuestError("A card is filled in once, so that quest can't come back.")
-    if kind == "streak" and repeat == "daily":
-        raise QuestError("A day holds only one login day, so a streak quest can't come back daily.")
-    goal = ""
-    if kind == "stat":
-        goal = parse_stat(wanted.get("goal"))
-    elif kind in ("advancement", "items"):
-        goal = parse_id(
-            wanted.get("goal"), "an advancement" if kind == "advancement" else "an item"
-        )
-    elif kind == "bounty":
-        try:
-            goal = check_name(str(wanted.get("goal") or ""), "java").lower()
-        except PlayerActionError:
-            raise QuestError("Write the Minecraft name of the player to defeat.") from None
-    elif kind == "boss":
-        try:
-            goal = roleplay_extras.find_boss(wanted.get("goal")).key
-        except roleplay_extras.ExtrasError as exc:
-            raise QuestError(str(exc)) from None
-    elif kind == "npc":
-        goal = one_line(wanted.get("goal"), roleplay_extras.NPC_NAME_MAX, "NPC name").lower()
-        if not goal:
-            raise QuestError("Write the name of the NPC to talk to.")
-    elif kind == "job":
-        goal = job_of(wanted.get("goal"))
-    elif kind == "skill":
-        goal = skill_of(wanted.get("goal"))
-    try:
-        count = int(wanted["count"]) if wanted.get("count") is not None else 1
-    except (TypeError, ValueError):
-        count = 0
-    top = {
-        "items": MAX_ITEMS_HELD,
-        "streak": STREAK_MOST.get(repeat),
-        "job": joblevels.MAX_LEVEL,
-        "skill": skillsmagic.MAX_LEVEL,
-    }.get(kind) or MAX_COUNT
-    if kind in ("advancement", "approval", "card", "town", "npc"):
-        count = 1
-    elif not 1 <= count <= top:
-        raise QuestError(f"The number to reach goes from 1 to {top:,}.")
-    rewards = check_rewards(wanted.get("rewards"), roleplay.reward_kinds(ctx))
-    if kind == "bounty" and not any(r["kind"] == "money" for r in rewards):
-        raise QuestError("A bounty is paid in coins: add a coin reward.")
-    jobs = joblevels.job_names(ctx)
-    named = [goal] if kind == "job" else []
-    for job in named + [r["job"] for r in rewards if "job" in r]:
-        if job not in jobs:
-            raise QuestError(f"There's no {job} job here. The jobs are: {', '.join(jobs)}.")
-    skills = skillsmagic.skill_names(ctx)
-    for skill in ([goal] if kind == "skill" else []) + [
-        r["skill"] for r in rewards if "skill" in r
-    ]:
-        if skill not in skills:
-            raise QuestError(f"There's no {skill} skill here. The skills are: {', '.join(skills)}.")
-    for reward in rewards:
-        if reward["kind"] == "spell" and reward["item"] not in skillsmagic.spell_items(ctx):
-            items = skillsmagic.spell_items(ctx)
-            raise QuestError(
-                f"Pick one of these: {', '.join(items)}."
-                if items
-                else "MagicSpells uses normal items to cast, so give another reward."
-            )
-        if reward["kind"] == "job_pay_boost" and reward["kind"] not in joblevels.rewards(ctx):
-            raise QuestError("JobsAddon has no pay boost, so give job XP instead.")
-        if reward["kind"] == "claim_blocks" and reward["kind"] not in landclaims.rewards(ctx):
-            raise QuestError("Bonus claim blocks need GriefPrevention on a Paper server.")
-        if reward["kind"] == "event_entry":
-            try:
-                roleplay_extras.entry_event(ctx, reward["event_id"])
-            except roleplay_extras.ExtrasError as exc:
-                raise QuestError(str(exc)) from None
-    after = wanted.get("after")
-    if after is not None and (not str(after).isdigit() or len(str(after)) > 9):
-        raise QuestError("Pick the quest this one starts after.")
-    story = one_line(wanted.get("story"), DETAILS_MAX, "story")
-    if (story or wanted.get("choice")) and after is None:
-        raise QuestError("Story text and choices are for a quest that starts after another one.")
-    shared = bool(wanted.get("shared"))
-    if shared and kind not in SHARED_KINDS:
-        raise QuestError(
-            "A server goal adds up everyone's numbers, so it counts a stat, playtime, joins, "
-            "bounties, bosses, NPC talks, dungeons or events."
-        )
-    if shared and after is not None:
-        raise QuestError(
-            "Everyone works on a server goal at once, so it can't start after a quest."
-        )
-    return {
-        "title": title,
-        "details": one_line(wanted.get("details"), DETAILS_MAX, "details"),
-        "kind": kind,
-        "goal": goal,
-        "count": count,
-        "repeat": repeat,
-        "ends_at": end_of(wanted.get("ends")),
-        "rewards": rewards,
-        "after_id": int(after) if after is not None else None,
-        "story": story,
-        "choice": int(bool(wanted.get("choice"))),
-        "shared": int(shared),
-    }
 
 
 class Quests:
@@ -611,7 +143,7 @@ class Quests:
         """Progress is counted here too, so play while the bot is down
         still counts before a day or week ends."""
         while True:
-            await asyncio.sleep(CHECK_EVERY)
+            await asyncio.sleep(rules.CHECK_EVERY)
             try:
                 await self.check()
             except Exception:
@@ -648,7 +180,7 @@ class Quests:
     def view(self, quest: dict[str, Any]) -> dict[str, Any]:
         """A quest as the apps and the board show it: its rewards, the
         players on it and how far each is in this period."""
-        period = period_of(quest["repeat"])
+        period = rules.period_of(quest["repeat"])
         rows = self.db.query(
             "SELECT p.uuid, p.discord_id, p.progress, p.saved_at, p.finished_at, "
             "COALESCE((SELECT username FROM players WHERE server_id = ? AND uuid = p.uuid), "
@@ -703,10 +235,10 @@ class Quests:
             row = self.db.query_one(
                 f"SELECT * FROM quest_progress WHERE quest_id = ? AND uuid IN ({marks}) "
                 "ORDER BY period = ? DESC, finished_at IS NULL, progress DESC LIMIT 1",
-                (quest["id"], *uuids, period_of(quest["repeat"])),
+                (quest["id"], *uuids, rules.period_of(quest["repeat"])),
             )
             if row is not None:
-                current = row["period"] == period_of(quest["repeat"])
+                current = row["period"] == rules.period_of(quest["repeat"])
                 out.append(
                     {
                         **quest,
@@ -760,7 +292,7 @@ class Quests:
         if self.db.query_one(
             "SELECT 1 FROM quest_progress WHERE quest_id = ? AND uuid = ? "
             "AND finished_at IS NOT NULL AND period != ?",
-            (quest["id"], uuid, period_of(quest["repeat"])),
+            (quest["id"], uuid, rules.period_of(quest["repeat"])),
         ):
             return []
         nexts = [q for q in self.active(quest["server_id"]) if q["after_id"] == quest["id"]]
@@ -909,7 +441,7 @@ class Quests:
             raise QuestError(why)
         async with self._lock:
             for uuid in uuids:
-                await self._row(quest, ctx, uuid, period_of(quest["repeat"]), member)
+                await self._row(quest, ctx, uuid, rules.period_of(quest["repeat"]), member)
         return quest
 
     async def _row(
@@ -1009,7 +541,7 @@ class Quests:
         return out, max(saved) if saved else None
 
     async def _read(self, ctx: ServerContext, uuid: str) -> tuple[dict, dict, float | None]:
-        from .addons import world_path
+        from ..addons import world_path
 
         world = world_path(ctx)
 
@@ -1076,7 +608,7 @@ class Quests:
                 ctx = self.core.servers.get(quest["server_id"])
                 if ctx is None or roleplay.paused(ctx, quest):
                     continue  # paused: nothing counted, ended or dropped
-                period = period_of(quest["repeat"])
+                period = rules.period_of(quest["repeat"])
                 if quest["shared"]:
                     await self._join_online(quest, ctx, period)
                 players = self.db.query(
@@ -1349,7 +881,7 @@ class Quests:
         why = self.locked(quest, uuids)
         if why:
             raise QuestError(why)
-        period = period_of(quest["repeat"])
+        period = rules.period_of(quest["repeat"])
         async with self._lock:
             rows = [await self._row(quest, ctx, uuid, period, member) for uuid in uuids]
         if any(row["finished_at"] for row in rows):
@@ -1541,7 +1073,7 @@ class Quests:
             path.unlink(missing_ok=True)
         return bool(gone)
 
-    # -- suggested quests (agent/modquests.py) ----------------------------------------
+    # -- suggested quests (agent/quests/modquests.py) ----------------------------------------
     def taken_keys(self, server_id: str) -> set[str]:
         """ "kind|goal" of every quest this server has made, and of each
         suggested quest dismissed, so neither is offered again."""
@@ -1681,7 +1213,7 @@ class Quests:
         # menu isn't lost; every chat command shares one wait.
         key = (ctx.server_id, uuid, asked if asked in MENU_WORDS else "")
         now = time.monotonic()
-        if now - self._heard.get(key, -CHAT_EVERY) < CHAT_EVERY:
+        if now - self._heard.get(key, -rules.CHAT_EVERY) < rules.CHAT_EVERY:
             return
         self._heard[key] = now
         try:
@@ -1734,13 +1266,13 @@ class Quests:
         row = self.db.query_one(
             "SELECT * FROM quest_progress WHERE quest_id = ? AND uuid = ? "
             "ORDER BY period = ? DESC LIMIT 1",
-            (quest["id"], uuid, period_of(quest["repeat"])),
+            (quest["id"], uuid, rules.period_of(quest["repeat"])),
         )
-        current = row is not None and row["period"] == period_of(quest["repeat"])
+        current = row is not None and row["period"] == rules.period_of(quest["repeat"])
         if roleplay.paused(ctx, quest):
             where = "paused"
         elif quest["shared"]:
-            total = self.total(quest, period_of(quest["repeat"]))
+            total = self.total(quest, rules.period_of(quest["repeat"]))
             where = (
                 "reached" if total >= quest["count"] else f"together {total} of {quest['count']}"
             )
@@ -1843,7 +1375,7 @@ class Quests:
         if note:
             return note
         uuid, name = str(player["uuid"]), player["username"]
-        period = period_of(quest["repeat"])
+        period = rules.period_of(quest["repeat"])
         joined = self.db.query_one(
             "SELECT 1 FROM quest_progress WHERE quest_id = ? AND uuid = ?", (quest["id"], uuid)
         )
@@ -1917,7 +1449,7 @@ class Quests:
     def rewards(self, server_id: str, states=("waiting", "sending", "sent", "failed")) -> list:
         marks = ",".join("?" * len(states))
         # Event rewards (agent/game_events.py) wait here too, with an event_id,
-        # and season titles (agent/leaderboards.py) with neither.
+        # and season titles (agent/quests/leaderboards.py) with neither.
         return self.db.query(
             "SELECT r.*, COALESCE(q.title, e.title, 'Leaderboard season') AS title "
             "FROM quest_rewards r "
@@ -2041,7 +1573,7 @@ class Quests:
                 stopped = isinstance(exc, PlayerActionError)
                 self.set_reward(reward["id"], "waiting" if stopped else "failed", str(exc))
                 continue
-            state = await self.answer(pending, WAIT)
+            state = await self.answer(pending, rules.WAIT)
             if state == DONE:
                 self.set_reward(reward["id"], "done", pending.message)
             elif state == FAILED and any(

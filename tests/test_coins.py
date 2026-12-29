@@ -12,9 +12,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent import coins, quests, roleplay
 from agent.minecraft.playeractions import DONE, FAILED, Action
-from agent.quests import QuestError, check_rewards
+from agent.quests import coins, roleplay, rules
+from agent.quests.rules import QuestError, check_rewards
 from tests.conftest import build_bedrock_config
 from tests.fake_discord import wait_for
 from tests.test_discord import console, core_of, signed_in
@@ -83,7 +83,7 @@ def test_events_never_pay_coins(agent):  # noqa: F811
 
 
 def test_the_templates_only_add_to_the_coins_objective():
-    for templates in (quests.JAVA_REWARDS, quests.BEDROCK_REWARDS):
+    for templates in (rules.JAVA_REWARDS, rules.BEDROCK_REWARDS):
         command = templates["money"].command
         assert command.split()[:2] == ["scoreboard", "players"]
         assert command.split()[2] == "add" and coins.OBJECTIVE in command

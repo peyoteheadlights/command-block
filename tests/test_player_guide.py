@@ -10,8 +10,8 @@ import re
 from pathlib import Path
 from types import SimpleNamespace
 
-from agent import playerguide
 from agent.minecraft.commands import validate
+from agent.quests import playerguide
 from tests.fake_discord import wait_for
 from tests.test_discord import console, core_of
 from tests.test_discord_levels import ALEX, ALT, call

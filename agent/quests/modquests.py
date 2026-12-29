@@ -29,11 +29,11 @@ from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ..mods.jarinfo import read_mod_jar
 from . import joblevels, roleplay, skillsmagic
-from .mods.jarinfo import read_mod_jar
 
 if TYPE_CHECKING:
-    from .core import ServerContext
+    from ..core import ServerContext
 
 log = logging.getLogger("msc.modquests")
 

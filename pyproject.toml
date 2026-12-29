@@ -203,7 +203,13 @@ protected_modules = ["agent.api"]
 allowed_importers = ["agent.main"]
 
 [[tool.importlinter.contracts]]
-name = "The rest of the agent imports a feature's folder, never a file inside it. Fix the root cause: export what is needed in the folder's __init__.py."
+name = "The rest of the agent imports agent/joining, never a file inside it. Fix the root cause: export what is needed in agent/joining/__init__.py."
 type = "protected"
 protected_modules = ["agent.joining.*"]
 allowed_importers = ["agent.joining"]
+
+[[tool.importlinter.contracts]]
+name = "The rest of the agent imports agent/quests, never a file inside it. Fix the root cause: export what is needed in agent/quests/__init__.py."
+type = "protected"
+protected_modules = ["agent.quests.*"]
+allowed_importers = ["agent.quests"]

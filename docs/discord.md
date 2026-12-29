@@ -405,7 +405,7 @@ token and never retries it, leaves a channel alone for 10 minutes after a
 403, waits as long as Discord asks on a 429 and resumes after a drop with
 growing waits. `bot.py` holds the commands and buttons, `live.py` what the status
 commands, status message and presence say, `bridge.py` the chat bridge's words, `progress.py` what /stats, /level, the leaderboard and the quest board say, `layout.py` the channels, roles,
-Level roles, grants and checks, `links.py` the linked accounts, `botpc.py` the Bot PC and Bot links. The stats reader is `agent/stats.py`, Levels are `agent/levels.py`, quests `agent/quests.py`, events and polls `agent/game_events.py` and whitelist requests and addresses `agent/whitelist.py`, with no Discord inside. Without a token none of it
+Level roles, grants and checks, `links.py` the linked accounts, `botpc.py` the Bot PC and Bot links. The stats reader is `agent/stats.py`, Levels are `agent/levels.py`, quests `agent/quests/`, events and polls `agent/game_events.py` and whitelist requests and addresses `agent/whitelist.py`, with no Discord inside. Without a token none of it
 runs and the client isn't imported.
 
 Tests use a fake Discord (`tests/fake_discord.py`). There's also an opt-in

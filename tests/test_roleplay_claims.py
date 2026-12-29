@@ -11,8 +11,8 @@ import json
 
 import pytest
 
-from agent import landclaims, quests, roleplay_mods
-from agent.quests import period_of
+from agent.quests import landclaims, roleplay_mods, rules
+from agent.quests.rules import period_of
 from tests import nbt_files
 from tests.conftest import build_config
 from tests.test_discord import core_of, signed_in
@@ -279,6 +279,6 @@ def test_shop_and_town_quests_say_they_cant_check(paper, key, kind, words):
     call(paper, core.quests._row, found, ctx, ALEX, period_of(found["repeat"]))
     call(paper, core.quests.check)
     board = paper.get("/api/servers/test/quests").json()["quests"]
-    assert board[-1]["paused"] == quests.CANT_CHECK[kind]
+    assert board[-1]["paused"] == rules.CANT_CHECK[kind]
     assert words in board[-1]["paused"]
     assert progress(core, quest, ALEX) == (0, None)

@@ -475,12 +475,13 @@ def test_quests_only_send_commands_built_from_their_templates():
     """A quest never holds a command (ADR 0004): rewards and the item count
     are fixed templates filled with checked values, sent through the player
     actions' validation, never straight to the console."""
-    from agent import quests
+    from agent.quests import rules
 
-    source = Path(quests.__file__).read_text(encoding="utf-8")
+    files = sorted(Path(rules.__file__).parent.glob("*.py"))
+    source = "".join(f.read_text(encoding="utf-8") for f in files)
     for forbidden in ("send_command", "subprocess", "os.system", "eval(", "exec("):
         assert forbidden not in source, forbidden
-    templates = [*quests.JAVA_REWARDS.values(), *quests.BEDROCK_REWARDS.values(), quests.ITEM_CHECK]
+    templates = [*rules.JAVA_REWARDS.values(), *rules.BEDROCK_REWARDS.values(), rules.ITEM_CHECK]
     assert {t.command.split(" ")[0] for t in templates} == {
         "give",
         "xp",
@@ -489,7 +490,7 @@ def test_quests_only_send_commands_built_from_their_templates():
         "team",
         "tag",
     }
-    assert quests.ITEM_CHECK.command.endswith(" 0")  # counts, never takes
+    assert rules.ITEM_CHECK.command.endswith(" 0")  # counts, never takes
     for t in templates:
         if t.command.startswith("scoreboard"):  # coins: only ever added
             assert t.command.split(" ")[1:3] == ["players", "add"]
@@ -498,15 +499,15 @@ def test_quests_only_send_commands_built_from_their_templates():
         if t.command.startswith("tag"):
             assert t.command.split(" ")[2] == "add"
     for wrong in ("diamond 1\nop me", "diamond;op", "op me", "diamond 64"):
-        with pytest.raises(quests.QuestError):
-            quests.check_rewards([{"kind": "item", "item": wrong, "count": 1}])
+        with pytest.raises(rules.QuestError):
+            rules.check_rewards([{"kind": "item", "item": wrong, "count": 1}])
 
 
 def test_roleplay_extras_only_send_their_templates():
     """Titles and Boss events send fixed team and summon templates, filled
     with checked values and sent through the player actions' validation,
     never straight to the console."""
-    from agent import roleplay_extras
+    from agent.quests import roleplay_extras
 
     source = Path(roleplay_extras.__file__).read_text(encoding="utf-8")
     for forbidden in ("send_command", "subprocess", "os.system", "eval(", "exec("):
@@ -524,7 +525,7 @@ def test_races_and_dice_only_send_their_templates():
     """Races set fixed attributes with /attribute, and dice and !me lines
     are one tellraw to everyone, filled with checked values and sent through
     the player actions' validation, never straight to the console."""
-    from agent import characters
+    from agent.quests import characters
 
     source = Path(characters.__file__).read_text(encoding="utf-8")
     for forbidden in ("send_command", "subprocess", "os.system", "eval(", "exec("):
@@ -541,7 +542,7 @@ def test_coins_only_send_their_scoreboard_templates():
     objective (and the quests' item give), filled with checked values and
     sent through the player actions' validation, never straight to the
     console."""
-    from agent import coins
+    from agent.quests import coins
 
     source = Path(coins.__file__).read_text(encoding="utf-8")
     for forbidden in ("send_command", "subprocess", "os.system", "eval(", "exec("):

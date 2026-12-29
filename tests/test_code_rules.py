@@ -94,7 +94,7 @@ LONG_FILES = {
     "agent/discord/bot.py",
     "agent/minecraft/process.py",
     "agent/mods/manager.py",
-    "agent/quests.py",
+    "agent/quests/book.py",
     "agent/security/auth.py",
     "desktop/gear.py",
     "desktop/mods.py",

@@ -23,16 +23,16 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from ..events import Event
+from ..levels import TOP
+from ..minecraft.commands import CommandError
+from ..minecraft.playeractions import Action, PlayerActionError, check_name
+from ..servertypes.versions import version_key
 from . import joblevels, roleplay, roleplay_extras, skillsmagic
-from .events import Event
-from .levels import TOP
-from .minecraft.commands import CommandError
-from .minecraft.playeractions import Action, PlayerActionError, check_name
-from .servertypes.versions import version_key
 
 if TYPE_CHECKING:
-    from .core import ServerContext
-    from .quests import Quests
+    from ..core import ServerContext
+    from .book import Quests
 
 log = logging.getLogger(__name__)
 

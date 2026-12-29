@@ -14,7 +14,7 @@ from agent import game_events, levels
 from agent.addons import world_path
 from agent.discord.bot import COMMANDS, command_list
 from agent.game_events import check_event, check_poll, parse_time
-from agent.quests import QuestError
+from agent.quests.rules import QuestError
 from agent.security import permissions as P
 from agent.stats import earned_at
 from tests.conftest import build_bedrock_config

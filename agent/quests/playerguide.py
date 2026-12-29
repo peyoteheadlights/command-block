@@ -21,13 +21,13 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any
 
+from ..minecraft.commands import CommandError
+from ..minecraft.playeractions import Action, PlayerActionError, check_name
+from ..servertypes.versions import version_key
 from . import economy, roleplay
-from .minecraft.commands import CommandError
-from .minecraft.playeractions import Action, PlayerActionError, check_name
-from .servertypes.versions import version_key
 
 if TYPE_CHECKING:
-    from .core import ServerContext
+    from ..core import ServerContext
 
 log = logging.getLogger("msc.playerguide")
 

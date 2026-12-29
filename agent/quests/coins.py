@@ -3,7 +3,7 @@ scoreboard objective in the world (``cb_coins``), so Vanilla and Bedrock
 servers get money with no install. Players see them under the owner's word
 for them ("Coins", "Gold") in the player list.
 
-Quests pay coins through the money reward template (agent/quests.py). Two
+Quests pay coins through the money reward template (agent/quests/rules.py). Two
 defaults keep coins worth something from the first day:
 
 - the daily cap: a player gets at most this many coins a day from rewards,
@@ -25,13 +25,13 @@ import re
 import time
 from typing import TYPE_CHECKING, Any
 
+from ..minecraft.commands import CommandError
+from ..minecraft.playeractions import DONE, FAILED, UNCHANGED, Action, PlayerActionError
 from . import roleplay
-from .minecraft.commands import CommandError
-from .minecraft.playeractions import DONE, FAILED, UNCHANGED, Action, PlayerActionError
 
 if TYPE_CHECKING:
-    from .core import ServerContext
-    from .quests import Quests
+    from ..core import ServerContext
+    from .book import Quests
 
 OBJECTIVE = "cb_coins"
 MAX_REWARD = 10_000  # coins one reward can pay
@@ -318,7 +318,7 @@ class Coins:
             self._buying.discard(key)
 
     async def _buy(self, ctx: ServerContext, name: str, item: str, count: int, price: int) -> str:
-        from .quests import JAVA_REWARDS
+        from .rules import JAVA_REWARDS
 
         coins = settings(self.db, ctx.server_id)["name"]
         balance = await self.balance(ctx, name)

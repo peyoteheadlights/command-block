@@ -1,5 +1,5 @@
 """Where the money of Roleplay and Quests is kept: the built-in coins
-(agent/coins.py), or an economy plugin that Command Block can both pay
+(agent/quests/coins.py), or an economy plugin that Command Block can both pay
 into and read back.
 
 Only EssentialsX is on that list. It answers ``eco give`` and ``balance``
@@ -32,15 +32,15 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any
 
+from ..minecraft.commands import CommandError
+from ..minecraft.playeractions import DONE, FAILED, Action, PlayerActionError
+from ..minecraft.properties import world_folders
+from ..safechange import SafeChange, SafeChangeError, safe_change_job
 from . import coins
-from .minecraft.commands import CommandError
-from .minecraft.playeractions import DONE, FAILED, Action, PlayerActionError
-from .minecraft.properties import world_folders
-from .safechange import SafeChange, SafeChangeError, safe_change_job
 
 if TYPE_CHECKING:
-    from .core import ServerContext
-    from .jobs import JobHandle
+    from ..core import ServerContext
+    from ..jobs import JobHandle
 
 SOURCE = "money_source"  # the economy key, or None for the built-in coins
 MOVE = "money_move"  # {"moved_at", "left": {name: coins}, "check": [names]}

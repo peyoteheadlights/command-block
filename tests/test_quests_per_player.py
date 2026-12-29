@@ -12,7 +12,7 @@ from pathlib import Path
 from agent import transfer
 from agent.database import db as dbmodule
 from agent.database.db import Database
-from agent.quests import period_of
+from agent.quests.rules import period_of
 from tests.fake_discord import MEMBER_ID
 from tests.test_discord import (  # noqa: F401  (agent and fake are fixtures)
     agent,
