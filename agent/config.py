@@ -23,7 +23,7 @@ from typing import Any
 import yaml
 
 from . import appinfo
-from .files import read_json
+from .files import read_json, write_file
 from .settings import (
     DEFAULTS,
     GLOBAL_SECTIONS,
@@ -507,8 +507,8 @@ class Config:
             previous = target.read_bytes()
             original = target.with_name(target.name + ORIGINAL_SUFFIX)
             if not original.exists():
-                original.write_bytes(previous)
-            target.with_name(target.name + BACKUP_SUFFIX).write_bytes(previous)
+                write_file(original, previous)
+            write_file(target.with_name(target.name + BACKUP_SUFFIX), previous)
         data = copy.deepcopy(self._data)
         servers = data.pop("servers")
         if self._single_block and len(servers) == 1:
@@ -517,10 +517,7 @@ class Config:
             out = {"server": servers[0], **data}
         else:
             out = {"servers": servers, **data}
-        target.write_text(
-            yaml.safe_dump(out, sort_keys=False, allow_unicode=True),
-            encoding="utf-8",
-        )
+        write_file(target, yaml.safe_dump(out, sort_keys=False, allow_unicode=True))
         self.source = target
         return target
 
@@ -586,7 +583,7 @@ class Config:
         layout = self.layout()
         if not self.layout_path.is_file():
             self.layout_path.parent.mkdir(parents=True, exist_ok=True)
-            self.layout_path.write_text(json.dumps(layout, indent=2), encoding="utf-8")
+            write_file(self.layout_path, json.dumps(layout, indent=2))
 
     def server_data_dir(self, server_id: str) -> Path:
         if self.layout().get("flat_server") == server_id:
