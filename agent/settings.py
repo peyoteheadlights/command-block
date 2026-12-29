@@ -189,7 +189,7 @@ class ServerSettings(Section):
     # "Let friends join from the internet": the router sends the game ports
     # to this PC by UPnP while the server runs (agent/internet.py).
     internet: bool = False
-    # Join protection (agent/joinguard.py): the guard in front of a Java
+    # Join protection (agent/joining/): the guard in front of a Java
     # server, off by default. Size "" picks small or big by itself; limits
     # the owner changed in Technical; only home network and Tailscale.
     join_protection: bool = False

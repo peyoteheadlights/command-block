@@ -1020,7 +1020,7 @@ checked. It deletes nothing, and finding nothing isn't a clean bill.
 
 ## Join protection
 
-Join protection (`agent/joinguard.py`, off by default, Java only) moves the
+Join protection (`agent/joining/`, off by default, Java only) moves the
 server to 127.0.0.1 on a private port for that run (`server-ip` in
 server.properties and `--port` on the start line, both put back when it
 starts without it) and listens on the server's own port in a thread of the

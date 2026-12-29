@@ -28,7 +28,7 @@ from .discord.links import Links
 from .events import AGENT_SCOPE, Event, EventBus
 from .game_events import GameEvents
 from .jobs import JobTracker
-from .joinguard import GuardHub
+from .joining import GuardHub
 from .keepawake import KeepAwake
 from .minecraft.crash import CrashReporter
 from .minecraft.process import MinecraftServer, ServerError
@@ -131,7 +131,7 @@ class AgentCore:
 
         self.meeting_point = MeetingPoint(self)
         self.wake = Wake(self)
-        # Join protection and "Start when someone joins" (agent/joinguard.py).
+        # Join protection and "Start when someone joins" (agent/joining/).
         self.guard = GuardHub(self)
         # The download link for made modpacks and resource packs (agent/downloadlink.py).
         from .downloadlink import LinkServer

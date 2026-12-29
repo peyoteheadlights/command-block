@@ -12,7 +12,7 @@ MIGRATIONS: list[tuple[int, str]] = [
     *FIRST_20,
     (
         21,
-        # Join protection's name-to-address log (agent/joinguard.py): the
+        # Join protection's name-to-address log (agent/joining/): the
         # address masked (1.2.x.x), the newest few hundred per server.
         """
         CREATE TABLE join_log (

@@ -55,7 +55,7 @@ from urllib.parse import urlparse
 
 from . import companion, gamesettings, internet, modpackmake, upnp
 from .files import file_hash
-from .joinguard import address_key
+from .joining import address_key
 from .minecraft import properties
 from .modpack import ModpackError
 from .ports import is_free

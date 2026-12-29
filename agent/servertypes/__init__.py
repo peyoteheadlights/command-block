@@ -115,7 +115,7 @@ class ServerType:
     # "raknet" (Bedrock: NetherNet's join page, then RakNet's ping over UDP).
     ping: str = "tcp"
     # Can sit behind Join protection and wake when someone joins (agent/
-    # joinguard.py): a Java server on TCP.
+    # joining/): a Java server on TCP.
     wakes_on_join: bool = True
     # The port a new server of this type starts looking from.
     default_port: int = 25565

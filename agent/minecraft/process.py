@@ -180,7 +180,7 @@ class MinecraftServer:
         # True when auto-sleep stopped this server because nobody was
         # playing, so the apps can say why it is off. Cleared on start.
         self._stopped_for_sleep = False
-        # Join protection (agent/joinguard.py): called as the server starts,
+        # Join protection (agent/joining/): called as the server starts,
         # gives extra start arguments (["--port", private] behind the guard).
         # behind_guard is then the public port the guard holds, and
         # launch_args what this run was started with.

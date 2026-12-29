@@ -31,7 +31,7 @@ from collections import deque
 from typing import TYPE_CHECKING, Any
 
 from ..events import Event
-from ..joinguard import varint
+from ..joining import varint
 from ..minecraft import nethernet, raknet
 from ..minecraft.analyzer import analyze
 from ..minecraft.console import BEDROCK_LIST_RE, PLAYER_LIST_RE

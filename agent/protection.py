@@ -160,7 +160,7 @@ class Facts:
     login: list[dict[str, Any]] = field(default_factory=list)  # login add-ons for the type
     antibot: list[dict[str, Any]] = field(default_factory=list)
     spam: dict[str, Any] = field(default_factory=dict)
-    join: dict[str, Any] | None = None  # Join protection's status (agent/joinguard.py)
+    join: dict[str, Any] | None = None  # Join protection's status (agent/joining/)
     join_burst_seen: bool = False  # 15+ new names in one minute within 7 days
     proxy: list[dict[str, Any]] = field(default_factory=list)  # proxy add-ons for the type
     anticheat: list[str] | None = None  # anti-cheats in; None: none runs on this type
@@ -274,7 +274,7 @@ def _burst_seen(ctx: ServerContext) -> bool:
     protection is off)."""
     import time
 
-    from .joinguard import PRESETS
+    from .joining import PRESETS
 
     row = ctx.db.query_one(
         "SELECT COUNT(*) AS n FROM players WHERE server_id = ? AND first_seen > ? "

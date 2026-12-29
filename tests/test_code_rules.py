@@ -34,7 +34,7 @@ def files(*folders: str) -> Iterator[tuple[str, ast.Module]]:
 TYPE_NAMES = {
     "agent/anticheat.py": 1,
     "agent/bringin.py": 4,
-    "agent/joinguard.py": 3,
+    "agent/joining/server.py": 3,
     "agent/mods/jarinfo.py": 5,
     "agent/mods/live.py": 1,
     "agent/mods/manager.py": 1,
@@ -92,7 +92,6 @@ MOST_LINES = 1000
 LONG_FILES = {
     "agent/backups/manager.py",
     "agent/discord/bot.py",
-    "agent/joinguard.py",
     "agent/minecraft/process.py",
     "agent/modpack.py",
     "agent/mods/manager.py",

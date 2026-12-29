@@ -155,7 +155,7 @@ disable_error_code = ["attr-defined"]
 [[tool.mypy.overrides]]
 # Every function here says what it takes and returns. Add to the list, never take off it.
 module = ["agent.api.*", "agent.config", "agent.core",
-    "agent.database.*", "agent.servercontext", "agent.settings"]
+    "agent.database.*", "agent.joining.*", "agent.servercontext", "agent.settings"]
 disallow_untyped_defs = true
 disallow_incomplete_defs = true
 
@@ -200,3 +200,9 @@ name = "Only agent/main.py loads the API: calls go from the API to the server lo
 type = "protected"
 protected_modules = ["agent.api"]
 allowed_importers = ["agent.main"]
+
+[[tool.importlinter.contracts]]
+name = "The rest of the agent imports a feature's folder, never a file inside it. Fix the root cause: export what is needed in the folder's __init__.py."
+type = "protected"
+protected_modules = ["agent.joining.*"]
+allowed_importers = ["agent.joining"]

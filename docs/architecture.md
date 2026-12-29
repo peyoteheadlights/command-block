@@ -233,6 +233,8 @@ agent/
   gamesettings.py      saving server.properties through the safe-change routine
   duplicate.py         copying a server into a new one, as a job
   modpack.py           reading and importing Modrinth .mrpack files
+  joining/             Join protection: the port in front of a Java server
+                       (rules, packets, listener, server, guard)
   joininfo.py          the addresses friends type, read from this machine
   autosleep.py         stopping a server nobody is playing on, per server
   worldundo.py         the "Restore world" timeline, over the existing backups

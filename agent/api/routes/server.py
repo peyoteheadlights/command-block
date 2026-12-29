@@ -10,7 +10,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from ... import downtime, joinguard
+from ... import downtime, joining
 from ...core import ServerContext
 from ...events import Event
 from ...minecraft.commands import CommandError, ValidatedCommand, validate
@@ -673,7 +673,7 @@ async def _guard_ban(
     target = words[1] if len(words) > 1 else ""
     hub = ctx.core.guard
     try:
-        address: str | None = joinguard.address_key(target)
+        address: str | None = joining.address_key(target)
     except ValueError:
         address = hub.address_of(ctx, target)
     if not address:

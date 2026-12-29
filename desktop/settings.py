@@ -1075,7 +1075,7 @@ class SettingsPage(Page):
         return frame
 
     def join(self, server: dict, now: dict) -> QFrame:
-        """Join protection (agent/joinguard.py): one switch in Simple, and in
+        """Join protection (agent/joining/): one switch in Simple, and in
         Technical the size, limits, home-only, Launch mode, blocks and log."""
         frame, layout, on = switch_card(
             text("serverset.join"), text("serverset.join_label"), text("serverset.join_note")

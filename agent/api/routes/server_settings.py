@@ -311,7 +311,7 @@ async def update_server_settings(  # noqa: C901
 
 
 def _join_limits(value: Any) -> dict | None:
-    from ...joinguard import LIMIT_KEYS
+    from ...joining import LIMIT_KEYS
 
     if not isinstance(value, dict) or not set(value) <= set(LIMIT_KEYS):
         return None
