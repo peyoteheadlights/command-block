@@ -150,6 +150,42 @@ async def test_a_restart_that_breaks_is_not_left_waiting(make_config, monkeypatc
     assert not server.up_or_restarting
 
 
+async def test_a_restart_pressed_as_the_server_exits_brings_it_back(make_config, monkeypatch):
+    """Its console closes a moment before the process ends."""
+    server = MinecraftServer(make_config(), EventBus())
+    await server.start()
+    assert await server.wait_online(timeout=20)
+    monkeypatch.setattr(process, "RESTART_GAP", 0)
+    stop = asyncio.create_task(server.stop())
+    await asyncio.sleep(0)  # the stop is sent, and the server is still up
+
+    async def closed():
+        raise ConnectionResetError("Connection lost")
+
+    monkeypatch.setattr(server.process.stdin, "drain", closed)
+    assert server.running
+    assert (await asyncio.wait_for(server.restart(), timeout=20))["restarted"] is True
+    await stop
+    await server.kill()
+
+
+async def test_a_restart_that_could_not_be_sent_is_not_left_waiting(make_config, monkeypatch):
+    """The server is still up, so its next stop is a plain stop."""
+    server = MinecraftServer(make_config(), EventBus())
+    await server.start()
+    assert await server.wait_online(timeout=20)
+    monkeypatch.setattr(process, "CONSOLE_CLOSED_WAIT", 0.1)
+
+    async def closed(*_args, **_kwargs):
+        raise ServerError("Could not write to the server console")
+
+    monkeypatch.setattr(server, "send_command", closed)
+    with pytest.raises(ServerError, match="Could not write"):
+        await server.restart()
+    assert server.running and server.stop_for is None
+    await server.kill()
+
+
 # ------------------------------------------------------------- every order
 @pytest.mark.parametrize("from_the", ["request", "gap"])
 @pytest.mark.parametrize("steps", itertools.product(["start", "stop", "restart", "kill"], repeat=2))

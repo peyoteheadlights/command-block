@@ -58,6 +58,7 @@ if TYPE_CHECKING:
 log = logging.getLogger("msc.process")
 
 RESTART_GAP = 1.0  # seconds between the stop and the start of a restart
+CONSOLE_CLOSED_WAIT = 5.0  # seconds a server gets to end once its console has closed
 
 NO_CONSOLE = (
     "This server was still running when the agent started, so the agent can't reach its "
@@ -714,17 +715,27 @@ class MinecraftServer:
         if self.left_behind is not None:
             raise ServerError(STOP_IN_GAME)
         timeout = timeout if timeout is not None else self.config.server.stop_timeout
-        self.stop_for = stop_for
+        proc = self.process
+        assert proc is not None  # self.running checked above
+        before, self.stop_for = self.stop_for, stop_for
         self._stop_reason = reason
         await self.set_state(ServerState.STOPPING, f"Stop requested by {actor}")
         if self.db:
             self.db.add_event(self.server_id, "server_stop_requested", f"Stop requested by {actor}")
 
-        sent = await self.send_command("stop", internal=True)
-        forced = False
-        assert self.process is not None  # self.running checked above
         try:
-            await asyncio.wait_for(self.process.wait(), timeout=timeout)
+            sent = await self.send_command("stop", internal=True)
+        except ServerError:
+            # A server that is exiting already closes its console first.
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(proc.wait(), timeout=CONSOLE_CLOSED_WAIT)
+            if proc.returncode is None:
+                self.stop_for = before
+                raise
+            sent = False
+        forced = False
+        try:
+            await asyncio.wait_for(proc.wait(), timeout=timeout)
         except TimeoutError:
             forced = True
             self._emit_console(
