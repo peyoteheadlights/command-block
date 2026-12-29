@@ -20,6 +20,41 @@ class ServerState(str, Enum):
     UNKNOWN = "UNKNOWN"
 
 
+# Where a server may go from each state. Staying in the same one is always
+# fine. verify_state() looks at the PC itself, so it isn't held to this.
+MOVES: dict[ServerState, set[ServerState]] = {
+    ServerState.UNKNOWN: {ServerState.STARTING, ServerState.OFFLINE},
+    ServerState.OFFLINE: {ServerState.STARTING},
+    ServerState.STARTING: {
+        ServerState.ONLINE,
+        ServerState.RESTARTING,
+        ServerState.STOPPING,
+        ServerState.OFFLINE,
+        ServerState.CRASHED,
+    },
+    ServerState.ONLINE: {
+        ServerState.RESTARTING,
+        ServerState.STOPPING,
+        ServerState.OFFLINE,
+        ServerState.CRASHED,
+    },
+    ServerState.RESTARTING: {ServerState.STOPPING, ServerState.OFFLINE, ServerState.CRASHED},
+    # A restart asked for while it stops: back to restarting.
+    ServerState.STOPPING: {ServerState.RESTARTING, ServerState.OFFLINE},
+    # OFFLINE from the two below: a start its checks refused.
+    ServerState.CRASHED: {
+        ServerState.STARTING,
+        ServerState.RESTART_PENDING,
+        ServerState.OFFLINE,
+    },
+    ServerState.RESTART_PENDING: {
+        ServerState.STARTING,
+        ServerState.CRASHED,
+        ServerState.OFFLINE,
+    },
+}
+
+
 class ExitReason(str, Enum):
     USER_STOP = "user_stop"  # operator pressed STOP / RESTART
     SCHEDULED_STOP = "scheduled_stop"  # a scheduled task asked for it

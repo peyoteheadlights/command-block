@@ -40,7 +40,7 @@ from . import cpu, ending, pidfile
 from .autorestart import CrashRestarts
 from .console import ConsoleBuffer, ConsoleLine, extract_signals
 from .launch import Launch
-from .state import NORMAL_REASONS, ExitReason, ServerError, ServerState, StopFor
+from .state import MOVES, NORMAL_REASONS, ExitReason, ServerError, ServerState, StopFor
 
 if TYPE_CHECKING:
     from ..config import ServerConfig
@@ -396,6 +396,9 @@ class MinecraftServer:
         self, state: ServerState, message: str = "", level: str = "info", **data: Any
     ) -> None:
         previous = self.state
+        if state is not previous and state not in MOVES[previous]:
+            # A mistake in the agent. What happened is still shown.
+            log.error("server state went from %s to %s", previous.value, state.value)
         self.state = state
         self.state_verified_at = time.time()
         await self.bus.publish(
@@ -419,7 +422,7 @@ class MinecraftServer:
         self, actor: str = "system", _from_pending: bool = False, job_id: str | None = None
     ) -> dict[str, Any]:
         async with self.lock:
-            if self.state in (ServerState.STARTING, ServerState.ONLINE, ServerState.STOPPING):
+            if ServerState.STARTING not in MOVES[self.state]:
                 raise ServerError(
                     f"The server is already {self.state.value.lower()}; start ignored"
                 )
