@@ -166,7 +166,7 @@ def entry(
     name: str,
     folder: Path,
     base: servertypes.ServerType,
-    jar: str,
+    jar: str | None,
     memory: int,
     port: int,
 ) -> dict[str, Any]:

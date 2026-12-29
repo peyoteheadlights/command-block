@@ -52,7 +52,7 @@ from .servertypes.install import find_args_file, install_plan
 from .servertypes.versions import _neoforge_minecraft, make_plan
 
 if TYPE_CHECKING:
-    from .core import AgentCore
+    from .core import AgentCore, ServerContext
     from .jobs import Job, JobHandle
 
 log = logging.getLogger("msc.bringin")
@@ -402,7 +402,111 @@ def _fix_port(
     return free, f"It didn't set a port, so it uses port {free}."
 
 
-async def bring_in(  # noqa: C901
+def _choose_jar(found: Found, based_on: str | None, trusted: bool, jar: str | None) -> str | None:
+    """The jar that starts it. A server of no known type needs the owner to
+    pick what it's based on, trust it, and say which jar."""
+    if found.type is not None:
+        return found.jar
+    if not based_on:
+        raise BringInError(
+            "The app can't tell which kind of server this is. Pick the kind it's based on, "
+            "and it comes in as your own server jar."
+        )
+    if not trusted:
+        raise BringInError(custom.WARNING + " Tick the box to say you trust it.")
+    chosen_jar = (jar or found.jar or "").strip()
+    if chosen_jar not in found.jars:
+        raise BringInError("Pick which jar in it is the server.")
+    return chosen_jar
+
+
+def _new_folder(core: AgentCore, directory: str, size_bytes: int) -> Path:
+    """The folder it goes in, checked for safety and for room on the disk."""
+    registered = [(ctx.name, ctx.config.server_dir) for ctx in core.servers.values()]
+    try:
+        folder = check_new_server_folder(
+            directory, protected=[PROJECT_ROOT, core.config.data_dir], registered=registered
+        )
+    except PathSafetyError as exc:
+        raise BringInError(str(exc)) from exc
+    room = shutil.disk_usage(folder.parent).free
+    if size_bytes + SPARE_BYTES > room:
+        raise BringInError(
+            f"It needs {size_bytes // 1024**2} MB and the disk has "
+            f"{room // 1024**2} MB free, so it wasn't copied."
+        )
+    return folder
+
+
+async def _copy_in(found: Found, folder: Path, job: JobHandle) -> None:
+    job.step("Copying files", total=found.size_bytes, unit="bytes")
+    folder.mkdir(parents=True, exist_ok=True)
+    source = Path(found.path)
+    if found.source == "zip":
+        files = await asyncio.to_thread(_unzip, source, folder, job.advance)
+    else:
+        files = await asyncio.to_thread(walk, source)
+        await asyncio.to_thread(_copy_files, files, folder, job.advance)
+    ok, detail = await asyncio.to_thread(_check_copy, files, folder)
+    if not ok:
+        raise BringInError(f"The copy didn't work: {detail}")
+
+
+def _entry(
+    core: AgentCore,
+    server_id: str,
+    name: str,
+    folder: Path,
+    server_type: servertypes.ServerType,
+    jar: str | None,
+    port: int,
+    found: Found,
+) -> dict[str, Any]:
+    """Its entry in config.yaml."""
+    memory = 0 if server_type.dialect == "bedrock" else default_memory_mb()[0]
+    entry = custom.entry(core, server_id, name, folder, server_type, jar, memory, port)
+    entry["custom_jar"] = found.type is None
+    if server_type.dialect == "bedrock":
+        entry["jvm_args"] = []
+    if server_type.launch == "args_file" and not found.needs_install:
+        entry["jar"] = ""
+        entry["args_file"] = find_args_file(folder, server_type.id) or ""
+        if not entry["args_file"]:
+            raise BringInError(f"It has no {server_type.name} start file to run.")
+    return entry
+
+
+async def _set_software(
+    ctx: ServerContext,
+    found: Found,
+    server_type: servertypes.ServerType,
+    folder: Path,
+    job: JobHandle,
+) -> None:
+    """Download the server software if the files don't have it, and note
+    which type and versions this server runs."""
+    loader = found.loader
+    if found.needs_install:
+        plan = await make_plan(server_type.id, found.minecraft or "", found.loader)
+        result = await install_plan(ctx, plan, folder, job=job)
+        ctx.config.set("server.jar", result["jar"])
+        ctx.config.set("server.args_file", result["args_file"])
+        loader = result["loader_version"]
+    if server_type.content_folder:
+        ctx.config.set("mods.directory", server_type.content_folder)
+    ctx.config.save()
+    ctx.core.db.set_server_software(ctx.server_id, server_type.id, loader)
+    if found.minecraft:
+        # What its files say; confirmed only once the console prints it.
+        ctx.server.pending_version = {
+            "type": server_type.id,
+            "minecraft_version": found.minecraft,
+            "loader_version": loader,
+            "since": time.time(),
+        }
+
+
+async def bring_in(
     core: AgentCore,
     *,
     path: str,
@@ -428,34 +532,11 @@ async def bring_in(  # noqa: C901
         found.needs_install, found.problem = True, None
     if found.problem:
         raise BringInError(found.problem)
-    chosen_jar = found.jar
-    if found.type is None:
-        if not based_on:
-            raise BringInError(
-                "The app can't tell which kind of server this is. Pick the kind it's based on, "
-                "and it comes in as your own server jar."
-            )
-        if not trusted:
-            raise BringInError(custom.WARNING + " Tick the box to say you trust it.")
-        chosen_jar = (jar or found.jar or "").strip()
-        if chosen_jar not in found.jars:
-            raise BringInError("Pick which jar in it is the server.")
+    chosen_jar = _choose_jar(found, based_on, trusted, jar)
     server_type = (
         custom.check_base(based_on or "") if found.type is None else servertypes.get(found.type)
     )
-    registered = [(ctx.name, ctx.config.server_dir) for ctx in core.servers.values()]
-    try:
-        folder = check_new_server_folder(
-            directory, protected=[PROJECT_ROOT, core.config.data_dir], registered=registered
-        )
-    except PathSafetyError as exc:
-        raise BringInError(str(exc)) from exc
-    room = shutil.disk_usage(folder.parent).free
-    if found.size_bytes + SPARE_BYTES > room:
-        raise BringInError(
-            f"It needs {found.size_bytes // 1024**2} MB and the disk has "
-            f"{room // 1024**2} MB free, so it wasn't copied."
-        )
+    folder = _new_folder(core, directory, found.size_bytes)
     server_id = new_server_id(name, core.config.server_ids)
     existed = folder.is_dir()
     title = f"Bringing in {name}"
@@ -463,56 +544,17 @@ async def bring_in(  # noqa: C901
     async def run(job: JobHandle) -> dict[str, Any]:
         registered_here = False
         try:
-            job.step("Copying files", total=found.size_bytes, unit="bytes")
-            folder.mkdir(parents=True, exist_ok=True)
-            source = Path(found.path)
-            if found.source == "zip":
-                files = await asyncio.to_thread(_unzip, source, folder, job.advance)
-            else:
-                files = await asyncio.to_thread(walk, source)
-                await asyncio.to_thread(_copy_files, files, folder, job.advance)
-            ok, detail = await asyncio.to_thread(_check_copy, files, folder)
-            if not ok:
-                raise BringInError(f"The copy didn't work: {detail}")
+            await _copy_in(found, folder, job)
             job.step("Setting up the server")
             if software and server_type.dialect != "bedrock":
                 await asyncio.to_thread(write_eula, folder, True)  # ticked in the request
             port, note = await asyncio.to_thread(_fix_port, core, folder, server_type)
-            memory = 0 if server_type.dialect == "bedrock" else default_memory_mb()[0]
-            entry = custom.entry(
-                core, server_id, name, folder, server_type, chosen_jar, memory, port
-            )
-            entry["custom_jar"] = found.type is None
-            if server_type.dialect == "bedrock":
-                entry["jvm_args"] = []
-            if server_type.launch == "args_file" and not found.needs_install:
-                entry["jar"] = ""
-                entry["args_file"] = find_args_file(folder, server_type.id) or ""
-                if not entry["args_file"]:
-                    raise BringInError(f"It has no {server_type.name} start file to run.")
+            entry = _entry(core, server_id, name, folder, server_type, chosen_jar, port, found)
             ctx = await core.add_server(entry, user=user)
             registered_here = True
             # Nothing (a click, a schedule, a phone) starts it until it is in.
             ctx.server.held_by = title
-            loader = found.loader
-            if found.needs_install:
-                plan = await make_plan(server_type.id, found.minecraft or "", found.loader)
-                result = await install_plan(ctx, plan, folder, job=job)
-                ctx.config.set("server.jar", result["jar"])
-                ctx.config.set("server.args_file", result["args_file"])
-                loader = result["loader_version"]
-            if server_type.content_folder:
-                ctx.config.set("mods.directory", server_type.content_folder)
-            ctx.config.save()
-            core.db.set_server_software(server_id, server_type.id, loader)
-            if found.minecraft:
-                # What its files say; confirmed only once the console prints it.
-                ctx.server.pending_version = {
-                    "type": server_type.id,
-                    "minecraft_version": found.minecraft,
-                    "loader_version": loader,
-                    "since": time.time(),
-                }
+            await _set_software(ctx, found, server_type, folder, job)
             job.step("Making the first backup")
             backup = await ctx.backups.create(
                 name="brought-in", kind="manual", note="Right after it was brought in", job=job

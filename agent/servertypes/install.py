@@ -469,7 +469,142 @@ def _declares(mod, minecraft: str) -> bool | None:
 # ----------------------------------------------------------------------
 # the change itself
 # ----------------------------------------------------------------------
-async def change_version(  # noqa: C901
+async def _replace_bedrock(
+    ctx: ServerContext, plan: Plan, directory: Path, job: JobHandle | None
+) -> dict[str, Any]:
+    """Bedrock: only Mojang's files are replaced, moved aside with their
+    folder layout once the new download is here."""
+    from . import bedrock
+
+    current = ctx.config.server_type
+    label = f"{current.id}-{ctx.server.mc_version or 'unknown'}"
+    keep = ctx.config.data_dir / PREVIOUS / f"{time.strftime('%Y%m%d-%H%M%S')}-{label}"
+    old_record = bedrock.shipped_record(ctx)
+    try:
+        result = await bedrock.install(ctx, plan, directory, job=job, keep=keep)
+    except (bedrock.BedrockError, DownloadError) as exc:
+        raise InstallError(str(exc)) from exc
+    kept = {
+        "folder": str(keep),
+        "moved": result.pop("moved_aside"),
+        "type": current.id,
+        "jar": ctx.config.server.jar,
+        "args_file": ctx.config.server.args_file,
+        "shipped": old_record,
+    }
+    return {
+        **result,
+        "previous": kept,
+        "content_moved_aside": {"moved": [], "kept": [], "folder": None},
+    }
+
+
+async def _replace_software(
+    ctx: ServerContext, plan: Plan, directory: Path, target: ServerType, job: JobHandle | None
+) -> dict[str, Any]:
+    from .change import move_files, plan_files, undo_moves
+
+    current = ctx.config.server_type
+    kept = move_software_aside(ctx, current, f"{current.id}-{ctx.server.mc_version or 'unknown'}")
+    moved_content: dict[str, Any] = {"moved": [], "kept": [], "folder": None}
+    try:
+        if target.id != current.id:
+            moved_content = move_files(directory, plan_files(directory, current, target))
+        result = await install_plan(ctx, plan, directory, job=job)
+    except BaseException:
+        # Put the old software and files back, so a failed change leaves
+        # the server exactly as it was.
+        undo_moves(directory, moved_content.get("moves", []))
+        for entry in plan.downloads:
+            (directory / entry.spec.name).unlink(missing_ok=True)
+        if plan.jar:
+            (directory / plan.jar).unlink(missing_ok=True)
+        try:
+            put_software_back(ctx, kept)
+        except Exception:  # pragma: no cover - reported, never hidden
+            log.exception("could not put the previous server software back")
+        raise
+    return {**result, "previous": kept, "content_moved_aside": moved_content}
+
+
+def _start_file_there(
+    directory: Path, target: ServerType, result: dict[str, Any]
+) -> tuple[bool, str]:
+    """The files are really there and the server can be launched."""
+    if result["args_file"]:
+        path = directory / result["args_file"]
+        if not path.is_file():
+            return False, f"{target.name}'s start file isn't there after the change"
+        return True, f"{target.name}'s start file is in place ({result['args_file']})"
+    jar = directory / result["jar"]
+    if not jar.is_file():
+        return False, f"{result['jar']} isn't there after the change"
+    if jar.stat().st_size < 1024:
+        return False, f"{result['jar']} is too small to be a server file"
+    return True, f"{result['jar']} is in place ({jar.stat().st_size} bytes)"
+
+
+def _record_change(
+    ctx: ServerContext,
+    target: ServerType,
+    minecraft: str,
+    outcome: dict[str, Any],
+    *,
+    previous_loader: str | None,
+    crossplay_off: bool,
+    user: str,
+) -> None:
+    """Called once the change worked, so the config and the database row
+    follow the change, not the request."""
+    current = ctx.config.server_type
+    ctx.config.set("server.type", target.id)
+    ctx.config.set("server.jar", outcome["jar"])
+    ctx.config.set("server.args_file", outcome["args_file"])
+    if target.content_folder and target.content_folder != current.content_folder:
+        ctx.config.set("mods.directory", target.content_folder)
+    # Geyser and Floodgate are built for one kind of server, so after a
+    # type change the ones in place belong to the old kind (they were
+    # moved aside with the other add-ons). Crossplay is switched off
+    # rather than shown as on when it can't work; turning it on again
+    # fetches the builds for the new kind.
+    if crossplay_off:
+        ctx.config.set("server.crossplay", False)
+    # The owner's own jar was moved aside with the old software.
+    if target.id != current.id:
+        ctx.config.set("server.custom_jar", False)
+    ctx.config.save()
+    ctx.core.db.set_server_software(ctx.server_id, target.id, outcome["loader_version"])
+    ctx.core.db.register_server(
+        ctx.server_id, ctx.config.server.name, str(_server_dir(ctx)), target.id
+    )
+    # The version is "pending" until the console reports it (house rule 1).
+    ctx.server.pending_version = {
+        "type": target.id,
+        "minecraft_version": minecraft,
+        "loader_version": outcome["loader_version"],
+        "since": time.time(),
+    }
+    ctx.server.mc_version = None
+    ctx.server.loader_version = None
+    ctx.db.set_setting(
+        "version_change",
+        {
+            "at": time.time(),
+            "type": target.id,
+            "minecraft_version": minecraft,
+            "loader_version": outcome["loader_version"],
+            "previous": outcome["previous"],
+            "previous_type": current.id,
+            "previous_loader": previous_loader,
+            "content_moved_aside": outcome["content_moved_aside"],
+            "install_log": outcome["install_log"],
+            "verified": outcome["verified"],
+            "user": user,
+        },
+    )
+
+
+async def change_version(
     ctx: ServerContext,
     type_id: str,
     minecraft: str,
@@ -508,73 +643,13 @@ async def change_version(  # noqa: C901
         else f"Changing {ctx.name} to Minecraft {minecraft}"
     )
 
-    async def apply_exe(job: JobHandle | None) -> dict[str, Any]:
-        """Bedrock: only Mojang's files are replaced, moved aside with their
-        folder layout once the new download is here."""
-        from . import bedrock
-
-        label = f"{current.id}-{ctx.server.mc_version or 'unknown'}"
-        keep = ctx.config.data_dir / PREVIOUS / f"{time.strftime('%Y%m%d-%H%M%S')}-{label}"
-        old_record = bedrock.shipped_record(ctx)
-        try:
-            result = await bedrock.install(ctx, plan, directory, job=job, keep=keep)
-        except (bedrock.BedrockError, DownloadError) as exc:
-            raise InstallError(str(exc)) from exc
-        kept = {
-            "folder": str(keep),
-            "moved": result.pop("moved_aside"),
-            "type": current.id,
-            "jar": ctx.config.server.jar,
-            "args_file": ctx.config.server.args_file,
-            "shipped": old_record,
-        }
-        return {
-            **result,
-            "previous": kept,
-            "content_moved_aside": {"moved": [], "kept": [], "folder": None},
-        }
-
     async def apply(job: JobHandle | None) -> dict[str, Any]:
         if target.launch == "exe":
-            return await apply_exe(job)
-        from .change import move_files, plan_files, undo_moves
-
-        kept = move_software_aside(
-            ctx, current, f"{current.id}-{ctx.server.mc_version or 'unknown'}"
-        )
-        moved_content: dict[str, Any] = {"moved": [], "kept": [], "folder": None}
-        try:
-            if type_change:
-                moved_content = move_files(directory, plan_files(directory, current, target))
-            result = await install_plan(ctx, plan, directory, job=job)
-        except BaseException:
-            # Put the old software and files back, so a failed change leaves
-            # the server exactly as it was.
-            undo_moves(directory, moved_content.get("moves", []))
-            for entry in plan.downloads:
-                (directory / entry.spec.name).unlink(missing_ok=True)
-            if plan.jar:
-                (directory / plan.jar).unlink(missing_ok=True)
-            try:
-                put_software_back(ctx, kept)
-            except Exception:  # pragma: no cover - reported, never hidden
-                log.exception("could not put the previous server software back")
-            raise
-        return {**result, "previous": kept, "content_moved_aside": moved_content}
+            return await _replace_bedrock(ctx, plan, directory, job)
+        return await _replace_software(ctx, plan, directory, target, job)
 
     async def check(result: dict[str, Any]) -> tuple[bool, str]:
-        """The files are really there and the server can be launched."""
-        if result["args_file"]:
-            path = directory / result["args_file"]
-            if not path.is_file():
-                return False, f"{target.name}'s start file isn't there after the change"
-            return True, f"{target.name}'s start file is in place ({result['args_file']})"
-        jar = directory / result["jar"]
-        if not jar.is_file():
-            return False, f"{result['jar']} isn't there after the change"
-        if jar.stat().st_size < 1024:
-            return False, f"{result['jar']} is too small to be a server file"
-        return True, f"{result['jar']} is in place ({jar.stat().st_size} bytes)"
+        return _start_file_there(directory, target, result)
 
     change = SafeChange(
         title=title,
@@ -590,53 +665,15 @@ async def change_version(  # noqa: C901
 
     async def run(job: JobHandle | None) -> dict[str, Any]:
         outcome = await run_safe_change(ctx.server, ctx.backups, change, job=job, user=user)
-        # Only now is the new software what this server is: the config and
-        # the database row follow the change, not the request.
-        ctx.config.set("server.type", target.id)
-        ctx.config.set("server.jar", outcome["jar"])
-        ctx.config.set("server.args_file", outcome["args_file"])
-        if target.content_folder and target.content_folder != current.content_folder:
-            ctx.config.set("mods.directory", target.content_folder)
-        # Geyser and Floodgate are built for one kind of server, so after a
-        # type change the ones in place belong to the old kind (they were
-        # moved aside with the other add-ons). Crossplay is switched off
-        # rather than shown as on when it can't work; turning it on again
-        # fetches the builds for the new kind.
         crossplay_off = type_change and crossplay_was_on
-        if crossplay_off:
-            ctx.config.set("server.crossplay", False)
-        # The owner's own jar was moved aside with the old software.
-        if type_change:
-            ctx.config.set("server.custom_jar", False)
-        ctx.config.save()
-        ctx.core.db.set_server_software(ctx.server_id, target.id, outcome["loader_version"])
-        ctx.core.db.register_server(
-            ctx.server_id, ctx.config.server.name, str(directory), target.id
-        )
-        # The version is "pending" until the console reports it (house rule 1).
-        ctx.server.pending_version = {
-            "type": target.id,
-            "minecraft_version": minecraft,
-            "loader_version": outcome["loader_version"],
-            "since": time.time(),
-        }
-        ctx.server.mc_version = None
-        ctx.server.loader_version = None
-        ctx.db.set_setting(
-            "version_change",
-            {
-                "at": time.time(),
-                "type": target.id,
-                "minecraft_version": minecraft,
-                "loader_version": outcome["loader_version"],
-                "previous": outcome["previous"],
-                "previous_type": current.id,
-                "previous_loader": previous_loader,
-                "content_moved_aside": outcome["content_moved_aside"],
-                "install_log": outcome["install_log"],
-                "verified": outcome["verified"],
-                "user": user,
-            },
+        _record_change(
+            ctx,
+            target,
+            minecraft,
+            outcome,
+            previous_loader=previous_loader,
+            crossplay_off=crossplay_off,
+            user=user,
         )
         await ctx.bus.publish(
             Event(

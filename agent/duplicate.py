@@ -34,7 +34,8 @@ import os
 import shutil
 import time
 import zipfile
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -233,7 +234,81 @@ def check_request(
     return name, folder
 
 
-async def start_duplicate(  # noqa: C901
+def _season_of(ctx: ServerContext, backup_id: int) -> Path:
+    """The backup to make the new server from, once it passed its check."""
+    row = ctx.backups.get(backup_id)
+    if row["status"] != "ok":
+        raise DuplicateError("Only a checked backup can become a new server.")
+    if single_files(row) is not None:
+        raise DuplicateError("That backup holds single files, not a whole server.")
+    if not ctx.backups.verify(backup_id)["ok"]:
+        raise DuplicateError("That backup didn't pass its check, so it wasn't used.")
+    return Path(row["path"])
+
+
+@asynccontextmanager
+async def _still_source(
+    ctx: ServerContext, job: JobHandle, title: str, world: str, folder: Path
+) -> AsyncIterator[list[str]]:
+    """Keep the source server's files still while they are read. Gives the
+    world folders that were already copied into ``folder``, if any."""
+    paused = held = False
+    held_world: list[str] = []
+    root = ctx.config.server_type.world_root
+    # Bedrock's world is a database that can't be copied while the
+    # server writes it: it is copied under save hold, like a backup.
+    use_hold = (
+        ctx.server.running
+        and world == "copy"
+        and ctx.config.server_type.backup_method == "save_hold"
+        and bool(root)
+    )
+    if not ctx.server.running:
+        # Nothing (a click, a schedule, another device) may start
+        # the source while its files are being read.
+        if ctx.server.held_by:
+            raise DuplicateError(f"Wait for '{ctx.server.held_by}' to finish first.")
+        ctx.server.held_by = title
+        held = True
+    elif use_hold:
+        job.step("Asking the server to hold its world still")
+        try:
+            copied_world = await copy_world(ctx.server, ctx.config.server_dir / root, folder / root)
+        except HoldError as exc:
+            raise DuplicateError(str(exc)) from exc
+        held_world = sorted({f"{root}/{rel.split('/', 1)[0]}" for rel in copied_world})
+    else:
+        # Minecraft writes the world in the background. Save it all
+        # now and pause saving, so the copy is of a still world.
+        job.step("Saving the world and pausing saves")
+        await ctx.server.send_command("save-all flush", internal=True)
+        await asyncio.sleep(3)
+        await ctx.server.send_command("save-off", internal=True)
+        paused = True
+        await asyncio.sleep(1)
+    try:
+        yield held_world
+    finally:
+        if held:
+            ctx.server.held_by = None
+        if paused:
+            await resume_saving(ctx.server, "save-on", "copying the server")
+
+
+async def _remove_copy(
+    core: AgentCore, server_id: str, folder: Path, registered: bool, existed: bool, user: str
+) -> None:
+    """Undo a copy that didn't work: off the list, and its new folder gone."""
+    if registered:
+        try:
+            await core.remove_server(server_id, user=user)
+        except Exception:  # pragma: no cover - reported, never hidden
+            log.exception("could not take the half-made copy off the list")
+    if not existed:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+async def start_duplicate(
     core: AgentCore,
     ctx: ServerContext,
     *,
@@ -250,16 +325,9 @@ async def start_duplicate(  # noqa: C901
     settings and add-ons replace the copy's, and the live server is left
     as it is."""
     name, folder = check_request(core, ctx, name, directory, world)
-    season: Path | None = None
-    if from_backup is not None:
-        row = ctx.backups.get(from_backup)
-        if row["status"] != "ok":
-            raise DuplicateError("Only a checked backup can become a new server.")
-        if single_files(row) is not None:
-            raise DuplicateError("That backup holds single files, not a whole server.")
-        if not ctx.backups.verify(from_backup)["ok"]:
-            raise DuplicateError("That backup didn't pass its check, so it wasn't used.")
-        season, world = Path(row["path"]), "fresh"
+    season = _season_of(ctx, from_backup) if from_backup is not None else None
+    if season is not None:
+        world = "fresh"
     port = core.ports.suggest()
     if port is None:
         raise DuplicateError("No free port was found for the new server.")
@@ -274,43 +342,7 @@ async def start_duplicate(  # noqa: C901
         files: list[tuple[Path, str, int]] = []
 
         async def copy(handle: JobHandle | None) -> dict[str, Any]:
-            paused = held = False
-            held_world: list[str] = []
-            root = ctx.config.server_type.world_root
-            # Bedrock's world is a database that can't be copied while the
-            # server writes it: it is copied under save hold, like a backup.
-            use_hold = (
-                ctx.server.running
-                and world == "copy"
-                and ctx.config.server_type.backup_method == "save_hold"
-                and bool(root)
-            )
-            if not ctx.server.running:
-                # Nothing (a click, a schedule, another device) may start
-                # the source while its files are being read.
-                if ctx.server.held_by:
-                    raise DuplicateError(f"Wait for '{ctx.server.held_by}' to finish first.")
-                ctx.server.held_by = title
-                held = True
-            elif use_hold:
-                job.step("Asking the server to hold its world still")
-                try:
-                    copied_world = await copy_world(
-                        ctx.server, ctx.config.server_dir / root, folder / root
-                    )
-                except HoldError as exc:
-                    raise DuplicateError(str(exc)) from exc
-                held_world = sorted({f"{root}/{rel.split('/', 1)[0]}" for rel in copied_world})
-            else:
-                # Minecraft writes the world in the background. Save it all
-                # now and pause saving, so the copy is of a still world.
-                job.step("Saving the world and pausing saves")
-                await ctx.server.send_command("save-all flush", internal=True)
-                await asyncio.sleep(3)
-                await ctx.server.send_command("save-off", internal=True)
-                paused = True
-                await asyncio.sleep(1)
-            try:
+            async with _still_source(ctx, job, title, world, folder) as held_world:
                 # Listed after the save, so the sizes checked are the saved ones.
                 job.step("Finding the files to copy")
                 found, folders = await asyncio.to_thread(walk_source, ctx, world)
@@ -320,11 +352,6 @@ async def start_duplicate(  # noqa: C901
                 copied, size = await asyncio.to_thread(
                     _copy_files, files, folder, job.advance, folders
                 )
-            finally:
-                if held:
-                    ctx.server.held_by = None
-                if paused:
-                    await resume_saving(ctx.server, "save-on", "copying the server")
             return {"files": copied, "size_bytes": size}
 
         async def check(result: dict[str, Any]) -> tuple[bool, str]:
@@ -364,13 +391,7 @@ async def start_duplicate(  # noqa: C901
 
                 await asyncio.to_thread(write_geyser_config, new_ctx, bedrock)
         except BaseException as exc:
-            if registered:
-                try:
-                    await core.remove_server(new_id, user=user)
-                except Exception:  # pragma: no cover - reported, never hidden
-                    log.exception("could not take the half-made copy off the list")
-            if not existed:
-                shutil.rmtree(folder, ignore_errors=True)
+            await _remove_copy(core, new_id, folder, registered, existed, user)
             if isinstance(exc, SafeChangeError):
                 raise DuplicateError(f"The copy didn't work: {exc}") from exc
             raise
