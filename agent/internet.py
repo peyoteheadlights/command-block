@@ -18,6 +18,7 @@ Only game ports are ever opened, never the agent's own port.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from dataclasses import dataclass, field
@@ -47,6 +48,7 @@ class State:
     playit_test: dict[str, Any] | None = None  # agent/playit.py's outside test
     busy: bool = False
     since: float = field(default_factory=time.time)
+    closing: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 _states: dict[str, State] = {}
@@ -105,11 +107,15 @@ async def open_port(ctx: ServerContext) -> bool:
 
 
 async def close_port(ctx: ServerContext) -> None:
+    """Forgets the port only once the router let go of it, so the next stop
+    tries again after a failure."""
     found = state(ctx)
-    if found.opened is None:
-        return
-    ports, found.opened, found.test = found.opened.ports, None, None
-    await upnp.close_ports(ports)
+    found.test = None
+    async with found.closing:  # a stop and the big-attack button both close it
+        if found.opened is None:
+            return
+        await upnp.close_ports(found.opened.ports)
+        found.opened = None
 
 
 async def outside_test(ctx: ServerContext) -> None:
