@@ -17,6 +17,7 @@ from agent.events import EventBus
 from agent.keepawake import ES_CONTINUOUS, ES_SYSTEM_REQUIRED, KeepAwake
 from agent.minecraft import nbt
 from agent.minecraft.process import MinecraftServer
+from agent.minecraft.state import ServerState
 
 from . import nbt_files
 from .conftest import PASSWORD
@@ -269,7 +270,8 @@ def test_the_memory_slider_saves_xmx(client, monkeypatch):
 # ------------------------------------------------------------------ keep awake
 class FakeServer:
     def __init__(self, running):
-        self.server = type("S", (), {"running": running})()
+        state = ServerState.ONLINE if running else ServerState.OFFLINE
+        self.server = type("S", (), {"running": running, "state": state})()
         self.name = "fake"
 
 
@@ -293,6 +295,15 @@ def test_the_pc_is_kept_awake_only_while_a_server_runs():
     core.servers["a"].server.running = False
     assert awake.update() is False
     assert calls[-1] == ES_CONTINUOUS
+
+
+def test_the_pc_is_kept_awake_while_a_server_is_still_loading():
+    """The last news before "Done" comes just before Java starts."""
+    awake, core, _ = keep_awake(False)
+    core.servers["a"].server.state = ServerState.STARTING
+    assert awake.update() is True
+    core.servers["a"].server.state = ServerState.OFFLINE  # it couldn't start
+    assert awake.update() is False
 
 
 def test_keep_awake_can_be_turned_off():

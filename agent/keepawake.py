@@ -23,6 +23,8 @@ import os
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from .minecraft.state import ServerState
+
 if TYPE_CHECKING:
     from .core import AgentCore
     from .events import Event
@@ -131,7 +133,13 @@ class KeepAwake:
         return bool(self.core.config.power.keep_awake)
 
     def running_servers(self) -> list[str]:
-        return [ctx.name for ctx in self.core.servers.values() if ctx.server.running]
+        # A starting server counts before Java is up: nothing more is heard
+        # from it until it has loaded, which takes a big modpack a while.
+        return [
+            ctx.name
+            for ctx in self.core.servers.values()
+            if ctx.server.running or ctx.server.state is ServerState.STARTING
+        ]
 
     def update(self) -> bool:
         """Ask Windows not to sleep while a server runs, or stop asking."""
