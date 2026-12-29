@@ -12,7 +12,7 @@ import time
 import pytest
 
 from agent.autosleep import WARN_SECONDS, AutoSleep
-from agent.backups.manager import BackupError
+from agent.backups import BackupError
 from agent.checklist import dismiss, status
 from agent.core import AgentCore
 from agent.minecraft.chat import ChatError, ChatLog, check_message, parse_chat, say

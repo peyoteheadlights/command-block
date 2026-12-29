@@ -39,7 +39,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .backups.hold import resume_saving
+from .backups import HoldError, copy_world, resume_saving
 from .events import Event
 from .minecraft import nbt
 from .minecraft.properties import FILENAME, PropertiesFile, world_folder
@@ -704,8 +704,6 @@ async def _prepare_mcworld(ctx: ServerContext, user: str) -> dict[str, Any]:
     for a backup (agent/backups/hold.py)."""
     import tempfile
 
-    from .backups import hold
-
     base = ctx.config.server_dir
     server_type = ctx.config.server_type
     props = base / FILENAME
@@ -727,8 +725,8 @@ async def _prepare_mcworld(ctx: ServerContext, user: str) -> dict[str, Any]:
                 job.step("Asking the server to hold its world still")
                 staging = Path(tempfile.mkdtemp(prefix="mcsc-hold-", dir=folder))
                 try:
-                    await hold.copy_world(server, base / server_type.world_root, staging)
-                except hold.HoldError as exc:
+                    await copy_world(server, base / server_type.world_root, staging)
+                except HoldError as exc:
                     raise WorldImportError(str(exc)) from exc
                 source = staging / world.name
             members = await asyncio.to_thread(_folder_members, source)

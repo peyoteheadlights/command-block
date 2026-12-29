@@ -9,7 +9,7 @@ import asyncio
 
 import pytest
 
-from agent.backups.manager import BackupError, BackupManager
+from agent.backups import BackupError, BackupManager
 from agent.core import AgentCore
 from agent.database.db import Database
 from agent.events import EventBus
@@ -295,7 +295,7 @@ async def test_a_backup_that_fails_verification_is_not_reported_as_ok(backups, c
     def broken(path, expected_sha256=None, expected_files=None):
         return {"ok": False, "reason": "simulated truncation"}
 
-    monkeypatch.setattr(backups, "_verify_file", broken)
+    monkeypatch.setattr("agent.backups.making.verify_archive", broken)
     with pytest.raises(BackupError, match="failed verification"):
         await backups.create(user="tester")
     row = backups.list_backups()[0]

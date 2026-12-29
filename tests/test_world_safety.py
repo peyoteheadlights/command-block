@@ -6,7 +6,7 @@ import zipfile
 import pytest
 
 from agent import changes, safechange
-from agent.backups.manager import BackupError, BackupManager
+from agent.backups import BackupError, BackupManager
 from agent.database.db import Database
 from agent.events import EventBus
 from agent.minecraft.process import MinecraftServer
@@ -292,13 +292,15 @@ async def test_saving_turned_back_on_by_the_retry_sends_no_alert(monkeypatch):
 async def test_a_cancelled_backup_leaves_no_half_written_archive(backups, config, monkeypatch):
     import asyncio
 
-    real = backups._zip_sync
+    from agent.backups import making
+
+    real = making.write_archive
 
     def zip_then_cancel(target, *args, **kwargs):
         real(target, *args, **kwargs)
         raise asyncio.CancelledError
 
-    monkeypatch.setattr(backups, "_zip_sync", zip_then_cancel)
+    monkeypatch.setattr(making, "write_archive", zip_then_cancel)
     with pytest.raises(asyncio.CancelledError):
         await backups.create(user="tester")
     assert list(config.backup_dir.iterdir()) == []

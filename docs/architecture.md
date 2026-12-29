@@ -247,7 +247,9 @@ agent/
                        duplicate, modpacks, friends, chat, world (per server);
                        auth, settings, security, system, jobs, pushalerts
                        (agent-wide))
-  backups/manager.py
+  backups/             a server's backups (manager.py), making one (making.py),
+                       the zip file itself (archive.py), copying a running
+                       Bedrock world (hold.py) and second copies (offsite.py)
   database/            the tables (migrations.py) and reading them (db.py)
   minecraft/           state, process, console, commands, chat, analyzer, crash,
                        properties (server.properties reader/writer that keeps

@@ -154,10 +154,10 @@ disable_error_code = ["attr-defined"]
 
 [[tool.mypy.overrides]]
 # Every function here says what it takes and returns. Add to the list, never take off it.
-module = ["agent.api.*", "agent.config", "agent.core",
+module = ["agent.api.*", "agent.backups.*", "agent.config", "agent.core",
     "agent.database.*",
     "agent.discord.*", "agent.joining.*", "agent.modpack", "agent.modpackread", "agent.quests.*",
-    "agent.servercontext", "agent.settings"]
+    "agent.security.auth.*", "agent.servercontext", "agent.settings"]
 disallow_untyped_defs = true
 disallow_incomplete_defs = true
 
@@ -202,6 +202,12 @@ name = "Only agent/main.py loads the API: calls go from the API to the server lo
 type = "protected"
 protected_modules = ["agent.api"]
 allowed_importers = ["agent.main"]
+
+[[tool.importlinter.contracts]]
+name = "The rest of the agent imports agent/backups, never a file inside it. Fix the root cause: export what is needed in agent/backups/__init__.py."
+type = "protected"
+protected_modules = ["agent.backups.*"]
+allowed_importers = ["agent.backups"]
 
 [[tool.importlinter.contracts]]
 name = "The rest of the agent imports agent/joining, never a file inside it. Fix the root cause: export what is needed in agent/joining/__init__.py."

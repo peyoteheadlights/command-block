@@ -32,6 +32,7 @@ from ..files import file_hash, read_json, write_file
 from ..security.paths import PathSafetyError, assert_not_symlink, assert_not_system, is_inside
 
 if TYPE_CHECKING:
+    from ..database.db import ServerDb
     from ..jobs import JobHandle
 
 log = logging.getLogger("msc.backups.offsite")
@@ -202,7 +203,7 @@ def remove_copy(row: dict[str, Any], root: Path | None) -> bool:
         return False
 
 
-def record(db, backup_id: int, status: str, path: str | None, detail: str | None) -> None:
+def record(db: ServerDb, backup_id: int, status: str, path: str | None, detail: str | None) -> None:
     db.execute(
         "UPDATE backups SET copy_status = ?, copy_path = ?, copy_detail = ?, copy_checked_at = ? "
         "WHERE id = ?",

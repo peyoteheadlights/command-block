@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any
 from .events import Event
 
 if TYPE_CHECKING:
-    from .backups.manager import BackupManager
+    from .backups import BackupManager
     from .core import ServerContext
     from .jobs import Job, JobHandle
     from .minecraft.process import MinecraftServer

@@ -23,7 +23,7 @@ from . import (
     watchers,
 )
 from .autosleep import AutoSleep
-from .backups.manager import BackupManager
+from .backups import BackupManager
 from .database.db import ServerDb
 from .events import Event, ServerBus
 from .jobs import JobConflict, JobHandle

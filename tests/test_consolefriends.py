@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from agent import consolefriends
-from agent.backups.manager import BackupManager
+from agent.backups.archive import collect
 from agent.minecraft.console import parse_line
 from agent.security.auth import hash_password
 
@@ -157,5 +157,5 @@ def test_backups_leave_the_microsoft_sign_in_out(tmp_path):
     folder.mkdir(parents=True)
     (folder / "cache.json").write_text("{}", encoding="utf-8")
     (folder / "config.yml").write_text("a: 1", encoding="utf-8")
-    files = BackupManager._collect([tmp_path])
+    files = collect([tmp_path])
     assert [f.name for f in files] == ["config.yml"]

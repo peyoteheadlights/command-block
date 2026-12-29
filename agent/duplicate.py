@@ -38,9 +38,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .backups import hold
-from .backups.hold import resume_saving
-from .backups.manager import in_scope, single_files
+from .backups import HoldError, copy_world, in_scope, resume_saving, single_files
 from .config import PROJECT_ROOT
 from .events import Event
 from .jobs import Job
@@ -297,10 +295,10 @@ async def start_duplicate(  # noqa: C901
             elif use_hold:
                 job.step("Asking the server to hold its world still")
                 try:
-                    copied_world = await hold.copy_world(
+                    copied_world = await copy_world(
                         ctx.server, ctx.config.server_dir / root, folder / root
                     )
-                except hold.HoldError as exc:
+                except HoldError as exc:
                     raise DuplicateError(str(exc)) from exc
                 held_world = sorted({f"{root}/{rel.split('/', 1)[0]}" for rel in copied_world})
             else:

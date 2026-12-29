@@ -11,8 +11,7 @@ from pathlib import Path
 import pytest
 
 from agent import helpbundle, memory, transfer, worldimport
-from agent.backups import offsite
-from agent.backups.manager import BackupManager
+from agent.backups import BackupManager, offsite
 from agent.database.db import Database
 from agent.events import EventBus
 from agent.keepawake import ES_CONTINUOUS, ES_SYSTEM_REQUIRED, KeepAwake

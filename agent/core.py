@@ -20,7 +20,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from . import __version__, downtime, supportask
-from .backups.manager import BackupManager
+from .backups import BackupManager
 from .config import Config, ConfigError
 from .database.db import Database
 from .database.event_writer import EventWriter

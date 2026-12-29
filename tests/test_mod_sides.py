@@ -506,7 +506,7 @@ async def test_removing_forgets_the_file(ctx):
 
 
 async def test_a_real_backup_holds_the_marks_and_player_files_and_skips_listed_ones(ctx):
-    from agent.backups.manager import BackupManager
+    from agent.backups import BackupManager
 
     mods = ctx.mods
     make_jar(mods.mods_dir / "a.jar", "alpha")

@@ -1065,7 +1065,7 @@ async def test_a_bedrock_world_is_packed_as_a_mcworld(tmp_path, monkeypatch):
             (staging / world.name).mkdir()
             (staging / world.name / "level.dat").write_bytes(b"held")
 
-        monkeypatch.setattr(hold, "copy_world", held)
+        monkeypatch.setattr(worldimport, "copy_world", held)
         monkeypatch.setattr(MinecraftServer, "running", property(lambda self: True))
         monkeypatch.setattr(ctx.server, "state", ServerState.ONLINE)
         running = await worldimport.prepare_download(ctx, user="admin")
@@ -1076,7 +1076,7 @@ async def test_a_bedrock_world_is_packed_as_a_mcworld(tmp_path, monkeypatch):
         async def refused(*args):
             raise hold.HoldError("The server didn't answer")
 
-        monkeypatch.setattr(hold, "copy_world", refused)
+        monkeypatch.setattr(worldimport, "copy_world", refused)
         with pytest.raises(Exception, match="didn't answer"):
             await worldimport.prepare_download(ctx, user="admin")
         assert not list(path.parent.glob("mcsc-hold-*"))  # nothing left behind

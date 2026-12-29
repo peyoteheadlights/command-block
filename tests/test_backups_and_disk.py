@@ -13,7 +13,7 @@ import zipfile
 import pytest
 
 from agent import cleanup, duplicate
-from agent.backups.manager import BackupError, check_excludes
+from agent.backups import BackupError, check_excludes
 from agent.jobs import SUCCEEDED
 
 from .test_api import auth, token_for

@@ -551,7 +551,7 @@ async def bring_in(  # noqa: C901
 def backup_folder(core: AgentCore, value: str) -> list[dict[str, Any]]:
     """The servers in an off-PC backup folder, for "Bring servers back".
     Each says whether it can come back, and why not. Nothing is changed."""
-    from .backups import offsite
+    from .backups import servers_in
 
     raw = (value or "").strip()
     path = Path(raw).expanduser() if raw and "\0" not in raw else None
@@ -563,7 +563,7 @@ def backup_folder(core: AgentCore, value: str) -> list[dict[str, Any]]:
         assert_not_symlink(path)
     except PathSafetyError as exc:
         raise BringInError(str(exc)) from exc
-    found = offsite.servers_in(path.resolve())
+    found = servers_in(path.resolve())
     if not found:
         raise BringInError(f"There are no Command Block backup copies in {path}.")
     here = {ctx.name.lower() for ctx in core.servers.values()}

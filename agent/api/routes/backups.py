@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from ...backups import offsite
+from ...backups import check_folder, target_folder, unavailable_reason
 from ...config import PROJECT_ROOT
 from ...security.paths import PathSafetyError
 from ..deps import (
@@ -250,8 +250,8 @@ async def offsite_status(principal: CanViewServer, ctx: Server) -> dict[str, Any
     root = ctx.backups.offsite_root
     return {
         "directory": str(root) if root else "",
-        "unavailable": offsite.unavailable_reason(root) if root else None,
-        "subfolder": str(offsite.target_folder(root, ctx.server_id)) if root else None,
+        "unavailable": unavailable_reason(root) if root else None,
+        "subfolder": str(target_folder(root, ctx.server_id)) if root else None,
     }
 
 
@@ -266,7 +266,7 @@ async def set_offsite(
         protected = [PROJECT_ROOT, ctx.core.config.data_dir, ctx.config.backup_dir]
         protected += [other.config.server_dir for other in ctx.core.servers.values()]
         try:
-            value = str(offsite.check_folder(payload.directory, protected))
+            value = str(check_folder(payload.directory, protected))
         except PathSafetyError as exc:
             audit(ctx, request, "offsite_folder", result="refused", detail=str(exc))
             raise HTTPException(status_code=400, detail=str(exc)) from exc

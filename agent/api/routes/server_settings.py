@@ -250,7 +250,7 @@ async def update_server_settings(  # noqa: C901
                 rejected[key] = str(exc)
                 continue
         if key == "backups.exclude":
-            from ...backups.manager import BackupError, check_excludes
+            from ...backups import BackupError, check_excludes
             from ...minecraft.properties import world_folders
 
             base = ctx.config.server_dir
