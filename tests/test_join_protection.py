@@ -29,7 +29,7 @@ from agent.joining.guard import WORDS
 from agent.joining.listener import Listener
 from agent.joining.packets import PROXY_V2
 from agent.joining.rules import LOGIN_EVERY, Rules
-from agent.joining.server import proxy_addon
+from agent.joining.server import move_server, proxy_addon, restore_server
 from agent.main import create_app
 from agent.minecraft.state import ServerState, StopFor
 from agent.security.auth import hash_password
@@ -707,6 +707,24 @@ def test_turning_it_on_puts_the_server_behind_the_guard(agent):
     assert "prevent-proxy-connections=true" in props(agent)  # put back as it was
     assert ctx.server.launch_args == []
     stop(agent)
+
+
+def test_an_address_changed_while_the_guard_has_it_is_kept(agent):
+    settings(agent, **{"server.join_protection": True})
+    path = Path(ctx_of(agent).config.server_dir) / "server.properties"
+    path.write_text(f"server-port={ctx_of(agent).config.server.port}\nserver-ip=10.0.0.5\n")
+    ctx = ctx_of(agent)
+
+    def pick(address):
+        path.write_text(props(agent).replace("server-ip=127.0.0.1", f"server-ip={address}"))
+
+    assert move_server(ctx, fallback=False) == "10.0.0.5"
+    pick("10.0.0.6")
+    assert move_server(ctx, fallback=False) == "10.0.0.6"  # the next start
+    assert "server-ip=127.0.0.1" in props(agent)
+    pick("10.0.0.7")
+    restore_server(ctx)
+    assert "server-ip=10.0.0.7" in props(agent)
 
 
 def test_a_port_the_guard_cant_take_means_the_server_starts_direct(agent):

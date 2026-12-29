@@ -91,6 +91,8 @@ def proxy_addon(ctx: ServerContext) -> str | None:
 
 # ---------------------------------------------------------------- server.properties
 RESTORE_KEY = "join_restore"
+# What the guard writes while it runs.
+BEHIND_GUARD = {"server-ip": "127.0.0.1", "prevent-proxy-connections": "false"}
 
 
 def move_server(ctx: ServerContext, fallback: bool) -> str:
@@ -101,14 +103,15 @@ def move_server(ctx: ServerContext, fallback: bool) -> str:
     path = Path(ctx.config.server_dir) / FILENAME
     props = PropertiesFile.read(path) if path.is_file() else PropertiesFile()
     restore: dict[str, str] = ctx.db.get_setting(RESTORE_KEY) or {}
-    want = {"server-ip": "127.0.0.1"}
+    want = {"server-ip": BEHIND_GUARD["server-ip"]}
     if fallback and (props.get("prevent-proxy-connections") or "").strip() == "true":
-        want["prevent-proxy-connections"] = "false"
+        want["prevent-proxy-connections"] = BEHIND_GUARD["prevent-proxy-connections"]
     elif not fallback and "prevent-proxy-connections" in restore:
         props.set("prevent-proxy-connections", restore.pop("prevent-proxy-connections"))
     for k, v in want.items():
-        if k not in restore:
-            restore[k] = props.get(k) or ""
+        now = props.get(k) or ""
+        if k not in restore or now.strip() != v:  # not the guard's: the owner changed it
+            restore[k] = now
         props.set(k, v)
     ctx.db.set_setting(RESTORE_KEY, restore)
     props.write(path)
@@ -131,7 +134,8 @@ def restore_server(ctx: ServerContext) -> None:
     if path.is_file():
         props = PropertiesFile.read(path)
         for k, v in restore.items():
-            props.set(k, v)
+            if (props.get(k) or "").strip() == BEHIND_GUARD[k]:  # else the owner changed it
+                props.set(k, v)
         props.write(path)
     ctx.db.set_setting(RESTORE_KEY, {})
 
