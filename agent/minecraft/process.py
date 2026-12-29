@@ -523,6 +523,9 @@ class MinecraftServer:
                 self.db.add_event(
                     self.server_id, "server_start_requested", f"Start requested by {actor}"
                 )
+                self.db.execute(
+                    "UPDATE crashes SET restarted = 1 WHERE server_id = ?", (self.server_id,)
+                )
             return {"pid": self.pid, "command": cmd}
 
     async def apply_cpu_cores(self) -> dict[str, Any]:

@@ -215,6 +215,3 @@ class CrashReporter:
             except OSError:
                 row["log_tail"] = []
         return row
-
-    def mark_restarted(self, crash_db_id: int) -> None:
-        self.db.execute("UPDATE crashes SET restarted = 1 WHERE id = ?", (crash_db_id,))
