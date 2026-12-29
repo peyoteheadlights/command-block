@@ -43,8 +43,8 @@ from typing import TYPE_CHECKING, Any
 from .files import write_file
 from .minecraft.properties import world_folders
 from .mods import sides
-from .mods.manager import ModError
 from .mods.modrinth import ModrinthNotFound
+from .mods.rules import ModError
 from .mods.sources import SourceError
 from .tasks import repeat, stop_tasks
 
@@ -294,7 +294,7 @@ async def _add(ctx, found, added, user) -> None:
     can take away a half-done choice too."""
     mods = ctx.mods
     for version in found["server"]:
-        got = await mods.install_from_site(
+        got = await mods.installer.install_from_site(
             str(version["project_id"]), user, version_id=version["version_id"]
         )
         filename = got["installed"]["filename"]

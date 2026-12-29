@@ -286,11 +286,11 @@ def _mod(ctx: ServerContext, line: dict[str, Any], by: str) -> Fix | None:
         kept: dict[str, Any] = {}
 
         async def update() -> None:
-            done = await ctx.mods.update(mod.filename, user, line["version_id"])
+            done = await ctx.mods.updates.update(mod.filename, user, line["version_id"])
             kept.update(done)
 
         async def back() -> None:
-            await ctx.mods.rollback(mod.mod_id, kept["rollback_archive"], user)
+            await ctx.mods.updates.rollback(mod.mod_id, kept["rollback_archive"], user)
 
         return Fix(
             f"mod {mod.mod_id}",

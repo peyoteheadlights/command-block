@@ -1006,7 +1006,7 @@ rights presses "That was me". It never blocks a start on its own.
 Update hold: a version its site put out less than 3 days ago (the owner
 picks 0 to 14 in the jar check's options) is left out of Update all, the
 update notices and the update recommendation, so a hijacked release has
-time to be found and pulled (`agent/mods/manager.py`, `updateall.py`).
+time to be found and pulled (`agent/mods/updates.py`, `updateall.py`).
 Update now on one mod or plugin skips the wait. A version with no published
 date is not held.
 

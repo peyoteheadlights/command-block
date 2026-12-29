@@ -17,8 +17,8 @@ import pytest
 
 from agent.minecraft.properties import FormError
 from agent.mods import sides
-from agent.mods.manager import ModError
 from agent.mods.modrinth import ModrinthError
+from agent.mods.rules import ModError
 from agent.security.paths import PathSafetyError
 
 from .test_mods import make_jar, manager  # noqa: F401  (fixture)

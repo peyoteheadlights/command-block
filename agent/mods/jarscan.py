@@ -43,7 +43,7 @@ from ..security.paths import assert_not_symlink, is_inside
 from . import scanprograms
 from .curseforge import fingerprint
 from .jarinfo import DISABLED_SUFFIX, NESTED_MAX_BYTES, read_mod_jar
-from .manager import ModError
+from .rules import ModError
 from .sources import SourceError
 
 log = logging.getLogger(__name__)
@@ -656,7 +656,7 @@ class JarScanner:
         _forget(saved, moved)
         self.save(saved)
         if moved:
-            self.mods._cache = None
+            self.mods.forget_scan()
         return moved
 
     async def _quarantine(
@@ -714,7 +714,7 @@ class JarScanner:
             _forget(saved, [path.name])
         self.save(saved)
         self._record(item, user)
-        self.mods._cache = None
+        self.mods.forget_scan()
         return True
 
     def checks_before_start(self) -> bool:
@@ -883,7 +883,7 @@ class JarScanner:
                 sha256=item["sha256"],
                 detail=f"Put back from {item['id']}",
             )
-            self.mods._cache = None
+            self.mods.forget_scan()
         await self.ctx.bus.publish(
             Event(
                 type="jar_scan_undo",

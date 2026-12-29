@@ -413,7 +413,7 @@ class ServerContext:
 
     async def _tell_updates(self) -> None:
         """Check for updates and tell about the ones out of the update hold."""
-        updates = await self.mods.check_updates(background=True)
+        updates = await self.mods.updates.check_updates(background=True)
         ready = [u for u in updates if not u["held_until"]]
         if ready:
             await self.bus.publish(

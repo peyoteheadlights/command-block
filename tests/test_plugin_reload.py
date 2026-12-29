@@ -8,7 +8,7 @@ import pytest
 
 from agent.core import AgentCore
 from agent.mods import addfrom, live
-from agent.mods.manager import ModError
+from agent.mods.rules import ModError
 from agent.safechange import SafeChangeError
 
 from .conftest import build_multi_config

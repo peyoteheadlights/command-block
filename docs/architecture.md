@@ -257,7 +257,7 @@ agent/
                        buttons and the console answers that confirm them)
   crossplay.py         Geyser and Floodgate: Bedrock players on a Java server
   downloads.py         the one safe downloader (allow-list, size caps, checksums)
-  mods/                jarinfo, modrinth, manager
+  mods/                manager, installer, updates, jarinfo, modrinth
   servertypes/         what each kind of server is, its versions, installs,
                        version and type changes, and making a new one
   monitoring/          metrics, players

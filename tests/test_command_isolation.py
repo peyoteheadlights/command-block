@@ -232,7 +232,7 @@ async def test_rollback_after_a_failed_startup_restores_a_working_server(mod_set
         os.environ.pop("FAKE_MIXIN_CRASH", None)
 
     # roll back and confirm the server actually comes up again
-    result = await mods.rollback("cooltech", str(archive), user="tester")
+    result = await mods.updates.rollback("cooltech", str(archive), user="tester")
     assert result["restored"]["version"] == "1.0.0"
     server.console.clear()
     await server.start()

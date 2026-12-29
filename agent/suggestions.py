@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import notes, savedlists, whitelist
 from .minecraft.properties import FILENAME, PropertiesFile
-from .mods.manager import ModError
+from .mods.rules import ModError
 from .mods.sources import LABELS, SourceError, split
 
 if TYPE_CHECKING:

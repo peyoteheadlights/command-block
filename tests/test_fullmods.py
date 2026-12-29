@@ -182,7 +182,7 @@ def modded(core, monkeypatch):
     monkeypatch.setattr(diagnose, "LEAVE_GRACE", 0)
     monkeypatch.setattr(ctx.mods, "origin", lambda m: ("modrinth", m.mod_id))
     monkeypatch.setattr(ctx.mods, "site", lambda name: Site())
-    monkeypatch.setattr(ctx.mods, "update", update)
+    monkeypatch.setattr(ctx.mods.updates, "update", update)
     monkeypatch.setattr(ctx.server, "mc_version", "1.21.1", raising=False)
     return ctx, state
 

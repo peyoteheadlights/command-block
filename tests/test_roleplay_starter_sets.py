@@ -174,7 +174,7 @@ def test_a_failed_download_leaves_the_built_in_features_on(fabric, monkeypatch):
     async def broken(*args, **kwargs):
         raise roleplay.RoleplayError("Modrinth didn't answer.")
 
-    monkeypatch.setattr(mods, "install_from_site", broken)
+    monkeypatch.setattr(mods.installer, "install_from_site", broken)
     answer = fabric.post(f"{SETS}/kids/install", json={"card": card["id"]})
     assert answer.status_code == 400
     assert "Modrinth didn't answer." in answer.json()["detail"]

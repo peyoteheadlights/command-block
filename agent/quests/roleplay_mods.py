@@ -33,8 +33,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ..mods.dependencies import modrinth_slug_for
-from ..mods.manager import AlreadyHere
 from ..mods.modrinth import newest
+from ..mods.rules import AlreadyHere
 from ..mods.sources import LABELS, NotFound, SourceError, split
 from . import roleplay
 
@@ -633,7 +633,7 @@ async def _install_made(
                 done_rows[_row_key(row)] = mod_id
             else:
                 try:
-                    done = await ctx.mods.install_from_site(
+                    done = await ctx.mods.installer.install_from_site(
                         row["project"], user, version_id=row["version_id"], depth=1
                     )
                 except AlreadyHere:  # brought in by a file added just before

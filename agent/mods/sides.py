@@ -60,8 +60,8 @@ from ..security.auth import AuthError
 from ..security.paths import assert_not_symlink, is_inside, safe_filename, safe_join
 from .addfrom import known_source
 from .jarinfo import DISABLED_SUFFIX, ModInfo, read_mod_jar, wrong_loader_reason
-from .manager import MAX_FILE_BYTES, OWN_JAR_NEEDED, UNKNOWN_FILE, ModError, refuse_known_bad
 from .modrinth import ModrinthError
+from .rules import MAX_FILE_BYTES, OWN_JAR_NEEDED, UNKNOWN_FILE, ModError, refuse_known_bad
 
 if TYPE_CHECKING:
     from ..core import ServerContext
@@ -561,7 +561,7 @@ async def set_side(ctx: ServerContext, filename: str, side: str, user: str) -> d
     _save_mark(mods, mod, None)
     source = mods.source_of(mod)
     _note(ctx, target, source if source in ("modrinth", "curseforge") else None)
-    mods._cache = None
+    mods.forget_scan()
     mods.record("side", user, mod, detail=f"Moved {plain} to Players only")
     return {"filename": plain, "side": side, "moved": True}
 
@@ -578,13 +578,13 @@ async def _bring_in(ctx: ServerContext, path: Path, side: str, user: str) -> dic
     mods.require_server_offline("move a mod onto the server")
     assert_not_symlink(path)
     info = read_mod_jar(path)
-    mods._check_loader(info, discarded=False)
+    mods.check_loader(info, discarded=False)
     target = safe_join(mods.mods_dir, path.name, allowed_extensions={".jar"})
     if target.exists():
         raise ModError(f"{path.name} is already in the {mods.server_type.content} folder.")
     path.rename(target)
     _forget(ctx, path.name)
-    mods._cache = None
+    mods.forget_scan()
     _save_mark(mods, read_mod_jar(target), side)
     mods.record("side", user, info, detail=f"Moved {path.name} to {WORDS[side]}")
     return {"filename": path.name, "side": side, "moved": True}

@@ -52,7 +52,7 @@ from .minecraft.playeractions import (
     check_name,
 )
 from .minecraft.properties import FILENAME, PropertiesFile
-from .mods.manager import ModError
+from .mods.rules import ModError
 
 if TYPE_CHECKING:
     from .core import AgentCore, ServerContext

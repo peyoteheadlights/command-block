@@ -326,7 +326,9 @@ def mods(config):
 
 async def test_installing_a_mod_does_not_claim_it_is_loaded(mods, config, tmp_path):
     source = make_jar(tmp_path / "build.jar", "cooltech", "2.1.0")
-    result = await mods.install_local_file("cooltech-2.1.0.jar", source.read_bytes(), user="tester")
+    result = await mods.installer.install_local_file(
+        "cooltech-2.1.0.jar", source.read_bytes(), user="tester"
+    )
     assert result["loaded_by_minecraft"] == "not verified"
     assert "Start the server" in result["loaded_detail"]
 
@@ -511,7 +513,7 @@ def test_starting_with_an_unset_folder_explains_what_to_do(tmp_path):
 
 def test_mod_manager_refuses_to_create_folders_for_an_unset_server(tmp_path):
     from agent.config import DEFAULTS, Config, _deep_merge
-    from agent.mods.manager import ModError
+    from agent.mods.rules import ModError
 
     cfg = Config(_deep_merge(DEFAULTS, {"paths": {"data_dir": str(tmp_path)}}))
     db = Database(cfg.database_path)
@@ -656,13 +658,15 @@ async def test_an_added_file_is_never_shown_as_checked_by_a_site(mods, config, t
     in or added from a GitHub release says nobody checked it, and a jar
     copied into the folder by hand has no source at all, never a guess."""
     source = make_jar(tmp_path / "build.jar", "cooltech", "2.1.0")
-    result = await mods.install_local_file("cooltech.jar", source.read_bytes(), user="tester")
+    result = await mods.installer.install_local_file(
+        "cooltech.jar", source.read_bytes(), user="tester"
+    )
     assert result["source"] == "file" and result["checked_by"] is None
     make_jar(config.mods_dir / "byhand.jar", "byhand")
     rows = {row["mod_id"]: row for row in mods.list_installed()}
     assert (rows["cooltech"]["source"], rows["cooltech"]["checked_by"]) == ("file", None)
     assert (rows["byhand"]["source"], rows["byhand"]["checked_by"]) == (None, None)
-    plan = await mods.update_plan()
+    plan = await mods.updates.update_plan()
     assert "cooltech" in {row["mod_id"] for row in plan["unchecked"]}, (
         "a file's add-on is never counted as up to date"
     )
@@ -680,7 +684,7 @@ async def test_curseforge_sha1_is_never_shown_as_the_stronger_check(mods, config
     relay = FakeCurseForge()
     monkeypatch.setattr(downloads, "TRANSPORT", httpx.MockTransport(relay))
     mods.server.mc_version = "1.21.4"
-    result = await mods.install_from_site("curseforge:306612", user="tester")
+    result = await mods.installer.install_from_site("curseforge:306612", user="tester")
     assert (result["checked_by"], result["checked_with"]) == ("CurseForge", "sha1")
     make_jar(config.mods_dir / "fromsite.jar", "fromsite")
     mods.remember("fromsite", "modrinth", {"project_id": "AAAA"})
@@ -707,7 +711,7 @@ async def test_a_blocked_curseforge_mod_never_gets_a_made_up_link(mods, monkeypa
     monkeypatch.setattr(downloads, "TRANSPORT", httpx.MockTransport(relay))
     mods.server.mc_version = "1.21.4"
     with pytest.raises(Blocked):
-        await mods.install_from_site("curseforge:333", user="tester")
+        await mods.installer.install_from_site("curseforge:333", user="tester")
     (need,) = mods.needs_you()
     assert need["page"] is None, "not CurseForge's own page, so not shown"
     assert not any("forgecdn" in asked for asked in relay.asked)

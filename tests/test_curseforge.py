@@ -480,7 +480,7 @@ async def test_the_background_check_never_asks_the_relay(fabric, relay):
     mods.db.set_setting(
         "mod_source:lithium", {"source": "curseforge", "project": "curseforge:394468"}
     )
-    assert await mods.check_updates(background=True) == []
+    assert await mods.updates.check_updates(background=True) == []
     assert not any(RELAY in a for a in relay.asked)
 
 

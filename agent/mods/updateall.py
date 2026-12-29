@@ -19,7 +19,8 @@ from typing import TYPE_CHECKING, Any
 from ..jobs import JobConflict
 from ..safechange import SafeChange, safe_change_job
 from .jarinfo import ModInfo
-from .manager import ModError, ModManager
+from .manager import ModManager
+from .rules import ModError
 
 if TYPE_CHECKING:
     from ..core import ServerContext
@@ -72,7 +73,7 @@ async def update_all(
                 job.step(f"Updating {mod.name} ({number} of {len(targets)})")
             try:
                 # A turned-off mod is updated, and stays off.
-                result = await mods.update(mod.filename, user=user, version_id=version_id)
+                result = await mods.updates.update(mod.filename, user=user, version_id=version_id)
             except Exception as exc:
                 for key, value in before.items():
                     mods.db.set_setting(key, value)
@@ -127,7 +128,7 @@ async def update_all(
 
 def _held(mods: ModManager, mod: ModInfo) -> bool:
     update = mods.db.get_setting(f"mod_update:{mod.mod_id}")
-    return bool(update and mods.held_until(update))
+    return bool(update and mods.updates.held_until(update))
 
 
 def _names(mods: Iterable[ModInfo]) -> str:

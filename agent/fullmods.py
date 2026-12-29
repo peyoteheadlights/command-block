@@ -287,7 +287,7 @@ async def check(out: Run, job: JobHandle) -> None:
 
 
 async def _other_versions(ctx, out, job, mods, broken, found, run) -> None:
-    from .mods.manager import ModError, refuse_known_bad
+    from .mods.rules import ModError, refuse_known_bad
     from .mods.sources import LABELS, SourceError
 
     what = f"Try other versions of {broken.name or broken.mod_id}"

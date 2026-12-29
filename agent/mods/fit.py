@@ -33,8 +33,8 @@ from ..events import Event
 from . import sides
 from .dependencies import PLATFORM_IDS, describe_range, pretty_name
 from .jarinfo import ModInfo, range_satisfies
-from .manager import ModError
 from .modrinth import ModrinthError
+from .rules import ModError
 from .sources import LABELS, SourceError
 from .store import hashes_of
 
@@ -169,7 +169,7 @@ async def check_fit(  # noqa: C901
     mods just changed, checked against the mods they state ranges with."""
     mods = ctx.mods
     result = empty(about)
-    minecraft = mods._target_version()
+    minecraft = mods.updates.target_version()
     if not minecraft or not mods.server_type.has_content:
         return result  # nothing to check against yet
     result["minecraft_version"] = minecraft

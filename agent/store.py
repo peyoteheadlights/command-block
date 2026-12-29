@@ -322,7 +322,7 @@ async def connect(ctx: ServerContext, key: str, user: str) -> dict[str, Any]:
         added = []
         for project, here in installed(ctx).items():
             if not here:
-                await ctx.mods.install_from_site(project, user, install_dependencies=True)
+                await ctx.mods.installer.install_from_site(project, user, install_dependencies=True)
                 added.append(project)
         write_tebex_config(ctx, key)
         write_luckperms_config(ctx)

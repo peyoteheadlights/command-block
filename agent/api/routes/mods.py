@@ -330,7 +330,7 @@ async def mod_project(project: str, principal: CanViewServer, ctx: Server) -> di
     return {
         "project": info,
         "versions": versions[:25],
-        "installed": ctx.mods.preview_install(info["slug"]),
+        "installed": ctx.mods.installer.preview_install(info["slug"]),
     }
 
 
@@ -355,7 +355,7 @@ async def install_mod(
     try:
         result = await ctx.mod_change(
             f"Installing {payload.project}",
-            lambda: ctx.mods.install_from_site(
+            lambda: ctx.mods.installer.install_from_site(
                 payload.project,
                 user=principal.user,
                 version_id=payload.version_id,
@@ -528,13 +528,13 @@ async def mod_updates(
 ) -> dict[str, Any]:
     if refresh:
         await linkedpack.check_quietly(ctx, relay=True)
-        updates = await ctx.mods.check_updates()
+        updates = await ctx.mods.updates.check_updates()
         return {"updates": updates, "checked_at": time.time()}
     updates = []
     for mod in ctx.mods.scan():
         entry = ctx.db.get_setting(f"mod_update:{mod.mod_id}")
         if entry and entry.get("installed_version") == mod.version:
-            updates.append({**entry, "held_until": ctx.mods.held_until(entry)})
+            updates.append({**entry, "held_until": ctx.mods.updates.held_until(entry)})
     return {"updates": updates, "checked_at": ctx.db.get_setting("mod_updates_checked_at")}
 
 
@@ -546,7 +546,7 @@ async def update_mod(
     with respond_as(400), audit_failure(ctx, request, "mod_update", target=payload.filename):
         result = await ctx.mod_change(
             f"Updating {payload.filename}",
-            lambda: ctx.mods.update(
+            lambda: ctx.mods.updates.update(
                 payload.filename, user=principal.user, version_id=payload.version_id
             ),
             principal.user,
@@ -561,7 +561,7 @@ async def update_mod(
 async def update_all_plan(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     """What Update all would change: every mod or plugin with a newer
     version on Modrinth (turned-off ones marked), asked just now."""
-    plan = await ctx.mods.update_plan()
+    plan = await ctx.mods.updates.update_plan()
     return {**plan, "server_running": ctx.server.running, "blocked_by": ctx.server.held_by}
 
 
@@ -656,7 +656,7 @@ async def copy_addons(
 
 @router.get("/mods/versions/{mod_id}", response_model=ModVersions)
 async def mod_versions(mod_id: str, principal: CanViewServer, ctx: Server) -> dict[str, Any]:
-    return {"versions": ctx.mods.versions_for(mod_id)}
+    return {"versions": ctx.mods.updates.versions_for(mod_id)}
 
 
 @router.post("/mods/rollback", response_model=ModRolledBack)
@@ -666,7 +666,9 @@ async def rollback_mod(
     with audit_failure(ctx, request, "mod_rollback", target=payload.mod_id):
         result = await ctx.mod_change(
             f"Rolling back {payload.mod_id}",
-            lambda: ctx.mods.rollback(payload.mod_id, payload.archive_path, user=principal.user),
+            lambda: ctx.mods.updates.rollback(
+                payload.mod_id, payload.archive_path, user=principal.user
+            ),
             principal.user,
         )
     audit(ctx, request, "mod_rollback", target=payload.mod_id)

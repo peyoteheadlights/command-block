@@ -160,7 +160,8 @@ def test_restart_endpoints_report_conflicts_in_plain_language(config, monkeypatc
 async def test_mod_changes_are_refused_during_the_countdown(make_config):
     """A restart firing while a jar is half-written could corrupt the install."""
     from agent.database.db import Database
-    from agent.mods.manager import ModError, ModManager
+    from agent.mods.manager import ModManager
+    from agent.mods.rules import ModError
 
     server, _ = make(make_config, delay=30)
     db = Database(server.config.database_path)
