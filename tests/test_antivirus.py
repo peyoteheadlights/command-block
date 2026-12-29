@@ -15,7 +15,7 @@ import zipfile
 import httpx
 import pytest
 
-from agent import downloads, modpack
+from agent import downloads, modpack, modpackread
 from agent.database.db import Database
 from agent.mods.manager import ModError
 from agent.security import antivirus
@@ -193,8 +193,8 @@ def test_a_jar_in_a_modpack_overrides_is_checked(amsi, tmp_path):
     archive = make_pack(
         tmp_path / "p.mrpack", files=[], overrides={"overrides/mods/extra.jar": jar}
     )
-    pack = modpack.inspect(archive)
+    pack = modpackread.inspect(archive)
     folder = tmp_path / "server"
-    with pytest.raises(modpack.ModpackError, match="Windows antivirus found something"):
+    with pytest.raises(modpackread.ModpackError, match="Windows antivirus found something"):
         modpack._extract_overrides(pack, archive, folder)
     assert not list(folder.rglob("*.jar*"))

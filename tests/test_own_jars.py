@@ -23,8 +23,8 @@ import zipfile
 
 import pytest
 
-from agent import linkedpack, modpack
-from agent.modpack import ModpackError
+from agent import linkedpack, modpack, modpackread
+from agent.modpackread import ModpackError
 from agent.security import permissions as P
 
 from .test_hangar_and_links import (  # noqa: F401
@@ -158,7 +158,7 @@ def own_jar_pack(path, **extra):
 
 
 def test_a_packs_own_jars_are_listed_as_not_checked_by_a_site(tmp_path):
-    view = modpack.inspect(own_jar_pack(tmp_path / "p.mrpack")).to_dict()
+    view = modpackread.inspect(own_jar_pack(tmp_path / "p.mrpack")).to_dict()
     assert view["own_jars"] == ["mods/our-tweaks.jar"]
     assert view["can_import"] is True
 
@@ -174,7 +174,7 @@ def test_a_packs_own_jars_are_listed_as_not_checked_by_a_site(tmp_path):
     ],
 )
 def test_anything_that_runs_as_the_server_counts_as_an_own_jar(tmp_path, member):
-    pack = modpack.inspect(make_pack(tmp_path / "p.mrpack", overrides={member: "x"}))
+    pack = modpackread.inspect(make_pack(tmp_path / "p.mrpack", overrides={member: "x"}))
     assert pack.own_jars == [member.split("/", 1)[1]]
 
 
@@ -260,14 +260,14 @@ async def test_modpack_update_asks_again_only_for_new_or_changed_own_jars(
     "member", ["overrides/mods/evil.jar.", "overrides/run.bat ", "overrides/config/a.txt:x.jar"]
 )
 def test_a_name_windows_would_change_blocks_the_pack(tmp_path, member):
-    pack = modpack.inspect(make_pack(tmp_path / "p.mrpack", overrides={member: "x"}))
+    pack = modpackread.inspect(make_pack(tmp_path / "p.mrpack", overrides={member: "x"}))
     assert pack.problems and "Windows would change" in pack.problems[0]
     assert pack.to_dict()["can_import"] is False
 
 
 # ---------------------------------------------------------------- client-overrides
 def test_client_overrides_go_to_the_player_only_folder(tmp_path):
-    pack = modpack.inspect(
+    pack = modpackread.inspect(
         make_pack(
             tmp_path / "p.mrpack",
             overrides={
@@ -325,7 +325,7 @@ NOTE = json.dumps(
 
 
 def test_command_block_json_makes_a_plugin_server(tmp_path):
-    pack = modpack.inspect(plugin_pack(tmp_path / "p.mrpack", NOTE))
+    pack = modpackread.inspect(plugin_pack(tmp_path / "p.mrpack", NOTE))
     view = pack.to_dict()
     assert view["type"] == "paper" and view["loader_version"] is None
     # The note itself is read, never written into the server folder.
@@ -348,7 +348,7 @@ def test_command_block_json_makes_a_plugin_server(tmp_path):
 )
 def test_a_bad_command_block_json_is_refused(tmp_path, note, words):
     with pytest.raises(ModpackError, match=words):
-        modpack.inspect(plugin_pack(tmp_path / "p.mrpack", note))
+        modpackread.inspect(plugin_pack(tmp_path / "p.mrpack", note))
 
 
 def test_plugin_names_are_cut_short_and_capped(tmp_path):
@@ -359,9 +359,9 @@ def test_plugin_names_are_cut_short_and_capped(tmp_path):
             "plugins": [{"name": "x" * 500 + "\n"}] + [{"name": f"p{i}"} for i in range(300)],
         }
     )
-    pack = modpack.inspect(plugin_pack(tmp_path / "p.mrpack", long_note))
+    pack = modpackread.inspect(plugin_pack(tmp_path / "p.mrpack", long_note))
     assert pack.type_id == "purpur"
-    assert len(pack.plugins_to_get) == modpack.MAX_NOTE_PLUGINS
+    assert len(pack.plugins_to_get) == modpackread.MAX_NOTE_PLUGINS
     assert pack.plugins_to_get[0] == "x" * 100
 
 
@@ -379,5 +379,5 @@ def test_a_curseforge_pack_ignores_command_block_json(tmp_path):
     with zipfile.ZipFile(path, "w") as zf:
         zf.writestr("manifest.json", json.dumps(manifest))
         zf.writestr("overrides/command-block.json", NOTE)
-    pack = modpack.inspect(path)
+    pack = modpackread.inspect(path)
     assert pack.type_id == "fabric" and pack.overrides == 0

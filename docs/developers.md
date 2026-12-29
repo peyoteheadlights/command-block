@@ -93,7 +93,8 @@ agent/              the server agent
   mods/  backups/  monitoring/  notifications/  scheduler/  security/
   downloads.py      the one safe downloader
   crossplay.py      Geyser and Floodgate for Bedrock players
-  modpack.py        Modrinth modpack import
+  modpackread.py    reading a modpack
+  modpack.py        importing one
   duplicate.py      copying a server
   worldimport.py    bringing a world in, and the world as a .zip
   transfer.py       Export everything, and importing it on a new PC

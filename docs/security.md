@@ -782,7 +782,7 @@ saving (`save-all flush`, `save-off`, then `save-on`), so the world is never
 copied while Minecraft is writing it; a server that is starting or stopping
 is refused. A copy that fails its check is deleted again.
 
-**Modpack import** (`agent/modpack.py`) refuses the whole pack if any
+**Modpack import** (`agent/modpack.py`, `agent/modpackread.py`) refuses the whole pack if any
 override path would land outside the server folder or is a link, and
 refuses any mod whose path isn't a safe single file name inside the folder.
 Client-only folders and files with executable extensions in the overrides

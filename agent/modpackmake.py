@@ -17,7 +17,7 @@ Launcher and our own "New server from a modpack" read):
     from a few sites)
   * the config files the person ticked, in ``overrides/``
   * a plugin server's modpack also carries ``server-overrides/
-    command-block.json`` (agent/modpack.py reads it), since a .mrpack can
+    command-block.json`` (agent/modpackread.py reads it), since a .mrpack can
     only name Fabric, Quilt, Forge or NeoForge. The players' loader is
     picked (Fabric by default). With the Companion plugin on the server,
     its Fabric jar goes in for players (they answer the join check with it)
@@ -52,7 +52,8 @@ from urllib.parse import urlparse
 
 from . import companion, titlescreen
 from .discord.client import DiscordError
-from .modpack import INDEX, MAX_PACK_BYTES, SERVER_NOTE, ModpackError
+from .modpack import MAX_PACK_BYTES
+from .modpackread import INDEX, SERVER_NOTE, ModpackError
 from .mods import jarinfo, sides
 from .mods.curseforge import Blocked, file_prints
 from .mods.sources import LABELS, NotFound, SourceError

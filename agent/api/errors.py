@@ -47,7 +47,7 @@ from ..minecraft.commands import CommandError
 from ..minecraft.playeractions import PlayerActionError
 from ..minecraft.process import ServerError
 from ..minecraft.properties import FormError, PropertiesError
-from ..modpack import ModpackError
+from ..modpackread import ModpackError
 from ..mods.dependencies import DependencyError
 from ..mods.manager import ModError
 from ..mods.sources import SourceError

@@ -93,7 +93,6 @@ LONG_FILES = {
     "agent/backups/manager.py",
     "agent/discord/bot.py",
     "agent/minecraft/process.py",
-    "agent/modpack.py",
     "agent/mods/manager.py",
     "agent/quests.py",
     "agent/security/auth.py",

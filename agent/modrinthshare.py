@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import downloads, modpackmake
-from .modpack import INDEX, ModpackError
+from .modpackread import INDEX, ModpackError
 from .mods.curseforge import CurseForgeClient
 from .mods.jarinfo import read_mod_jar
 from .mods.sources import SourceError

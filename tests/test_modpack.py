@@ -18,9 +18,9 @@ from urllib.parse import urlsplit
 import httpx
 import pytest
 
-from agent import downloads, modpack
+from agent import downloads, modpack, modpackread
 from agent.core import AgentCore
-from agent.modpack import ModpackError
+from agent.modpackread import ModpackError
 from agent.servertypes import create as create_module
 
 from .conftest import build_multi_config
@@ -132,7 +132,7 @@ def upload(core, pack_path):
 
 # ------------------------------------------------------------ reading
 def test_the_pack_is_described_before_anything_happens(tmp_path):
-    pack = modpack.inspect(make_pack(tmp_path / "p.mrpack"))
+    pack = modpackread.inspect(make_pack(tmp_path / "p.mrpack"))
     view = pack.to_dict()
     assert view["minecraft_version"] == MC
     assert view["type"] == "fabric" and view["loader_version"] == "0.16.5"
@@ -163,7 +163,7 @@ def test_the_pack_is_described_before_anything_happens(tmp_path):
     ],
 )
 def test_a_file_that_cant_be_downloaded_safely_blocks_the_pack(tmp_path, entry, reason):
-    pack = modpack.inspect(make_pack(tmp_path / "p.mrpack", files=[entry]))
+    pack = modpackread.inspect(make_pack(tmp_path / "p.mrpack", files=[entry]))
     assert pack.files[0].status == "refused"
     assert reason in pack.files[0].reason
     assert pack.problems and pack.to_dict()["can_import"] is False
@@ -180,12 +180,12 @@ def test_a_file_that_cant_be_downloaded_safely_blocks_the_pack(tmp_path, entry, 
     ],
 )
 def test_a_zip_slip_path_in_the_overrides_blocks_the_pack(tmp_path, member):
-    pack = modpack.inspect(make_pack(tmp_path / "p.mrpack", overrides={member: "boom"}))
+    pack = modpackread.inspect(make_pack(tmp_path / "p.mrpack", overrides={member: "boom"}))
     assert any("outside" in p for p in pack.problems)
 
 
 def test_a_link_in_the_overrides_blocks_the_pack(tmp_path):
-    pack = modpack.inspect(
+    pack = modpackread.inspect(
         make_pack(tmp_path / "p.mrpack", overrides={}, symlink="overrides/config/passwd")
     )
     assert any("outside" in p for p in pack.problems)
@@ -206,19 +206,19 @@ def test_something_that_isnt_a_modpack_is_refused(tmp_path, content, message):
     else:
         path.write_bytes(content)
     with pytest.raises(ModpackError, match=message):
-        modpack.inspect(path)
+        modpackread.inspect(path)
 
 
 def test_a_loader_this_app_doesnt_know_is_refused(tmp_path):
     with pytest.raises(ModpackError):
-        modpack.inspect(
+        modpackread.inspect(
             make_pack(tmp_path / "p.mrpack", dependencies={"minecraft": MC, "liteloader": "1"})
         )
 
 
 def test_a_version_that_isnt_a_version_is_refused(tmp_path):
     with pytest.raises(ModpackError):
-        modpack.inspect(make_pack(tmp_path / "p.mrpack", dependencies={"minecraft": "../1.21"}))
+        modpackread.inspect(make_pack(tmp_path / "p.mrpack", dependencies={"minecraft": "../1.21"}))
 
 
 # ------------------------------------------------------------ importing
@@ -274,7 +274,7 @@ async def test_importing_into_a_server_moves_its_mods_aside(core, tmp_path):
     old = ctx.config.mods_dir / "old-mod.jar"
     old.write_bytes(b"old")
     token = upload(core, make_pack(tmp_path / "p.mrpack"))
-    plan = modpack.plan_into(ctx, modpack.inspect(modpack.upload_path(core, token)))
+    plan = modpack.plan_into(ctx, modpackread.inspect(modpack.upload_path(core, token)))
     # Its version isn't known from the console, so the pack's is installed first.
     assert plan["version_change"] is True
     result = await modpack.import_into(ctx, token)

@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 import httpx
 import pytest
 
-from agent import modpack, modpackmake
+from agent import modpackmake, modpackread
 from agent.discord import client as discord_client
 from agent.mods import sides
 from agent.security import permissions as P
@@ -123,7 +123,7 @@ def test_a_made_modpack_reads_back_as_the_same_server(server, tmp_path):
 
     made = make(client, headers, leave_out_server_only=False, configs=["config/sodium.json"]).json()
     assert made["ok"], made
-    pack = modpack.inspect(saved(client, headers, made, tmp_path))
+    pack = modpackread.inspect(saved(client, headers, made, tmp_path))
     assert pack.minecraft == MC and pack.type_id == "fabric" and pack.loader_version == "0.16.5"
     by_path = {f.path: f for f in pack.files}
     assert by_path["mods/sodium.jar"].sha512 == hashlib.sha512(SODIUM).hexdigest()
@@ -289,7 +289,7 @@ def test_a_paper_server_makes_a_modpack_another_owner_reads_as_paper(paper, tmp_
     made = make(client, headers, leave_out_server_only=False).json()
     assert made["plugins_to_get"] == ["Trees"]
     path = saved(client, headers, made, tmp_path)
-    pack = modpack.inspect(path)
+    pack = modpackread.inspect(path)
     assert pack.type_id == "paper" and pack.plugins_to_get == ["Trees"]
     by_path = {f.path: f for f in pack.files}
     assert by_path["plugins/Essentials.jar"].server == "required"

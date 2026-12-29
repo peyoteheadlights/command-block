@@ -232,7 +232,8 @@ agent/
   tailscale.py         what the Tailscale client reports about this machine
   gamesettings.py      saving server.properties through the safe-change routine
   duplicate.py         copying a server into a new one, as a job
-  modpack.py           reading and importing Modrinth .mrpack files
+  modpackread.py       reading a Modrinth or CurseForge modpack
+  modpack.py           importing a modpack, as a new server or into one
   joining/             Join protection: the port in front of a Java server
                        (rules, packets, listener, server, guard)
   joininfo.py          the addresses friends type, read from this machine

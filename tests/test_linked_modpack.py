@@ -15,7 +15,7 @@ import hashlib
 import pytest
 
 from agent import linkedpack, modpack
-from agent.modpack import ModpackError
+from agent.modpackread import ModpackError
 from agent.mods.modrinth import ModrinthClient
 
 from .test_modpack import (  # noqa: F401

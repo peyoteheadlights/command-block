@@ -57,7 +57,7 @@ from . import companion, gamesettings, internet, modpackmake, upnp
 from .files import file_hash
 from .joining import address_key
 from .minecraft import properties
-from .modpack import ModpackError
+from .modpackread import ModpackError
 from .ports import is_free
 
 if TYPE_CHECKING:

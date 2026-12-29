@@ -350,15 +350,15 @@ def test_the_mods_page_gets_marks_player_files_and_warnings(client, config):
 
 
 def test_the_link_remembers_the_modpacks_own_side_for_each_file(tmp_path):
-    from agent import linkedpack, modpack
+    from agent import linkedpack, modpackread
 
     (tmp_path / "mods").mkdir()
     (tmp_path / "mods" / "chunky.jar").write_bytes(b"PK chunky")
-    item = modpack.PackFile(
+    item = modpackread.PackFile(
         path="mods/chunky.jar",
         name="chunky.jar",
         size=9,
-        status=modpack.DOWNLOAD,
+        status=modpackread.DOWNLOAD,
         server="required",
         client="unsupported",
         key="k" * 128,
