@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime
 import re
 import time
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from typing import TYPE_CHECKING, Any, Literal, get_args
 
 from ..minecraft.playeractions import (
@@ -258,7 +258,82 @@ def allowed_kinds(ctx: ServerContext) -> list[str]:
     ] + roleplay.goal_kinds(ctx)
 
 
-def check_rewards(rewards: Any, extra: Collection[str] = ()) -> list[dict[str, Any]]:  # noqa: C901
+def _number(given: dict[str, Any], key: str, top: int, what: str) -> int:
+    try:
+        value = int(given.get(key) or 0)
+    except (TypeError, ValueError):
+        value = 0
+    if not 1 <= value <= top:
+        raise QuestError(f"{what} goes from 1 to {top:,}.")
+    return value
+
+
+def _role(given: dict[str, Any]) -> dict[str, Any]:
+    role = str(given.get("role_id") or "")
+    if not ROLE_ID_RE.match(role):
+        raise QuestError("Pick a Discord role.")
+    return {"role_id": role}
+
+
+def _title(given: dict[str, Any]) -> dict[str, Any]:
+    try:
+        return roleplay_extras.check_title(given.get("title"))
+    except roleplay_extras.ExtrasError as exc:
+        raise QuestError(str(exc)) from None
+
+
+def _trophy(given: dict[str, Any]) -> dict[str, Any]:
+    try:
+        boss = roleplay_extras.find_boss(given.get("boss"))
+    except roleplay_extras.ExtrasError as exc:
+        raise QuestError(str(exc)) from None
+    return {"boss": boss.key, "item": boss.trophy}
+
+
+def _pay_boost(given: dict[str, Any]) -> dict[str, Any]:
+    percent = _number(given, "percent", 100, "The pay boost in percent")
+    if percent < 10:
+        raise QuestError("The pay boost goes from 10% to 100%.")
+    minutes = _number(given, "minutes", 120, "The pay boost's minutes")
+    if minutes < 5:
+        raise QuestError("The pay boost lasts from 5 to 120 minutes.")
+    return {
+        "job": job_of(given.get("job")),
+        "percent": percent,
+        "minutes": minutes,
+        "rate": f"{percent / 100:g}",
+    }
+
+
+# Reward kind -> the values it holds, checked. Nothing else gets through.
+REWARDS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
+    "role": _role,
+    "item": lambda r: {
+        "item": parse_id(r.get("item"), "an item"),
+        "count": _number(r, "count", MAX_ITEM_COUNT, "The number of items"),
+    },
+    "xp": lambda r: {"levels": _number(r, "levels", MAX_XP_LEVELS, "Minecraft XP")},
+    "level_xp": lambda r: {"amount": _number(r, "amount", MAX_LEVEL_XP, "Level XP")},
+    "money": lambda r: {"amount": _number(r, "amount", coins.MAX_REWARD, "A coin reward")},
+    "title": _title,
+    "trophy": _trophy,
+    "event_entry": lambda r: {"event_id": _number(r, "event_id", 2**62, "The event")},
+    "double_hour": lambda r: {},
+    "job_xp": lambda r: {
+        "job": job_of(r.get("job")),
+        "amount": _number(r, "amount", joblevels.MAX_JOB_XP, "Job XP"),
+    },
+    "claim_blocks": lambda r: {"amount": _number(r, "amount", 10_000, "Claim blocks")},
+    "skill_xp": lambda r: {
+        "skill": skill_of(r.get("skill")),
+        "amount": _number(r, "amount", skillsmagic.MAX_SKILL_XP, "Skill XP"),
+    },
+    "spell": lambda r: {"item": parse_id(r.get("item"), "a wand or spell book")},
+    "job_pay_boost": _pay_boost,
+}
+
+
+def check_rewards(rewards: Any, extra: Collection[str] = ()) -> list[dict[str, Any]]:
     """Each reward is one of the templates, with its values in range. A
     reward can't hold anything else (no command, no text). ``extra`` are the
     reward kinds the working roleplay features add (like "money")."""
@@ -267,100 +342,17 @@ def check_rewards(rewards: Any, extra: Collection[str] = ()) -> list[dict[str, A
     for given in rewards or []:
         if not isinstance(given, dict) or given.get("kind") in seen:
             raise QuestError("Each kind of reward can only be given once.")
-        kind = given.get("kind")
-        seen.add(str(kind))
-        feature = roleplay.reward_feature(str(kind))
+        kind = str(given.get("kind"))
+        seen.add(kind)
+        feature = roleplay.reward_feature(kind)
         if feature and kind not in extra:
             raise QuestError(f"Turn on {feature.name} in Roleplay features first.")
-
-        def number(key: str, top: int, what: str, given: dict = given) -> int:
-            try:
-                value = int(given.get(key) or 0)
-            except (TypeError, ValueError):
-                value = 0
-            if not 1 <= value <= top:
-                raise QuestError(f"{what} goes from 1 to {top:,}.")
-            return value
-
-        if kind == "role":
-            role = str(given.get("role_id") or "")
-            if not ROLE_ID_RE.match(role):
-                raise QuestError("Pick a Discord role.")
-            out.append({"kind": "role", "role_id": role})
-        elif kind == "item":
-            out.append(
-                {
-                    "kind": "item",
-                    "item": parse_id(given.get("item"), "an item"),
-                    "count": number("count", MAX_ITEM_COUNT, "The number of items"),
-                }
-            )
-        elif kind == "xp":
-            out.append({"kind": "xp", "levels": number("levels", MAX_XP_LEVELS, "Minecraft XP")})
-        elif kind == "level_xp":
-            out.append({"kind": "level_xp", "amount": number("amount", MAX_LEVEL_XP, "Level XP")})
-        elif kind == "money":
-            out.append(
-                {"kind": "money", "amount": number("amount", coins.MAX_REWARD, "A coin reward")}
-            )
-        elif kind == "title":
-            try:
-                out.append(roleplay_extras.check_title(given.get("title")))
-            except roleplay_extras.ExtrasError as exc:
-                raise QuestError(str(exc)) from None
-        elif kind == "trophy":
-            try:
-                boss = roleplay_extras.find_boss(given.get("boss"))
-            except roleplay_extras.ExtrasError as exc:
-                raise QuestError(str(exc)) from None
-            out.append({"kind": "trophy", "boss": boss.key, "item": boss.trophy})
-        elif kind == "event_entry":
-            out.append({"kind": "event_entry", "event_id": number("event_id", 2**62, "The event")})
-        elif kind == "double_hour":
-            out.append({"kind": "double_hour"})
-        elif kind == "job_xp":
-            out.append(
-                {
-                    "kind": "job_xp",
-                    "job": job_of(given.get("job")),
-                    "amount": number("amount", joblevels.MAX_JOB_XP, "Job XP"),
-                }
-            )
-        elif kind == "claim_blocks":
-            out.append({"kind": "claim_blocks", "amount": number("amount", 10_000, "Claim blocks")})
-        elif kind == "skill_xp":
-            out.append(
-                {
-                    "kind": "skill_xp",
-                    "skill": skill_of(given.get("skill")),
-                    "amount": number("amount", skillsmagic.MAX_SKILL_XP, "Skill XP"),
-                }
-            )
-        elif kind == "spell":
-            out.append(
-                {"kind": "spell", "item": parse_id(given.get("item"), "a wand or spell book")}
-            )
-        elif kind == "job_pay_boost":
-            percent = number("percent", 100, "The pay boost in percent")
-            if percent < 10:
-                raise QuestError("The pay boost goes from 10% to 100%.")
-            minutes = number("minutes", 120, "The pay boost's minutes")
-            if minutes < 5:
-                raise QuestError("The pay boost lasts from 5 to 120 minutes.")
-            out.append(
-                {
-                    "kind": "job_pay_boost",
-                    "job": job_of(given.get("job")),
-                    "percent": percent,
-                    "minutes": minutes,
-                    "rate": f"{percent / 100:g}",
-                }
-            )
-        else:
+        if kind not in REWARDS:
             raise QuestError(
                 "A reward is a Discord role, an item, Minecraft XP, Level XP or one a "
                 "Roleplay feature adds."
             )
+        out.append({"kind": kind, **REWARDS[kind](given)})
     return out
 
 
@@ -404,22 +396,7 @@ def end_of(day: str | None) -> float | None:
     return ends.timestamp()
 
 
-def check_quest(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:  # noqa: C901
-    """A new quest, every value checked. Discord roles are checked against
-    Discord by the caller (they need the bot)."""
-    title = one_line(wanted.get("title"), TITLE_MAX, "title")
-    if not title:
-        raise QuestError("Give the quest a title.")
-    kind = wanted.get("kind")
-    if kind not in KINDS and roleplay.feature_of(str(kind)) is None:
-        raise QuestError("Pick what the quest asks for.")
-    if kind not in allowed_kinds(ctx):
-        raise QuestError(
-            roleplay.unmeasurable(ctx, str(kind))
-            or f"{ctx.name} doesn't keep stats files or count items, so its quests are about "
-            "playtime, joins or a moderator's approval."
-        )
-    repeat = wanted.get("repeat") or "once"
+def _check_repeat(kind: str, repeat: str) -> None:
     if repeat not in REPEATS:
         raise QuestError("Pick how often the quest comes back.")
     if kind == "advancement" and repeat != "once":
@@ -428,33 +405,44 @@ def check_quest(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:  
         raise QuestError("A card is filled in once, so that quest can't come back.")
     if kind == "streak" and repeat == "daily":
         raise QuestError("A day holds only one login day, so a streak quest can't come back daily.")
-    goal = ""
+
+
+def _check_goal(kind: str, wanted: Any) -> str:
+    """What the number counts (a stat, an item, a job...); "" for the kinds
+    that have nothing to pick."""
     if kind == "stat":
-        goal = parse_stat(wanted.get("goal"))
-    elif kind in ("advancement", "items"):
-        goal = parse_id(
-            wanted.get("goal"), "an advancement" if kind == "advancement" else "an item"
-        )
-    elif kind == "bounty":
+        return parse_stat(wanted)
+    if kind == "advancement":
+        return parse_id(wanted, "an advancement")
+    if kind == "items":
+        return parse_id(wanted, "an item")
+    if kind == "bounty":
         try:
-            goal = check_name(str(wanted.get("goal") or ""), "java").lower()
+            return check_name(str(wanted or ""), "java").lower()
         except PlayerActionError:
             raise QuestError("Write the Minecraft name of the player to defeat.") from None
-    elif kind == "boss":
+    if kind == "boss":
         try:
-            goal = roleplay_extras.find_boss(wanted.get("goal")).key
+            return roleplay_extras.find_boss(wanted).key
         except roleplay_extras.ExtrasError as exc:
             raise QuestError(str(exc)) from None
-    elif kind == "npc":
-        goal = one_line(wanted.get("goal"), roleplay_extras.NPC_NAME_MAX, "NPC name").lower()
+    if kind == "npc":
+        goal = one_line(wanted, roleplay_extras.NPC_NAME_MAX, "NPC name").lower()
         if not goal:
             raise QuestError("Write the name of the NPC to talk to.")
-    elif kind == "job":
-        goal = job_of(wanted.get("goal"))
-    elif kind == "skill":
-        goal = skill_of(wanted.get("goal"))
+        return goal
+    if kind == "job":
+        return job_of(wanted)
+    if kind == "skill":
+        return skill_of(wanted)
+    return ""
+
+
+def _check_count(kind: str, repeat: str, wanted: Any) -> int:
+    if kind in ("advancement", "approval", "card", "town", "npc"):
+        return 1
     try:
-        count = int(wanted["count"]) if wanted.get("count") is not None else 1
+        count = int(wanted) if wanted is not None else 1
     except (TypeError, ValueError):
         count = 0
     top = {
@@ -463,41 +451,44 @@ def check_quest(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:  
         "job": joblevels.MAX_LEVEL,
         "skill": skillsmagic.MAX_LEVEL,
     }.get(kind) or MAX_COUNT
-    if kind in ("advancement", "approval", "card", "town", "npc"):
-        count = 1
-    elif not 1 <= count <= top:
+    if not 1 <= count <= top:
         raise QuestError(f"The number to reach goes from 1 to {top:,}.")
-    rewards = check_rewards(wanted.get("rewards"), roleplay.reward_kinds(ctx))
-    if kind == "bounty" and not any(r["kind"] == "money" for r in rewards):
-        raise QuestError("A bounty is paid in coins: add a coin reward.")
-    jobs = joblevels.job_names(ctx)
-    named = [goal] if kind == "job" else []
-    for job in named + [r["job"] for r in rewards if "job" in r]:
-        if job not in jobs:
-            raise QuestError(f"There's no {job} job here. The jobs are: {', '.join(jobs)}.")
-    skills = skillsmagic.skill_names(ctx)
-    for skill in ([goal] if kind == "skill" else []) + [
-        r["skill"] for r in rewards if "skill" in r
-    ]:
-        if skill not in skills:
-            raise QuestError(f"There's no {skill} skill here. The skills are: {', '.join(skills)}.")
+    return count
+
+
+def _check_here(ctx: ServerContext, kind: str, goal: str, rewards: list[dict[str, Any]]) -> None:
+    """The jobs, skills, items and events named exist on this server."""
+    for what, names in (
+        ("job", joblevels.job_names(ctx)),
+        ("skill", skillsmagic.skill_names(ctx)),
+    ):
+        for name in [goal] * (kind == what) + [r[what] for r in rewards if what in r]:
+            if name not in names:
+                raise QuestError(
+                    f"There's no {name} {what} here. The {what}s are: {', '.join(names)}."
+                )
     for reward in rewards:
-        if reward["kind"] == "spell" and reward["item"] not in skillsmagic.spell_items(ctx):
-            items = skillsmagic.spell_items(ctx)
+        given = reward["kind"]
+        if given == "spell" and reward["item"] not in (items := skillsmagic.spell_items(ctx)):
             raise QuestError(
                 f"Pick one of these: {', '.join(items)}."
                 if items
                 else "MagicSpells uses normal items to cast, so give another reward."
             )
-        if reward["kind"] == "job_pay_boost" and reward["kind"] not in joblevels.rewards(ctx):
+        if given == "job_pay_boost" and given not in joblevels.rewards(ctx):
             raise QuestError("JobsAddon has no pay boost, so give job XP instead.")
-        if reward["kind"] == "claim_blocks" and reward["kind"] not in landclaims.rewards(ctx):
+        if given == "claim_blocks" and given not in landclaims.rewards(ctx):
             raise QuestError("Bonus claim blocks need GriefPrevention on a Paper server.")
-        if reward["kind"] == "event_entry":
+        if given == "event_entry":
             try:
                 roleplay_extras.entry_event(ctx, reward["event_id"])
             except roleplay_extras.ExtrasError as exc:
                 raise QuestError(str(exc)) from None
+
+
+def _check_chain(kind: str, wanted: dict[str, Any]) -> dict[str, Any]:
+    """The quest this one starts after, its story and choice, or that it's a
+    server goal."""
     after = wanted.get("after")
     if after is not None and (not str(after).isdigit() or len(str(after)) > 9):
         raise QuestError("Pick the quest this one starts after.")
@@ -515,6 +506,37 @@ def check_quest(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:  
             "Everyone works on a server goal at once, so it can't start after a quest."
         )
     return {
+        "after_id": int(after) if after is not None else None,
+        "story": story,
+        "choice": int(bool(wanted.get("choice"))),
+        "shared": int(shared),
+    }
+
+
+def check_quest(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:
+    """A new quest, every value checked. Discord roles are checked against
+    Discord by the caller (they need the bot)."""
+    title = one_line(wanted.get("title"), TITLE_MAX, "title")
+    if not title:
+        raise QuestError("Give the quest a title.")
+    kind = str(wanted.get("kind"))
+    if kind not in KINDS and roleplay.feature_of(kind) is None:
+        raise QuestError("Pick what the quest asks for.")
+    if kind not in allowed_kinds(ctx):
+        raise QuestError(
+            roleplay.unmeasurable(ctx, kind)
+            or f"{ctx.name} doesn't keep stats files or count items, so its quests are about "
+            "playtime, joins or a moderator's approval."
+        )
+    repeat = wanted.get("repeat") or "once"
+    _check_repeat(kind, repeat)
+    goal = _check_goal(kind, wanted.get("goal"))
+    count = _check_count(kind, repeat, wanted.get("count"))
+    rewards = check_rewards(wanted.get("rewards"), roleplay.reward_kinds(ctx))
+    if kind == "bounty" and not any(r["kind"] == "money" for r in rewards):
+        raise QuestError("A bounty is paid in coins: add a coin reward.")
+    _check_here(ctx, kind, goal, rewards)
+    return {
         "title": title,
         "details": one_line(wanted.get("details"), DETAILS_MAX, "details"),
         "kind": kind,
@@ -523,8 +545,5 @@ def check_quest(ctx: ServerContext, wanted: dict[str, Any]) -> dict[str, Any]:  
         "repeat": repeat,
         "ends_at": end_of(wanted.get("ends")),
         "rewards": rewards,
-        "after_id": int(after) if after is not None else None,
-        "story": story,
-        "choice": int(bool(wanted.get("choice"))),
-        "shared": int(shared),
+        **_check_chain(kind, wanted),
     }

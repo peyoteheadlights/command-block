@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 from .. import levels
 from ..events import Event
 from ..minecraft.commands import CommandError
-from ..minecraft.playeractions import DONE, FAILED, PlayerActionError
+from ..minecraft.playeractions import DONE, FAILED, Action, PlayerActionError
 from . import (
     coins,
     economy,
@@ -161,14 +161,13 @@ class Rewards:
             (state, answer, time.time() if state == "done" else None, reward_id),
         )
 
-    async def give_waiting(self, ctx: ServerContext, member: str | None = None) -> None:  # noqa: C901
+    async def give_waiting(self, ctx: ServerContext, member: str | None = None) -> None:
         """Items, Minecraft XP and coins owed on this server, to whichever
         linked account of each member is online (or the player, for a reward
         with no member). A reward from a roleplay feature waits while
         the feature is off; coins also wait while their scoreboard isn't
         ready. Event entries and double-reward hours need no command, so
-        they're given even with the server stopped. "waiting" -> "sending"
-        happens in one UPDATE, so a reward is never sent twice."""
+        they're given even with the server stopped."""
         waiting = [
             r
             for r in self.of_server(ctx.server_id, ("waiting",))
@@ -179,76 +178,101 @@ class Rewards:
                 roleplay_extras.grant(ctx, reward)
         if ctx.server.state.value != "ONLINE":
             return
-        templates = BEDROCK_REWARDS if ctx.config.server_type.dialect == "bedrock" else JAVA_REWARDS
-        added = {**joblevels.rewards(ctx), **landclaims.rewards(ctx), **skillsmagic.rewards(ctx)}
-        working = {k for f in roleplay.working(ctx) for k in f.rewards}
-        kept_in = economy.source(ctx)  # None: money is the built-in coins
-        coins_ready: bool | None = None  # asked once, at the first coin reward
+        actions = self._actions(ctx)
+        # None: money is the built-in coins, asked once, at the first coin reward
+        coins_ready = None if economy.source(ctx) is None else True
         for reward in waiting:
-            feature = roleplay.reward_feature(reward["kind"])
-            known = reward["kind"] in templates or reward["kind"] in added
-            if not known or (feature and reward["kind"] not in working):
+            action = actions.get(reward["kind"])
+            if action is None:
                 continue
-            if reward["kind"] == "spell" and json.loads(reward["value"])[
-                "item"
-            ] not in skillsmagic.spell_items(ctx):
+            value = json.loads(reward["value"])
+            if reward["kind"] == "spell" and value["item"] not in skillsmagic.spell_items(ctx):
                 continue  # another magic mod's item: waits for it to be back
-            if reward["discord_id"] is None:
-                accounts = [self.quests.player(ctx, reward["uuid"] or "")]
-            else:
-                accounts = list(self.quests.accounts(reward["discord_id"], ctx.server_id))
-            online = [a for a in accounts if a and a["online"]]
-            if not online:
+            name = self._online_name(ctx, reward)
+            if name is None:
                 continue
-            if reward["kind"] == "money" and kept_in is None:
+            if reward["kind"] == "money":
                 if coins_ready is None:
                     coins_ready = await self.quests.coins.ready(ctx)
                 if not coins_ready:
                     continue
-            if not self.quests.db.execute(
-                "UPDATE quest_rewards SET state = 'sending' WHERE id = ? AND state = 'waiting'",
-                (reward["id"],),
-            ).rowcount:
-                continue
-            name = online[0]["username"]
-            value = json.loads(reward["value"])
-            if (
-                reward["kind"] == "title"
-                and templates is JAVA_REWARDS
-                and not await self.quests.extras.title_ready(ctx, value)
-            ):
-                self.set(reward["id"], "waiting")
-                continue
-            action = added.get(reward["kind"]) or templates[reward["kind"]]
-            if reward["kind"] == "money" and kept_in is not None:
-                action = kept_in.pay
-            command = action.command.format(name=name, **value)
-            try:
-                pending = await ctx.player_actions.send_built(reward["kind"], name, command, action)
-            except (PlayerActionError, CommandError) as exc:
-                # The server stopped (wait for the next join) or the values
-                # aren't a command (never retried).
-                stopped = isinstance(exc, PlayerActionError)
-                self.set(reward["id"], "waiting" if stopped else "failed", str(exc))
-                continue
-            state = await self.quests.answer(pending, rules.WAIT)
-            if state == DONE:
-                self.set(reward["id"], "done", pending.message)
-            elif state == FAILED and any(
-                gone in (pending.message or "") for gone in ("No player", economy.NOT_FOUND)
-            ):
-                self.set(reward["id"], "waiting")  # left just then
-            elif state == FAILED and "Unknown team" in (pending.message or ""):
-                # The team was removed in game: made again next time.
-                self.quests.extras.forget(ctx.server_id, value.get("team"))
-                self.set(reward["id"], "waiting")
-            elif state == FAILED and "Unknown scoreboard objective" in (pending.message or ""):
-                # The scoreboard was removed in game: made again next time.
-                self.quests.coins.forget(ctx.server_id)
-                self.set(reward["id"], "waiting")
-            elif state == FAILED:
-                self.set(reward["id"], "failed", pending.message)
-            else:
-                # No answer: maybe given, maybe not. Never sent again, and
-                # never called given (house rule 1).
-                self.set(reward["id"], "sent", None)
+            await self._give(ctx, reward, name, value, action)
+
+    @staticmethod
+    def _actions(ctx: ServerContext) -> dict[str, Action]:
+        """Reward kind -> the command that gives it, for what this server can
+        give now."""
+        actions = {
+            **(BEDROCK_REWARDS if ctx.config.server_type.dialect == "bedrock" else JAVA_REWARDS),
+            **joblevels.rewards(ctx),
+            **landclaims.rewards(ctx),
+            **skillsmagic.rewards(ctx),
+        }
+        economy_mod = economy.source(ctx)
+        if economy_mod is not None and "money" in actions:
+            actions["money"] = economy_mod.pay
+        working = {k for f in roleplay.working(ctx) for k in f.rewards}
+        return {
+            kind: action
+            for kind, action in actions.items()
+            if kind in working or not roleplay.reward_feature(kind)
+        }
+
+    def _online_name(self, ctx: ServerContext, reward: dict[str, Any]) -> str | None:
+        if reward["discord_id"] is None:
+            accounts = [self.quests.player(ctx, reward["uuid"] or "")]
+        else:
+            accounts = list(self.quests.accounts(reward["discord_id"], ctx.server_id))
+        return next((a["username"] for a in accounts if a and a["online"]), None)
+
+    async def _give(
+        self,
+        ctx: ServerContext,
+        reward: dict[str, Any],
+        name: str,
+        value: dict[str, Any],
+        action: Action,
+    ) -> None:
+        """One reward to a player who is online. "waiting" -> "sending"
+        happens in one UPDATE, so a reward is never sent twice."""
+        if not self.quests.db.execute(
+            "UPDATE quest_rewards SET state = 'sending' WHERE id = ? AND state = 'waiting'",
+            (reward["id"],),
+        ).rowcount:
+            return
+        if (
+            reward["kind"] == "title"
+            and ctx.config.server_type.dialect != "bedrock"
+            and not await self.quests.extras.title_ready(ctx, value)
+        ):
+            self.set(reward["id"], "waiting")
+            return
+        command = action.command.format(name=name, **value)
+        try:
+            pending = await ctx.player_actions.send_built(reward["kind"], name, command, action)
+        except PlayerActionError as exc:  # the server stopped: wait for the next join
+            self.set(reward["id"], "waiting", str(exc))
+            return
+        except CommandError as exc:  # the values aren't a command: never retried
+            self.set(reward["id"], "failed", str(exc))
+            return
+        state = await self.quests.answer(pending, rules.WAIT)
+        said = pending.message or ""
+        if state == DONE:
+            self.set(reward["id"], "done", pending.message)
+        elif state != FAILED:
+            # No answer: maybe given, maybe not. Never sent again, and
+            # never called given.
+            self.set(reward["id"], "sent", None)
+        elif "No player" in said or economy.NOT_FOUND in said:
+            self.set(reward["id"], "waiting")  # left just then
+        elif "Unknown team" in said:
+            # The team was removed in game: made again next time.
+            self.quests.extras.forget(ctx.server_id, value.get("team"))
+            self.set(reward["id"], "waiting")
+        elif "Unknown scoreboard objective" in said:
+            # The scoreboard was removed in game: made again next time.
+            self.quests.coins.forget(ctx.server_id)
+            self.set(reward["id"], "waiting")
+        else:
+            self.set(reward["id"], "failed", pending.message)
