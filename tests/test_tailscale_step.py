@@ -36,7 +36,7 @@ def test_the_agent_moves_only_once_tailscale_says_connected(client, monkeypatch)
     signed_in(client)
     core = client.app.state.core
     restarts = []
-    core.request_restart = lambda: restarts.append(True)
+    core.restart = lambda: restarts.append(True)
     tailscale_says(monkeypatch, connected=False)
     state = client.post("/api/tailscale/move").json()
     assert state["moving"] is True and state["connected"] is False
@@ -139,7 +139,7 @@ def test_a_different_account_moves_onto_its_new_address(client, monkeypatch):
     signed_in(client)
     core = client.app.state.core
     restarts = []
-    core.request_restart = lambda: restarts.append(True)
+    core.restart = lambda: restarts.append(True)
     core.config.set("network.host", "100.101.102.103")
     tailscale_says(monkeypatch, connected=True, address="100.64.0.9")
     client.portal.call(core.tailscale.tick)
@@ -199,3 +199,18 @@ def test_signing_out_to_switch_accounts_isnt_an_alert(client, monkeypatch):
     client.portal.call(core.tailscale.tick)
     client.portal.call(core.notifier.drain)
     assert "tailscale_stopped" not in alerts(client)
+
+
+def test_turning_it_on_after_skipping_is_no_longer_skipped(client, monkeypatch):
+    signed_in(client)
+    tailscale_says(monkeypatch, connected=False)
+    client.post("/api/tailscale/skip")
+    assert client.post("/api/tailscale/move").json()["skipped"] is False
+
+
+def test_restarting_is_only_said_when_the_agent_can_restart(client, monkeypatch):
+    signed_in(client)
+    client.app.state.core.restart = None  # started by hand: nothing starts it again
+    tailscale_says(monkeypatch, connected=True)
+    state = client.post("/api/tailscale/move").json()
+    assert state["moved"] is True and state["restarting"] is False

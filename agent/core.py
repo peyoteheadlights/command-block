@@ -190,13 +190,15 @@ class AgentCore:
             self._last_alive = float(row["ts"]) if row and row["ts"] is not None else None
         return self._last_alive
 
-    def request_restart(self) -> None:
+    def request_restart(self) -> bool:
         """Stop so the startup task starts the agent again. agent/main.py
-        sets ``restart``; run any other way, nothing can restart the agent."""
+        sets ``restart``; run any other way, nothing can restart the agent
+        and the answer is False."""
         if self.restart is None:
             log.warning("A restart was asked for, but nothing can restart the agent here")
-        else:
-            self.restart()
+            return False
+        self.restart()
+        return True
 
     # -- lookup -------------------------------------------------------------
     @property
