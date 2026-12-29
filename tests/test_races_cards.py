@@ -205,11 +205,11 @@ def test_the_fill_in_your_card_goal_finishes_when_the_card_is_filled(agent):  # 
     assert quest["count"] == 1
     core = core_of(agent)
     say(agent, ctx, "Alex", f"!claim {quest['id']}")
-    call(agent, core.quests.check)
+    call(agent, core.quests.progress.check)
     assert rewards(core) == []
     for part, words in (("name", "Elara"), ("class", "Ranger"), ("story", "From the woods.")):
         say(agent, ctx, "Alex", f"!card {part} {words}")
-    call(agent, core.quests.check)
+    call(agent, core.quests.progress.check)
     wait_for(lambda: rewards(core, "done"))
     assert any("give Alex minecraft:cake 1" in line for line in lines(ctx))
 

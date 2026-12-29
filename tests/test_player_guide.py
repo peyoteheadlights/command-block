@@ -87,10 +87,10 @@ def test_guide_in_chat_and_from_the_companion_mod_gives_a_new_copy(agent):  # no
     ctx = joined(agent, ("Alex", ALEX))
     wait_for(lambda: books(ctx, "Alex"))
     say(agent, ctx, "Alex", "!guide")
-    call(agent, core_of(agent).quests.asked, ctx, ALEX, "guide")
+    call(agent, core_of(agent).quests.chat.asked, ctx, ALEX, "guide")
     assert len(books(ctx, "Alex")) == 3
     assert told(ctx, "Alex") == ["Here's the player guide."] * 2
-    call(agent, core_of(agent).quests.asked, ctx, ALEX, "help")
+    call(agent, core_of(agent).quests.chat.asked, ctx, ALEX, "help")
     assert told(ctx, "Alex")[-2:] == [
         "/quests guide gives you the player guide.",
         "/quests top shows the leaderboards.",

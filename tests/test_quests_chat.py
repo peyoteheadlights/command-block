@@ -40,7 +40,7 @@ def joined(agent, *players):
 
 
 def say(agent, ctx, name, words):
-    call(agent, core_of(agent).quests.heard, ctx, name, words)
+    call(agent, core_of(agent).quests.chat.heard, ctx, name, words)
 
 
 def told(ctx, name):
@@ -222,8 +222,8 @@ def test_a_bedrock_reward_the_server_doesnt_confirm_stays_sent(tmp_path, monkeyp
         quest = core.quests.get("bedrock", answer.json()["quests"][-1]["id"])
 
         async def finish():
-            await core.quests._row(quest, ctx, uuid, "once")
-            await core.quests.finish(quest, ctx, uuid, "once")
+            await core.quests.progress.row(quest, ctx, uuid, "once")
+            await core.quests.rewards.finish(quest, ctx, uuid, "once")
 
         call(client, finish)
         wait_for(lambda: rewards(core, "sent"))

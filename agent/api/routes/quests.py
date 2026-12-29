@@ -74,7 +74,7 @@ def page_of(ctx: ServerContext, principal: Principal) -> dict:
         "chains": book.chains(board),
         "claims": [
             {k: v for k, v in c.items() if k not in ("channel_id", "discord_id")}
-            for c in book.claims(ctx.server_id)
+            for c in book.claims.waiting(ctx.server_id)
         ],
         "suggestions": [
             {k: v for k, v in s.items() if k != "channel_id"}
@@ -87,7 +87,7 @@ def page_of(ctx: ServerContext, principal: Principal) -> dict:
             "why_not": quests.playerguide.why_not(ctx),
             "sections": quests.playerguide.sections(ctx),
         },
-        "rewards": book.rewards(ctx.server_id),
+        "rewards": book.rewards.of_server(ctx.server_id),
         "kinds": quests.allowed_kinds(ctx),
         "features": [
             {
@@ -193,7 +193,7 @@ async def end_quest(
 async def answer_claim(
     claim_id: int, payload: QuestAnswer, principal: CanManageQuests, ctx: Server
 ) -> dict[str, Any]:
-    await ctx.core.quests.answer_claim(ctx, claim_id, payload.answer == "approve", principal.user)
+    await ctx.core.quests.claims.answer(ctx, claim_id, payload.answer == "approve", principal.user)
     return page_of(ctx, principal)
 
 
@@ -202,7 +202,7 @@ async def claim_screenshot(
     claim_id: int, principal: CanManageQuests, ctx: Server
 ) -> dict[str, Any]:
     with respond_as(404):
-        path = ctx.core.quests.screenshot(ctx.server_id, claim_id)
+        path = ctx.core.quests.claims.screenshot(ctx.server_id, claim_id)
     if path is None:
         raise HTTPException(status_code=404, detail="That claim has no screenshot.")
     return {"type": path.suffix[1:], "image": base64.b64encode(path.read_bytes()).decode()}
@@ -321,7 +321,7 @@ async def turn_feature(
         target=feature.name,
     )
     if payload.on:  # rewards that waited while it was off
-        ctx.core.quests.spawn(ctx.core.quests.give_waiting(ctx))
+        ctx.core.quests.spawn(ctx.core.quests.rewards.give_waiting(ctx))
     if key == "races":  # stats on or back to normal
         ctx.core.quests.characters.sync_everyone(ctx)
     return page_of(ctx, principal)
@@ -353,7 +353,7 @@ async def install_feature(
         )
         raise HTTPException(status_code=400, detail=detail) from None
     audit(ctx, request, "roleplay_feature_on", target=feature.name)
-    ctx.core.quests.spawn(ctx.core.quests.give_waiting(ctx))
+    ctx.core.quests.spawn(ctx.core.quests.rewards.give_waiting(ctx))
     return page_of(ctx, principal)
 
 
@@ -451,7 +451,7 @@ async def pick_money_source(
         raise HTTPException(status_code=400, detail=str(exc)) from None
     detail = f"moved={moved['moved']}; left={len(moved['left'])}; check={len(moved['check'])}"
     audit(ctx, request, "money_source", target=payload.source, detail=detail)
-    ctx.core.quests.spawn(ctx.core.quests.give_waiting(ctx))
+    ctx.core.quests.spawn(ctx.core.quests.rewards.give_waiting(ctx))
     return {**page_of(ctx, principal), "moved": moved}
 
 
@@ -501,7 +501,7 @@ def _after_set(ctx: ServerContext, before: set[str]) -> None:
     """What turning features on does, for the ones a set just turned on."""
     added = quests.roleplay.turned_on(ctx) - before
     if added:  # rewards that waited while they were off
-        ctx.core.quests.spawn(ctx.core.quests.give_waiting(ctx))
+        ctx.core.quests.spawn(ctx.core.quests.rewards.give_waiting(ctx))
     if "races" in added:
         ctx.core.quests.characters.sync_everyone(ctx)
 

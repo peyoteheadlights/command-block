@@ -44,8 +44,8 @@ def paid(agent, ctx, amount, title="Coins"):  # noqa: F811
     )
 
     async def finish():
-        await core.quests._row(quest, ctx, ALEX, "once")
-        await core.quests.finish(quest, ctx, ALEX, "once")
+        await core.quests.progress.row(quest, ctx, ALEX, "once")
+        await core.quests.rewards.finish(quest, ctx, ALEX, "once")
 
     call(agent, finish)
     return quest
@@ -189,7 +189,7 @@ def test_coins_wait_while_money_is_off(agent):  # noqa: F811
     wait_for(lambda: rewards(core, "done"))
     agent.put(MONEY.format("test"), json={"on": False})
     core.db.execute("UPDATE quest_rewards SET state = 'waiting'")
-    call(agent, core.quests.give_waiting, ctx)
+    call(agent, core.quests.rewards.give_waiting, ctx)
     assert [r["state"] for r in rewards(core)] == ["waiting"]
 
 
@@ -224,7 +224,7 @@ def test_a_removed_objective_is_made_again_and_the_reward_waits(agent):  # noqa:
     wait_for(lambda: any("Unknown scoreboard objective" in line for line in lines(ctx)))
     wait_for(lambda: [r["state"] for r in rewards(core)] == ["done", "waiting"])
     assert "test" not in core.quests.coins._ready
-    call(agent, core.quests.give_waiting, ctx)
+    call(agent, core.quests.rewards.give_waiting, ctx)
     assert [r["state"] for r in rewards(core)] == ["done", "done"]
 
 

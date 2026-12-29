@@ -354,7 +354,7 @@ class GameEvents:
     async def _earned(self, ctx: ServerContext, event: dict[str, Any], member: str) -> bool:
         """The advancement was earned inside the event, on any linked account."""
         for account in self.core.quests.accounts(member, ctx.server_id):
-            _stats, earned, _saved = await self.core.quests._read(ctx, str(account["uuid"]))
+            _stats, earned, _saved = await self.core.quests.progress.read(ctx, str(account["uuid"]))
             when = earned_at(earned, event["goal"])
             if when is not None and event["starts_at"] <= when <= event["ends_at"]:
                 return True
@@ -447,7 +447,7 @@ class GameEvents:
                     event["id"],
                 ),
             )
-        self.core.quests.spawn(self.core.quests.give_waiting(ctx, member))
+        self.core.quests.spawn(self.core.quests.rewards.give_waiting(ctx, member))
 
     def _take(self, event: dict[str, Any], member: str) -> None:
         """Back out of a mistake: the Level XP and anything not given yet.

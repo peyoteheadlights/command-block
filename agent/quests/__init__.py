@@ -1,8 +1,10 @@
 """Quests and Roleplay: what players do on a server for a reward, and the
 features the owner can turn on around it.
 
-``rules.py`` checks what a quest may hold and ``book.py`` keeps the quests:
-who joined, how far they are, and what they were given.
+``rules.py`` checks what a quest may hold and ``book.py`` keeps the quests and
+who joined them. The book hands the rest to ``progress.py`` (how far a player
+is), ``claims.py`` ("I'm done" and the owner's answer), ``rewards.py`` (giving
+them) and ``chat.py`` (!quests and the menu inside the game).
 
 ``roleplay.py`` is the list of features. The built-in ones are ``coins.py``,
 ``characters.py`` (races, cards and dice), ``roleplay_extras.py`` (titles,

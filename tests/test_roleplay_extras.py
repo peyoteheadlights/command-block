@@ -46,11 +46,11 @@ def finished(agent, ctx, reward_list, uuid=ALEX, title="Prize", member=None):  #
     )
 
     async def finish():
-        await core.quests._row(quest, ctx, uuid, "once")
+        await core.quests.progress.row(quest, ctx, uuid, "once")
         core.db.execute(
             "UPDATE quest_progress SET discord_id = ? WHERE quest_id = ?", (member, quest["id"])
         )
-        await core.quests.finish(quest, ctx, uuid, "once")
+        await core.quests.rewards.finish(quest, ctx, uuid, "once")
 
     call(agent, finish)
     return quest
@@ -60,7 +60,7 @@ def counting(agent, ctx, quest, uuid=ALEX):  # noqa: F811
     """The player is on the quest: counting starts now."""
     core = core_of(agent)
     found = core.quests.get("test", quest["id"])
-    call(agent, core.quests._row, found, ctx, uuid, rules.period_of(found["repeat"]))
+    call(agent, core.quests.progress.row, found, ctx, uuid, rules.period_of(found["repeat"]))
 
 
 def progress(core, quest):
@@ -119,7 +119,7 @@ def test_a_removed_team_is_made_again_and_the_title_waits(agent):  # noqa: F811
             and [r["state"] for r in rewards(core)] == ["done", "waiting"]
         )
     )
-    call(agent, core.quests.give_waiting, ctx)
+    call(agent, core.quests.rewards.give_waiting, ctx)
     wait_for(lambda: [r["state"] for r in rewards(core)] == ["done", "done"])
     assert sum(f"team add {team}" in line for line in lines(ctx)) == 2
 
@@ -138,7 +138,7 @@ def test_titles_are_kept_while_titles_is_off(agent):  # noqa: F811
     turn(agent, "titles", on=False)
     assert [t["title"] for t in page(agent)["titles"]] == ["Hero"]
     core.db.execute("UPDATE quest_rewards SET state = 'waiting'")
-    call(agent, core.quests.give_waiting, ctx)
+    call(agent, core.quests.rewards.give_waiting, ctx)
     assert [r["state"] for r in rewards(core)] == ["waiting"]
 
 
@@ -191,7 +191,7 @@ def test_a_bounty_counts_the_killers_defeats_of_that_player(agent):  # noqa: F81
     console(agent, "fakeline Steve was slain by Alex")  # not Alex's own bounty
     console(agent, "fakeline Alex fell from a high place")  # nobody did it
     wait_for(lambda: roleplay_extras.counted(core.db, "test", ALT, "bounty", "alex") == 1)
-    call(agent, core.quests.check)
+    call(agent, core.quests.progress.check)
     assert progress(core, quest) == 1
     # Off: deaths aren't counted and the quest is paused.
     turn(agent, "bounties", on=False)
@@ -202,7 +202,7 @@ def test_a_bounty_counts_the_killers_defeats_of_that_player(agent):  # noqa: F81
     turn(agent, "bounties")
     console(agent, "fakeline Alex was shot by Steve using [Bow]")
     wait_for(lambda: roleplay_extras.counted(core.db, "test", ALT, "bounty", "alex") == 2)
-    call(agent, core.quests.check)
+    call(agent, core.quests.progress.check)
     wait_for(lambda: rewards(core, "done"))
     assert any("Added 50 to" in line and "for Steve" in line for line in lines(ctx))
 
@@ -228,7 +228,7 @@ def test_the_event_goal_counts_events_the_player_came_to(agent):  # noqa: F811
         "VALUES (?, ?, 'sam', 1, 'online')",
         (event["id"], MEMBER_ID),
     )
-    call(agent, core.quests.check)
+    call(agent, core.quests.progress.check)
     assert progress(core, quest) == 1
 
 
@@ -303,7 +303,7 @@ def test_events_rewards_wait_while_events_is_off(agent):  # noqa: F811
     turn(agent, "events", on=False)
     core.db.execute("UPDATE quest_rewards SET state = 'waiting'")
     core.db.execute("DELETE FROM boosts")
-    call(agent, core.quests.give_waiting, ctx)
+    call(agent, core.quests.rewards.give_waiting, ctx)
     assert [r["state"] for r in rewards(core)] == ["waiting"]
     turn(agent, "events")
     wait_for(lambda: rewards(core, "done"))
@@ -372,7 +372,7 @@ def test_defeating_a_boss_counts_and_gives_its_trophy(agent):  # noqa: F811
     console(agent, f"fakeline {named}Rotten King was slain by Steve")  # not this boss
     console(agent, f"fakeline {named}Bone King was slain by Steve")
     wait_for(lambda: roleplay_extras.counted(core.db, "test", ALT, "boss", "bone_king") == 1)
-    call(agent, core.quests.check)
+    call(agent, core.quests.progress.check)
     wait_for(lambda: rewards(core, "done"))
     assert any("give Steve minecraft:wither_skeleton_skull 1" in line for line in lines(ctx))
     assert roleplay_extras.counted(core.db, "test", ALT, "boss", "rotten_king") == 1

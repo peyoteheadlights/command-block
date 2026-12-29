@@ -26,11 +26,19 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from ..minecraft.commands import CommandError
-from ..minecraft.playeractions import DONE, FAILED, UNCHANGED, Action, PlayerActionError
+from ..minecraft.playeractions import (
+    DONE,
+    FAILED,
+    UNCHANGED,
+    Action,
+    PendingAction,
+    PlayerActionError,
+)
 from . import roleplay
 
 if TYPE_CHECKING:
     from ..core import ServerContext
+    from ..database.db import Database
     from .book import Quests
 
 OBJECTIVE = "cb_coins"
@@ -94,7 +102,7 @@ class CoinsError(ValueError):
 
 
 # -- settings ------------------------------------------------------------------------
-def settings(db, server_id: str) -> dict[str, Any]:
+def settings(db: Database, server_id: str) -> dict[str, Any]:
     row = db.query_one("SELECT * FROM money_settings WHERE server_id = ?", (server_id,))
     if row is None:
         return dict(DEFAULTS)
@@ -183,7 +191,7 @@ def working(ctx: ServerContext) -> bool:
 
 
 # -- the daily cap ----------------------------------------------------------------------
-def left_today(db, server_id: str, uuid: str, cap: int) -> int:
+def left_today(db: Database, server_id: str, uuid: str, cap: int) -> int:
     """Coins this player can still get from rewards today (PC clock)."""
     midnight = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
     row = db.query_one(
@@ -191,6 +199,7 @@ def left_today(db, server_id: str, uuid: str, cap: int) -> int:
         "WHERE server_id = ? AND uuid = ? AND kind = 'money' AND created_at >= ?",
         (server_id, uuid, midnight),
     )
+    assert row is not None  # COALESCE always answers
     return max(0, cap - int(row["got"]))
 
 
@@ -229,7 +238,9 @@ class Coins:
         or the server said it isn't there)."""
         self._ready.pop(server_id, None)
 
-    async def _send(self, ctx: ServerContext, kind: str, action: Action, **values: Any):
+    async def _send(
+        self, ctx: ServerContext, kind: str, action: Action, **values: Any
+    ) -> tuple[PendingAction, str]:
         name = values.get("name", "")
         command = action.command.format(**values)
         pending = await ctx.player_actions.send_built(f"coins_{kind}", name, command, action)

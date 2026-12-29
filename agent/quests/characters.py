@@ -34,6 +34,7 @@ from . import roleplay
 
 if TYPE_CHECKING:
     from ..core import ServerContext
+    from ..database.db import Database
     from .book import Quests
 
 log = logging.getLogger(__name__)
@@ -98,7 +99,7 @@ def one_line(value: Any) -> str:
 
 
 # -- races -----------------------------------------------------------------------------
-def settings(db, server_id: str) -> dict[str, Any]:
+def settings(db: Database, server_id: str) -> dict[str, Any]:
     row = db.query_one("SELECT * FROM race_settings WHERE server_id = ?", (server_id,))
     if row is None:
         return {
@@ -198,7 +199,7 @@ def race_words(race: dict[str, Any], tag_only: bool) -> str:
     return f"{race['name']} ({changes})"
 
 
-def picked(db, server_id: str, uuid: str) -> dict[str, Any] | None:
+def picked(db: Database, server_id: str, uuid: str) -> dict[str, Any] | None:
     return db.query_one(
         "SELECT * FROM race_picks WHERE server_id = ? AND uuid = ?", (server_id, uuid)
     )
@@ -224,7 +225,7 @@ def wanted_stats(ctx: ServerContext, uuid: str) -> dict[str, float]:
     return {k: round(STATS[k].normal * (1 + v / 100), 4) for k, v in race["stats"].items()}
 
 
-def pick(db, server_id: str, uuid: str, race: dict[str, Any]) -> None:
+def pick(db: Database, server_id: str, uuid: str, race: dict[str, Any]) -> None:
     """Once: False-y rowcount means they have a race already."""
     done = db.execute(
         "INSERT INTO race_picks (server_id, uuid, race, picked_at) VALUES (?, ?, ?, ?) "
@@ -254,7 +255,7 @@ def reset(ctx: ServerContext, uuid: str) -> str:
 
 
 # -- character cards ---------------------------------------------------------------------
-def card(db, server_id: str, uuid: str) -> dict[str, str]:
+def card(db: Database, server_id: str, uuid: str) -> dict[str, str]:
     row = db.query_one(
         "SELECT name, class, story FROM character_cards WHERE server_id = ? AND uuid = ?",
         (server_id, uuid),
@@ -262,12 +263,12 @@ def card(db, server_id: str, uuid: str) -> dict[str, str]:
     return dict(row) if row else {"name": "", "class": "", "story": ""}
 
 
-def filled(db, server_id: str, uuid: str) -> int:
+def filled(db: Database, server_id: str, uuid: str) -> int:
     """1 when the player's card has a name, class and story, else 0."""
     return int(all(card(db, server_id, uuid).values()))
 
 
-def set_card(db, server_id: str, uuid: str, part: str, value: Any) -> None:
+def set_card(db: Database, server_id: str, uuid: str, part: str, value: Any) -> None:
     words = one_line(value)
     if len(words) > CARD_MOST[part]:
         raise CharactersError(f"A card's {part} is up to {CARD_MOST[part]} characters.")
@@ -279,7 +280,7 @@ def set_card(db, server_id: str, uuid: str, part: str, value: Any) -> None:
     )
 
 
-def card_words(db, server_id: str, uuid: str, username: str) -> str:
+def card_words(db: Database, server_id: str, uuid: str, username: str) -> str:
     found = card(db, server_id, uuid)
     row = picked(db, server_id, uuid)
     race = find_race(settings(db, server_id)["races"], row["race"]) if row and row["race"] else None
@@ -342,7 +343,7 @@ class Characters:
         self.quests = quests
         self._lock = asyncio.Lock()  # one stats change at a time
 
-    async def _send(self, ctx: ServerContext, kind: str, name: str, **values) -> str:
+    async def _send(self, ctx: ServerContext, kind: str, name: str, **values: Any) -> str:
         action = JAVA[kind]
         command = action.command.format(name=name, **values)
         pending = await ctx.player_actions.send_built(f"roleplay_{kind}", name, command, action)
@@ -440,7 +441,7 @@ class Characters:
             return [str(exc)]
 
     @staticmethod
-    def shown_as(db, server_id: str, uuid: str, username: str) -> str:
+    def shown_as(db: Database, server_id: str, uuid: str, username: str) -> str:
         """ "Elara (Alex)" once the card has a name, else just "Alex"."""
         name = card(db, server_id, uuid)["name"]
         return f"{name} ({username})" if name else username

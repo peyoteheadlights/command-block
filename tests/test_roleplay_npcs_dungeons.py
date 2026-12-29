@@ -65,7 +65,7 @@ def joined(client, quest, uuid=ALEX):
 
 
 def check(client):
-    call(client, core_of(client).quests.check)
+    call(client, core_of(client).quests.progress.check)
     return client.get("/api/servers/test/quests").json()["quests"][-1]
 
 

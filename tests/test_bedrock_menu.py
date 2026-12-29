@@ -29,7 +29,7 @@ def menus(ctx, uuid=ALEX):
 
 
 def ask(agent, ctx, words, uuid=ALEX):  # noqa: F811
-    call(agent, core_of(agent).quests.asked, ctx, uuid, words)
+    call(agent, core_of(agent).quests.chat.asked, ctx, uuid, words)
 
 
 def test_the_menu_lists_the_quests_with_claim_buttons(agent):  # noqa: F811
@@ -141,7 +141,7 @@ def test_long_menus_are_cut_to_what_the_companion_mod_takes(agent):  # noqa: F81
     # Java counts a dragon as 2 characters: 80 in all
     assert all(len(b["text"].encode("utf-16-le")) // 2 <= 80 for b in menu["buttons"])
     big = "🐉" * 6000  # 24,000 bytes once written as UTF-8
-    call(agent, core_of(agent).quests._form, ctx, ALEX, "Guide", big, [])
+    call(agent, core_of(agent).quests.chat._form, ctx, ALEX, "Guide", big, [])
     sent = [line for line in lines(ctx) if line.startswith("> quests form ")][-1]
     assert len(sent.split()[-1]) <= rules.FORM_MOST
     assert menus(ctx)[-1]["text"] and big.startswith(menus(ctx)[-1]["text"])

@@ -309,11 +309,11 @@ def test_a_job_level_quest_finishes_or_says_it_cant_check(paper):
     assert quest["goal"] == "miner"
     player(core, "test", "Alex", ALEX)
     on_quest(paper, ctx, quest, ALEX)
-    call(paper, core.quests.check)
+    call(paper, core.quests.progress.check)
     board = paper.get("/api/servers/test/quests").json()["quests"]
     assert board[-1]["paused"] == joblevels.CANT_CHECK  # no jobs file: never a guess
     jobs_db(ctx.mods.mods_dir, {1: 10})
-    call(paper, core.quests.check)
+    call(paper, core.quests.progress.check)
     assert progress(core, quest, ALEX)[0] == 10
     assert progress(core, quest, ALEX)[1] is not None
     owed = core.db.query("SELECT kind, value FROM quest_rewards")

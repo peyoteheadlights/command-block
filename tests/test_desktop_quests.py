@@ -109,7 +109,9 @@ def test_claims_are_approved_with_their_screenshot_and_ideas_answered(qapp, fake
     )
     fake.command("quest suggest", {"title": "Dull idea", "server": "survival"})
     wait_for(
-        lambda: core.quests.claims("survival") and len(core.quests.suggestions("survival")) == 2
+        lambda: (
+            core.quests.claims.waiting("survival") and len(core.quests.suggestions("survival")) == 2
+        )
     )
     page.load()
     wait_for_window(qapp, lambda: 'sam says they did "Castle"' in shown_text(page))

@@ -460,7 +460,7 @@ def test_only_real_pictures_from_discord_are_kept(agent, fake):  # noqa: F811
         picture = {"attachments": {"5": {"url": url, "size": size}}}
         said = run(fake, "quest done", {"quest": quest["id"], "screenshot": "5"}, resolved=picture)
         assert words in said[-1]
-    assert core.quests.claims("test") == []
+    assert core.quests.claims.waiting("test") == []
 
 
 def test_claims_of_an_ended_quest_go_with_their_screenshots(agent, fake):  # noqa: F811

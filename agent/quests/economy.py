@@ -33,7 +33,7 @@ from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any
 
 from ..minecraft.commands import CommandError
-from ..minecraft.playeractions import DONE, FAILED, Action, PlayerActionError
+from ..minecraft.playeractions import DONE, FAILED, Action, PendingAction, PlayerActionError
 from ..minecraft.properties import world_folders
 from ..safechange import SafeChange, SafeChangeError, safe_change_job
 from . import coins
@@ -143,7 +143,9 @@ def amount_of(text: str) -> Decimal | None:
         return None
 
 
-async def _send(ctx: ServerContext, kind: str, action: Action, **values: Any):
+async def _send(
+    ctx: ServerContext, kind: str, action: Action, **values: Any
+) -> tuple[PendingAction, str]:
     name = values.get("name", "")
     pending = await ctx.player_actions.send_built(
         f"money_{kind}", name, action.command.format(**values), action

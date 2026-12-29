@@ -361,7 +361,9 @@ def test_an_advancement_earned_inside_the_event_counts(agent, fake):  # noqa: F8
     assert fake.members[SAM] == ["2000000000000000060"] and fake.members[BOB] == []
     waiting = rewards(core, "waiting")
     assert [(r["kind"], r["event_id"]) for r in waiting] == [("item", event["id"])]
-    assert [r["title"] for r in core.quests.rewards("test", ("waiting",))] == ["Dragon night"]
+    assert [r["title"] for r in core.quests.rewards.of_server("test", ("waiting",))] == [
+        "Dragon night"
+    ]
 
 
 def test_an_approval_list_waits_and_fixes_are_logged(agent, fake):  # noqa: F811

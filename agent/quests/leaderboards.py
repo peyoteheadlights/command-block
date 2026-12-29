@@ -32,6 +32,7 @@ from . import joblevels, roleplay, roleplay_extras, skillsmagic
 
 if TYPE_CHECKING:
     from ..core import ServerContext
+    from ..database.db import Database
     from .book import Quests
 
 log = logging.getLogger(__name__)
@@ -86,7 +87,7 @@ BOARDS: dict[str, Board] = {
 
 
 # -- settings ------------------------------------------------------------------------
-def settings(db, server_id: str) -> dict[str, Any]:
+def settings(db: Database, server_id: str) -> dict[str, Any]:
     row = db.query_one("SELECT * FROM board_settings WHERE server_id = ?", (server_id,))
     if row is None:
         return dict(DEFAULTS)
@@ -148,7 +149,7 @@ def change(ctx: ServerContext, wanted: dict[str, Any], by: str) -> dict[str, Any
     return now
 
 
-def season(db, server_id: str) -> dict[str, Any]:
+def season(db: Database, server_id: str) -> dict[str, Any]:
     """The season going on now. The first one starts with nothing kept, so it
     counts everything done before boards came."""
     row = db.query_one(
@@ -210,7 +211,7 @@ def read(ctx: ServerContext, board: Board) -> dict[str, int]:
     }
 
 
-def names(db, server_id: str) -> dict[str, str]:
+def names(db: Database, server_id: str) -> dict[str, str]:
     """uuid -> the name the player last played with here."""
     rows = db.query(
         "SELECT uuid, username FROM players WHERE server_id = ? AND uuid IS NOT NULL "
@@ -355,7 +356,7 @@ class Boards:
                 "VALUES (?, ?, ?, ?)",
                 (ctx.server_id, now["number"] + 1, ended, json.dumps(kept)),
             )
-        self.quests.spawn(self.quests.give_waiting(ctx))
+        self.quests.spawn(self.quests.rewards.give_waiting(ctx))
         words = f"Season {now['number']} ended. The boards start again now!"
         if winners:
             words += " Top players: " + ", ".join(f"{w['player']} ({w['title']})" for w in winners)

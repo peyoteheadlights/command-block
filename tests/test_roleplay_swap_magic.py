@@ -153,7 +153,7 @@ def test_a_swap_turns_the_old_mods_off_and_pauses_the_wand_quest(neoforge):
         (quest["id"], ALEX, json.dumps({"kind": "spell", "item": WAND})),
     )
     core.db.execute("UPDATE players SET online = 1 WHERE uuid = ?", (ALEX,))
-    call(neoforge, core.quests.give_waiting, ctx)
+    call(neoforge, core.quests.rewards.give_waiting, ctx)
     row = core.db.query_one("SELECT state FROM quest_rewards WHERE kind = 'spell'")
     assert row["state"] == "waiting"
     assert not any(f"give Alex {WAND}" in line for line in lines(ctx))

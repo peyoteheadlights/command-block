@@ -662,7 +662,7 @@ class Bot:
         """Everyone's quest progress, the Discord roles quests gave, then
         each Discord server's board, edited only when its words changed."""
         quests = self.core.quests
-        await quests.check()
+        await quests.progress.check()
         await self.give_roles()
         db = self.core.db
         boards = db.get_setting(QUEST_BOARDS_KEY, {}) or {}
@@ -715,7 +715,7 @@ class Bot:
         role: "Dragon Slayer ×2" (same colour, made the first time it's
         needed) replaces "Dragon Slayer", up to ×10."""
         db, quests = self.core.db, self.core.quests
-        owed = quests.rewards_everywhere("role")
+        owed = quests.rewards.waiting_everywhere("role")
         found: dict[str, dict[str, dict]] = {}  # guild -> its roles, read once
         for reward in owed:
             base = json.loads(reward["value"])["role_id"]
@@ -730,12 +730,12 @@ class Bot:
                     gid = guild
                     break
             if gid is None:
-                quests.set_reward(reward["id"], "failed", "The Discord role isn't there any more.")
+                quests.rewards.set(reward["id"], "failed", "The Discord role isn't there any more.")
                 continue
             ours = layout.our_roles(db, gid)
             why = layout.level_role_refused(gid, found[gid][base], ours, "a quest reward")
             if why:  # given powers in Discord since the quest was made
-                quests.set_reward(reward["id"], "failed", why)
+                quests.rewards.set(reward["id"], "failed", why)
                 continue
             times = (
                 1  # an event's role doesn't stack
@@ -754,11 +754,11 @@ class Bot:
                 await self.rest.request("PUT", f"{path}/{wanted}")
             except client.DiscordError as exc:
                 if exc.status in (403, 404):
-                    quests.set_reward(reward["id"], "failed", str(exc))
+                    quests.rewards.set(reward["id"], "failed", str(exc))
                 # Anything else: Discord or the network, tried again next minute.
                 log.info("couldn't give a quest's Discord role: %s", exc)
                 continue
-            quests.set_reward(reward["id"], "done")
+            quests.rewards.set(reward["id"], "done")
 
     async def _stack_role(self, guild_id: str, base: str, times: int, roles: dict) -> str:
         if times <= 1:
@@ -2183,7 +2183,7 @@ async def quest_done(bot: Bot, call: Call) -> str:
         if str(wanted) not in attachments:
             raise Refused("That screenshot didn't come through. Try again.")
         picture = await bot.screenshot(attachments[str(wanted)])
-    return await bot.core.quests.done(
+    return await bot.core.quests.claims.done(
         call.ctx,
         call.options.get("quest"),
         call.member_id,
@@ -2257,7 +2257,7 @@ async def answer_claim(bot: Bot, call: Call) -> str:
     ctx = call.ctx
     assert ctx is not None
     yes = str(call.interaction["data"]["custom_id"]).removeprefix("sure:").startswith("claim_yes")
-    claim = await bot.core.quests.answer_claim(ctx, call.arg, yes, call.principal.user)
+    claim = await bot.core.quests.claims.answer(ctx, call.arg, yes, call.principal.user)
     return f"{'Approved' if yes else 'Refused'}: {claim['discord_name']}, {claim['title']}."
 
 

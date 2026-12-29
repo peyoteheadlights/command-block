@@ -202,7 +202,7 @@ class ServerContext:
         if sig.companion_structure:
             quests.roleplay_extras.structure_entered(self, *sig.companion_structure)
         if sig.companion_quests:
-            self.core.quests.spawn(self.core.quests.asked(self, *sig.companion_quests))
+            self.core.quests.spawn(self.core.quests.chat.asked(self, *sig.companion_quests))
         await self.core.whitelist.heard(self, line)
         await watchers.heard(self, line)
         consolefriends.heard(self, line)
@@ -212,7 +212,7 @@ class ServerContext:
         if said and said[0] == "player":
             await self.spam.heard(said[1] or "", said[2])
             # Its own job: "!claim" waits for the console's answer to an item count.
-            self.core.quests.spawn(self.core.quests.heard(self, said[1] or "", said[2]))
+            self.core.quests.spawn(self.core.quests.chat.heard(self, said[1] or "", said[2]))
         message = self.chat.add(line)
         if message is not None:
             # Not stored in the database: chat is as chatty as the console
