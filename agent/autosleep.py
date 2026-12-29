@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING
 from .events import Event
 from .minecraft.chat import ChatError, say
 from .minecraft.process import ServerError
-from .minecraft.state import ExitReason
+from .minecraft.state import ExitReason, StopFor
 from .tasks import repeat, stop_tasks
 
 if TYPE_CHECKING:
@@ -194,13 +194,11 @@ class AutoSleep:
         name = self.ctx.name
         minutes = int(empty_for // 60)
         server = self.ctx.server
-        # Marks this as a stop the apps chose, so the apps can say why
-        # the server is off and that starting it again is up to the person.
-        server.stopped_for_sleep = True
         try:
-            await server.stop(actor="auto-sleep", reason=ExitReason.SCHEDULED_STOP)
+            await server.stop(
+                actor="auto-sleep", reason=ExitReason.SCHEDULED_STOP, stop_for=StopFor.SLEEP
+            )
         except ServerError as exc:
-            server.stopped_for_sleep = False
             log.info("auto-sleep could not stop %s: %s", name, exc)
             return "waiting"
         finally:

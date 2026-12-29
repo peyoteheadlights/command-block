@@ -40,7 +40,7 @@ from . import cpu, ending, pidfile
 from .autorestart import CrashRestarts
 from .console import ConsoleBuffer, ConsoleLine, extract_signals
 from .launch import Launch
-from .state import NORMAL_REASONS, ExitReason, ServerError, ServerState
+from .state import NORMAL_REASONS, ExitReason, ServerError, ServerState, StopFor
 
 if TYPE_CHECKING:
     from ..config import ServerConfig
@@ -112,9 +112,10 @@ class MinecraftServer:
         self.java_info: JavaInfo | None = None
         self.startup_confirmed = False  # True only after 'Done (..)!' was seen
 
-        self._stop_requested = False
+        self._stop_for: StopFor | None = None
+        # Why this run is ending, once something other than the exit code
+        # says so: a stop from the apps, or "stop" typed in the game.
         self._stop_reason: ExitReason = ExitReason.UNKNOWN
-        self._restart_after_stop = False
         self._reader_task: asyncio.Task | None = None
         self._waiter_task: asyncio.Task | None = None
         self.lock = asyncio.Lock()
@@ -144,9 +145,6 @@ class MinecraftServer:
         # change, a risky job or a backup. None here means only held_by.
         self.busy: Callable[[str | None], str | None] | None = None
         self.maintenance = False
-        # True when auto-sleep stopped this server because nobody was
-        # playing, so the apps can say why it is off. Cleared on start.
-        self._stopped_for_sleep = False
         # Join protection (agent/joining/): called as the server starts,
         # gives extra start arguments (["--port", private] behind the guard).
         # behind_guard is then the public port the guard holds, and
@@ -178,7 +176,7 @@ class MinecraftServer:
     # -- kept in the database, so an agent restart doesn't forget them -----
     def _load_kept(self) -> None:
         kept = (self.db.get_setting("lifecycle") if self.db is not None else None) or {}
-        self._stopped_for_sleep = bool(kept.get("stopped_for_sleep"))
+        self._stop_for = StopFor.SLEEP if kept.get("stopped_for_sleep") else None
         self.restarts.crash_times.extend(float(t) for t in kept.get("crash_times") or [])
         self.auto_restart_block_reason = kept.get("blocked_reason")
         self.auto_restart_blocked = self.auto_restart_block_reason is not None
@@ -189,7 +187,7 @@ class MinecraftServer:
         self.db.set_setting(
             "lifecycle",
             {
-                "stopped_for_sleep": self._stopped_for_sleep,
+                "stopped_for_sleep": self.stopped_for_sleep,
                 "crash_times": list(self.restarts.crash_times),
                 "blocked_reason": (
                     (self.auto_restart_block_reason or "blocked")
@@ -200,14 +198,19 @@ class MinecraftServer:
         )
 
     @property
-    def stopped_for_sleep(self) -> bool:
-        return self._stopped_for_sleep
+    def stop_for(self) -> StopFor | None:
+        return self._stop_for
 
-    @stopped_for_sleep.setter
-    def stopped_for_sleep(self, value: bool) -> None:
-        if value != self._stopped_for_sleep:
-            self._stopped_for_sleep = value
+    @stop_for.setter
+    def stop_for(self, value: StopFor | None) -> None:
+        slept, self._stop_for = self.stopped_for_sleep, value
+        if slept != self.stopped_for_sleep:
             self.remember()
+
+    @property
+    def stopped_for_sleep(self) -> bool:
+        """Auto-sleep stopped it, so the apps can say why it is off."""
+        return self._stop_for is StopFor.SLEEP
 
     # ------------------------------------------------------------------
     # info
@@ -444,15 +447,13 @@ class MinecraftServer:
 
             self.launch_args = await self.before_launch() if self.before_launch else []
             cmd = self.launch.build_command()
-            self._stop_requested = False
+            self.stop_for = None
             self._stop_reason = ExitReason.UNKNOWN
-            self._restart_after_stop = False
             self._online_event.clear()
             self._exited_event.clear()
             self.startup_seconds = None
             self.online_at = None
             self.startup_confirmed = False
-            self.stopped_for_sleep = False
             self.waiting.clear()
             self.restart_when_empty = False
             self.properties_at_start = None
@@ -710,7 +711,11 @@ class MinecraftServer:
                     data={"startup_seconds": sig.done_seconds},
                 )
             )
-        if sig.stopping and self.state == ServerState.ONLINE and not self._stop_requested:
+        if (
+            sig.stopping
+            and self.state == ServerState.ONLINE
+            and self._stop_reason is ExitReason.UNKNOWN
+        ):
             self._stop_reason = ExitReason.CLEAN_EXIT
             await self.set_state(ServerState.STOPPING, "Server is shutting down")
 
@@ -725,16 +730,15 @@ class MinecraftServer:
         actor: str = "system",
         reason: ExitReason = ExitReason.USER_STOP,
         timeout: float | None = None,
-        restart: bool = False,
+        stop_for: StopFor = StopFor.STOP,
     ) -> dict[str, Any]:
         if not self.running:
             raise ServerError("The server isn't running.")
         if self.left_behind is not None:
             raise ServerError(STOP_IN_GAME)
         timeout = timeout if timeout is not None else self.config.server.stop_timeout
-        self._stop_requested = True
+        self.stop_for = stop_for
         self._stop_reason = reason
-        self._restart_after_stop = restart
         await self.set_state(ServerState.STOPPING, f"Stop requested by {actor}")
         if self.db:
             self.db.add_event(self.server_id, "server_stop_requested", f"Stop requested by {actor}")
@@ -780,7 +784,7 @@ class MinecraftServer:
         """Operator-requested force kill. Deliberately not a crash."""
         if not self.running:
             raise ServerError("The server isn't running.")
-        self._stop_requested = True
+        self.stop_for = self.stop_for or StopFor.STOP
         self._stop_reason = ExitReason.FORCE_KILLED
         self._emit_console(f"[agent] force kill requested by {actor}")
         await self.watch_left_behind()
@@ -797,7 +801,7 @@ class MinecraftServer:
             raise ServerError(STOP_IN_GAME)
         if self.running:
             await self.set_state(ServerState.RESTARTING, f"Restart requested by {actor}")
-            await self.stop(actor=actor, reason=ExitReason.USER_STOP, restart=True)
+            await self.stop(actor=actor, stop_for=StopFor.RESTART)
             deadline = time.time() + 120
             while time.time() < deadline:
                 await asyncio.sleep(0.05)
@@ -821,14 +825,8 @@ class MinecraftServer:
         await self._on_exit(code)
 
     def _classify_exit(self, code: int | None) -> ExitReason:
-        if self._stop_requested:
-            return (
-                self._stop_reason
-                if self._stop_reason != ExitReason.UNKNOWN
-                else ExitReason.USER_STOP
-            )
-        if self._stop_reason == ExitReason.CLEAN_EXIT:
-            return ExitReason.CLEAN_EXIT
+        if self._stop_reason is not ExitReason.UNKNOWN:
+            return self._stop_reason
         if self.left_behind is not None:
             # No console to read: only the exit code tells (/stop in the game
             # ends with 0). Without one, nothing is claimed.
@@ -854,8 +852,7 @@ class MinecraftServer:
         pidfile.clear(self.config)
         pid, self.pid = self.pid, None
         uptime = self.uptime
-        restart_wanted = self._restart_after_stop
-        self._restart_after_stop = False
+        restart_wanted = self.stop_for is StopFor.RESTART
         self.process = None
         self._online_event.clear()
         self.startup_confirmed = False

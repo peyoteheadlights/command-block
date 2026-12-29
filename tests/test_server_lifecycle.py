@@ -12,7 +12,7 @@ from agent.core import AgentCore
 from agent.events import EventBus
 from agent.minecraft.pidfile import PID_FILE
 from agent.minecraft.process import MinecraftServer, ServerError
-from agent.minecraft.state import ExitReason, ServerState
+from agent.minecraft.state import ExitReason, ServerState, StopFor
 
 from .conftest import build_multi_config
 
@@ -192,7 +192,7 @@ async def test_sleep_and_the_crash_loop_block_are_kept_over_an_agent_restart(tmp
     core = AgentCore(config)
     try:
         server = core.get_server("survival").server
-        server.stopped_for_sleep = True
+        server.stop_for = StopFor.SLEEP
         server.restarts.record_crash()
         server.auto_restart_blocked = True
         server.auto_restart_block_reason = "5 crashes within 10 minutes"

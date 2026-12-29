@@ -30,6 +30,15 @@ class ExitReason(str, Enum):
     UNKNOWN = "unknown"
 
 
+class StopFor(Enum):
+    """What the server was asked to stop for. Kept while it is off, and
+    None again once it starts."""
+
+    STOP = "stop"  # it stays off until someone starts it
+    RESTART = "restart"  # the agent starts it again
+    SLEEP = "sleep"  # nobody was playing; a player joining may wake it
+
+
 NORMAL_REASONS = {ExitReason.USER_STOP, ExitReason.SCHEDULED_STOP, ExitReason.CLEAN_EXIT}
 
 
