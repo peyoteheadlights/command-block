@@ -326,7 +326,6 @@ class BackupSettings(Section):
     keep_weekly: int = 4
     keep_monthly: int = 3
     compression: str = "deflate"
-    stop_server_for_backup: bool = False
     # A second copy of each backup off the PC: another drive or a synced
     # cloud folder (OneDrive, Google Drive, Dropbox). Empty: no second copy.
     # See agent/backups/offsite.py.
@@ -356,7 +355,6 @@ class ModSettings(Section):
     # swaps the sign-in code for a token, with a secret the app never has.
     modrinth_sign_in: str = "https://europe-west1-command-block-d4526.cloudfunctions.net/modrinth"
     user_agent: str = "command-block (self-hosted)"
-    backup_before_install: bool = True
     update_check_hours: float = 12
     # Update hold: a version out for fewer days than this is left out of
     # Update all and the update notices (0 to 14, 0 is no hold).

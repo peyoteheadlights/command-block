@@ -145,7 +145,6 @@ backups:
   keep_weekly: 4
   keep_monthly: 3
   compression: deflate       # 'store' is much faster but much larger
-  stop_server_for_backup: false
   # A second copy of each checked backup, on another drive or a folder a
   # cloud app syncs (OneDrive, Google Drive, Dropbox). Empty is off. Best
   # chosen from the Backups page, which checks the folder first.
@@ -160,7 +159,6 @@ mods:
   curseforge_relay: https://europe-west1-command-block-d4526.cloudfunctions.net/curseforge
   firebase_web_key: AIzaSyDUobgN-1BPbhI4jsLAASFU2Mf6rp3So_g
   user_agent: command-block (self-hosted)
-  backup_before_install: true
   update_check_hours: 12
 
 notifications:

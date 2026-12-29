@@ -124,10 +124,13 @@ def test_settings_that_no_longer_exist_are_ignored(tmp_path):
     path = tmp_path / "config.yaml"
     path.write_text(
         "tls: {expiry_warn_days: 20, expiry_critical_days: 3}\n"
-        "mods: {auto_stop_for_install: true}\n"
+        "mods: {auto_stop_for_install: true, backup_before_install: false}\n"
+        "backups: {stop_server_for_backup: true}\n"
         "logging: {level: DEBUG, max_bytes: 5000000, backup_count: 7}\n",
         encoding="utf-8",
     )
     cfg = Config.load(path)
     assert cfg.tls.expiry_warn_days == 20
     assert cfg.logging.level == "DEBUG"
+    assert not hasattr(cfg.mods, "backup_before_install")
+    assert not hasattr(cfg.backups, "stop_server_for_backup")

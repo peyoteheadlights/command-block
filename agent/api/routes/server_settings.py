@@ -160,10 +160,8 @@ SERVER_SETTABLE = (
     "monitor.",
     "backups.keep_",
     "backups.include",
-    "backups.stop_server_for_backup",
     "backups.on_stop",
     "backups.exclude",
-    "mods.backup_before_install",
     "mods.update_check_hours",
 )
 

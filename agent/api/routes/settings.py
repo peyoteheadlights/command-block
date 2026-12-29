@@ -112,8 +112,6 @@ SETTABLE_PREFIXES = (
     "notifications.min_interval_seconds",
     "backups.keep_",
     "backups.include",
-    "backups.stop_server_for_backup",
-    "mods.backup_before_install",
     "mods.update_check_hours",
     "maintenance.",
     "server.max_players",
