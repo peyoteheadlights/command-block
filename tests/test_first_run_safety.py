@@ -12,6 +12,7 @@ import pytest
 
 from agent import helpbundle, memory, transfer, worldimport
 from agent.backups import BackupManager, offsite
+from agent.config import Config
 from agent.database.db import Database
 from agent.events import EventBus
 from agent.keepawake import ES_CONTINUOUS, ES_SYSTEM_REQUIRED, KeepAwake
@@ -452,6 +453,51 @@ def test_import_on_a_new_pc_relocates_the_servers(secret_client, tmp_path):
     # a second import into the same folder is refused rather than written over
     with pytest.raises(transfer.TransferError, match="already has files"):
         transfer.plan_import(transfer.read_manifest(path), new_pc / "Servers")
+
+
+@pytest.mark.parametrize("stops_at", ["_extract_prefix", "_put_backups", "_put_hidden"])
+def test_an_import_that_stopped_half_way_can_be_tried_again(
+    secret_client, tmp_path, monkeypatch, stops_at
+):
+    core = secret_client.app.state.core
+    core.db.insert(
+        "mod_history", {"server_id": "test", "ts": 1.0, "action": "install", "mod_id": "lithium"}
+    )
+    path = export_file(secret_client, worlds=True, secrets=True, passphrase="a long passphrase")
+    config_path = tmp_path / "new-pc" / "config.yaml"
+    config_path.parent.mkdir()
+    config_path.write_text("server: {name: Mine}\n", encoding="utf-8")
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("ProgramData", str(tmp_path / "data"))
+
+    def start():
+        return transfer.import_all(
+            path,
+            tmp_path / "Servers",
+            config_path,
+            tmp_path / "missing.env",
+            passphrase="a long passphrase",
+        )
+
+    step = getattr(transfer, stops_at)
+
+    def full(*args):
+        step(*args)
+        raise OSError("the disk is full")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(transfer, stops_at, full)
+        with pytest.raises(OSError, match="disk is full"):
+            start()
+    assert config_path.read_text(encoding="utf-8") == "server: {name: Mine}\n"
+    assert not any((tmp_path / "Servers").iterdir())
+
+    target = Path(start()["servers"][0]["to"])
+    assert (target / "world" / "level.dat").is_file()
+    assert [p.name for p in target.parent.iterdir()] == [target.name]
+    db = Database(Config.load(config_path, tmp_path / "missing.env").database_path)
+    same = "SELECT id FROM mod_history WHERE mod_id = 'lithium'"
+    assert len(db.query(same)) == len(core.db.query(same))
 
 
 def test_the_help_bundle_holds_no_secrets(secret_client, monkeypatch):
