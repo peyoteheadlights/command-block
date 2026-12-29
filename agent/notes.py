@@ -145,7 +145,6 @@ class Notes:
     serial: int
     issued: str
     expires: str
-    expired: bool
     advisories: list[dict[str, Any]] = field(default_factory=list)
     known_bad_files: list[dict[str, Any]] = field(default_factory=list)
     java: list[dict[str, Any]] = field(default_factory=list)
@@ -156,6 +155,10 @@ class Notes:
     diagnose_problems: list[Any] = field(default_factory=list)
     # Entries marked for a newer app than this one.
     skipped: int = 0
+
+    @property
+    def expired(self) -> bool:
+        return dt.datetime.now(dt.UTC).date().isoformat() > self.expires
 
 
 # ---------------------------------------------------------------- the loader
@@ -386,7 +389,7 @@ def load_shipped() -> None:
     shipped with the app, used until a signed one arrives. Only those: the shipped file is
     as old as the app, so its warnings could read as current."""
     try:
-        found = parse(SHIPPED.read_bytes(), 0, time.time(), __version__)
+        found = parse(SHIPPED.read_bytes(), 0, __version__)
     except (OSError, NotesRefused):
         log.warning("the shipped notes file couldn't be read", exc_info=True)
         return
@@ -407,7 +410,7 @@ def _date(body: dict, key: str) -> dt.date:
         raise NotesRefused(f"The notes file has a bad '{key}'.") from exc
 
 
-def parse(document: bytes, highest_serial: int, now: float, app_version: str) -> Notes:
+def parse(document: bytes, highest_serial: int, app_version: str) -> Notes:
     """Check a notes file's contents (not its signature). The repo's own
     data/catalog.json is checked with this in the tests."""
     if len(document) > MAX_BYTES:
@@ -435,12 +438,10 @@ def parse(document: bytes, highest_serial: int, now: float, app_version: str) ->
     recommended, f = _entries(body, "recommended_addons", _recommended, app_version)
     problems, g = _entries(body, "diagnose_problems", _diagnose_problem, app_version)
     same, h = _entries(body, "same_job", _same_job, app_version)
-    today = dt.datetime.fromtimestamp(now, dt.UTC).date()
     return Notes(
         serial=serial,
         issued=issued.isoformat(),
         expires=expires.isoformat(),
-        expired=today > expires,
         advisories=advisories,
         known_bad_files=bad,
         java=java,
@@ -458,7 +459,6 @@ def check(
     signature: str,
     keys: list[str],
     highest_serial: int,
-    now: float,
     app_version: str,
 ) -> Notes:
     """The one way in: checked notes, or NotesRefused with the reason.
@@ -477,7 +477,7 @@ def check(
             continue
     else:
         raise NotesRefused("The notes file isn't signed with this app's data key.")
-    return parse(document, highest_serial, now, app_version)
+    return parse(document, highest_serial, app_version)
 
 
 # ---------------------------------------------------------------- the agent's side
@@ -513,7 +513,7 @@ class SafetyNotes:
 
     def _check(self, document: bytes, signature: str) -> Notes:
         last = int(self.core.db.get_setting(SERIAL_KEY, 0) or 0)
-        return check(document, signature, self._keys(), last, time.time(), __version__)
+        return check(document, signature, self._keys(), last, __version__)
 
     def _load_saved(self) -> None:
         try:
@@ -563,8 +563,13 @@ class SafetyNotes:
             return self.status()
         self.problem, self.refused = None, False
         self.fetched_at = time.time()
-        self.core.db.set_setting(SERIAL_KEY, notes.serial)
-        await asyncio.to_thread(self._save, document, signature, etag)
+        try:
+            await asyncio.to_thread(self._save, document, signature, etag)
+            # Only once the file is here: the number refuses every older one.
+            self.core.db.set_setting(SERIAL_KEY, notes.serial)
+        except OSError as exc:  # still used until the agent stops
+            self.problem = "The newest notes couldn't be saved on this PC."
+            log.warning("safety notes not saved: %s", exc)
         self._apply(notes)
         await self.scan_installed()
         return self.status()

@@ -11,7 +11,7 @@ import pytest
 from agent import notes, recommendations, signing
 from agent.mods import fit, overlap
 
-from .test_keeping_current import NOW, notes_body, signed
+from .test_keeping_current import notes_body, signed
 from .test_mods import make_jar, manager  # noqa: F401  (fixture)
 from .test_recommendations import facts
 
@@ -213,7 +213,7 @@ def test_same_job_groups_come_from_the_notes_file(monkeypatch):
     monkeypatch.setattr(notes, "SAME_JOB", [])
     private, public = signing.new_key()
     document, signature = signed(notes_body(same_job=[MAPS]), private)
-    found = notes.check(document, signature, [public], 0, NOW, "0.9.0")
+    found = notes.check(document, signature, [public], 0, "0.9.0")
     holder = notes.SafetyNotes.__new__(notes.SafetyNotes)
     holder._apply(found)
     assert [g["why"] for g in notes.same_job("paper")] == [MAPS["why"]]
@@ -249,7 +249,7 @@ def test_a_bad_same_job_group_refuses_the_whole_file(bad):
     private, public = signing.new_key()
     document, signature = signed(notes_body(same_job=[{**MAPS, **bad}]), private)
     with pytest.raises(notes.NotesRefused):
-        notes.check(document, signature, [public], 0, NOW, "0.9.0")
+        notes.check(document, signature, [public], 0, "0.9.0")
 
 
 # ---------------------------------------------------------------- older installs

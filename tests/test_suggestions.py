@@ -185,7 +185,6 @@ def listed(monkeypatch):
     found = notes.parse(
         __import__("json").dumps(notes_body(recommended_addons=ENTRIES)).encode(),
         0,
-        time.time(),
         "0.9.0",
     )
     monkeypatch.setattr(notes, "RECOMMENDED", found.recommended_addons)
@@ -270,7 +269,7 @@ def test_the_shipped_list_is_used_until_a_signed_one_arrives(monkeypatch):
 def test_a_bad_suggestion_refuses_the_whole_file(bad):
     body = notes_body(recommended_addons=[{**entry("chunky"), **bad}])
     with pytest.raises(notes.NotesRefused):
-        notes.parse(__import__("json").dumps(body).encode(), 0, time.time(), "0.9.0")
+        notes.parse(__import__("json").dumps(body).encode(), 0, "0.9.0")
 
 
 # ---------------------------------------------------------------- Good to have
