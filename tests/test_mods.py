@@ -153,6 +153,25 @@ def test_unverifiable_version_range_is_not_claimed_as_pass():
     assert version_satisfies("1.0.0", "[1.0,2.0)") is None  # Maven range: not modelled
 
 
+@pytest.mark.parametrize(
+    ("version", "spec", "fits"),
+    [
+        ("1.5", ">=1.0 <2.0", True),
+        ("3.0", ">=1.0 <2.0", False),
+        ("0.9", ">=1.0 <2.0", False),
+        ("3.0", ">= 1.0 < 2.0", False),
+        ("1.5", ">= 1.0", True),
+        ("3.5", ">=1.0 <2.0 || >=3.0", True),
+        ("2.5", ">=1.0 <2.0 || >=3.0", False),
+        ("1.5", ">=1.0 [1.0,2.0)", None),
+        ("3.0", "<2.0 [1.0,2.0)", False),
+        ("1.5", ">=", None),
+    ],
+)
+def test_every_condition_of_a_version_range_has_to_hold(version, spec, fits):
+    assert version_satisfies(version, spec) is fits
+
+
 # ---------------------------------------------------------------- writes
 async def test_enable_and_disable_renames_the_jar(manager, config):
     make_jar(config.mods_dir / "sodium.jar", "sodium")

@@ -598,16 +598,24 @@ def version_satisfies(version: str, spec: str) -> bool | None:
         return True
     if not version:
         return None
-    for clause in str(spec).split("||"):
-        clause = clause.strip()
-        if not clause:
-            continue
-        if _clause_ok(version, clause):
-            return True
-    # every clause failed, but if any clause was unparseable say "unknown"
-    if any(_clause_ok(version, c.strip()) is None for c in str(spec).split("||")):
-        return None
-    return False
+    alternatives = [c.strip() for c in str(spec).split("||") if c.strip()]
+    results = [_all_ok(version, alternative) for alternative in alternatives]
+    if True in results:
+        return True
+    # none fits, but if one of them couldn't be read say "unknown"
+    return None if None in results else False
+
+
+# One condition: an operator, maybe a space, and a version.
+_CONDITION_RE = re.compile(r"(?:[<>!]=|[<>=~^])?\s*[^\s<>=!~^]\S*|\S+")
+
+
+def _all_ok(version: str, conditions: str) -> bool | None:
+    """Every condition with a space between them (">=1.0 <2.0") has to hold."""
+    results = [_clause_ok(version, c) for c in _CONDITION_RE.findall(conditions)]
+    if False in results:
+        return False
+    return None if None in results else True
 
 
 def _clause_ok(version: str, clause: str) -> bool | None:
