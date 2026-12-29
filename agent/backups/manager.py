@@ -188,7 +188,7 @@ class BackupManager:
         if row["status"] != "ok":
             raise BackupError("Only a checked backup is copied off the PC.")
         path = Path(row["path"])
-        if not is_inside(self.directory, path) or not path.is_file():
+        if not is_inside(self.directory, path) or not await asyncio.to_thread(path.is_file):
             raise BackupError("That backup's file isn't in the backups folder any more.")
 
         async def run(job: JobHandle | None) -> dict[str, Any]:
@@ -249,14 +249,18 @@ class BackupManager:
         path = Path(row["path"])
         if not is_inside(self.directory, path):
             raise PathSafetyError("That file isn't in the backups folder, so nothing was deleted.")
-        path.unlink(missing_ok=True)
-        offsite.remove_copy(row, self.offsite_root)
-        self.db.execute("DELETE FROM backups WHERE id = ?", (backup_id,))
+        await asyncio.to_thread(self._remove, row)
         self.db.audit("backup_delete", user=user, target=row["name"])
         await self.bus.publish(
             Event(type="backup_deleted", level="warn", message=f"Deleted backup {row['name']}")
         )
         return {"deleted": row["name"]}
+
+    def _remove(self, row: dict[str, Any]) -> None:
+        """Delete a backup's file, its second copy and its row (blocking)."""
+        Path(row["path"]).unlink(missing_ok=True)
+        offsite.remove_copy(row, self.offsite_root)
+        self.db.execute("DELETE FROM backups WHERE id = ?", (row["id"],))
 
     def set_kept(self, backup_id: int, kept: bool, user: str = "system") -> dict[str, Any]:
         """ "Keep this backup": the clean-up (retention) never deletes it.
@@ -430,7 +434,7 @@ class BackupManager:
         keep_daily = self.config.backups.keep_daily
         keep_weekly = self.config.backups.keep_weekly
         keep_monthly = self.config.backups.keep_monthly
-        rows = [r for r in self.list_backups() if r["status"] == "ok"]
+        rows = [r for r in await asyncio.to_thread(self.list_backups) if r["status"] == "ok"]
 
         keep: set[int] = set()
         buckets: dict[str, dict[str, dict]] = {"daily": {}, "weekly": {}, "monthly": {}}
@@ -463,12 +467,10 @@ class BackupManager:
         for row in rows:
             if row["id"] in keep:
                 continue
-            path = Path(row["path"])
-            if is_inside(self.directory, path):
-                path.unlink(missing_ok=True)
-                # The same retention for the second copy.
-                offsite.remove_copy(row, self.offsite_root)
-                self.db.execute("DELETE FROM backups WHERE id = ?", (row["id"],))
+            # Asked again: the owner may have kept it while others were deleted.
+            now = self.db.query_one("SELECT kept FROM backups WHERE id = ?", (row["id"],))
+            if now and not now["kept"] and is_inside(self.directory, Path(row["path"])):
+                await asyncio.to_thread(self._remove, row)
                 removed.append(row["name"])
         if removed:
             await self.bus.publish(

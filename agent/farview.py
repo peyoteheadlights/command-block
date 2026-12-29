@@ -300,7 +300,8 @@ async def _add(ctx, found, added, user) -> None:
         filename = got["installed"]["filename"]
         added["server"].append(filename)
         if mods.server_type.content == "mods":
-            sides._save_mark(mods, mods.find(filename), "both")  # players need these too
+            jar = await asyncio.to_thread(mods.find, filename)
+            sides._save_mark(mods, jar, "both")  # players need these too
     for version in found["players"]:
         data, filename, _ = await mods.modrinth.download(version)
         got = await sides.add(ctx, filename, data, user, confirm=True, own_jar=False)
@@ -475,7 +476,8 @@ class NightLoad:
         if not online:
             self.running = False
             return "not_online"
-        chunky = "chunky" in {m.mod_id.lower() for m in ctx.mods.scan(use_cache=True)}
+        here = await asyncio.to_thread(ctx.mods.scan, use_cache=True)
+        chunky = "chunky" in {m.mod_id.lower() for m in here}
         wanted = (
             load["on"]
             and chunky
