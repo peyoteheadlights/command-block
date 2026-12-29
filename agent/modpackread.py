@@ -306,7 +306,18 @@ def _server_note(zf: zipfile.ZipFile, names: set[str]) -> tuple[Any, list[str]] 
     return server_type, to_get[:MAX_NOTE_PLUGINS]
 
 
-def inspect(archive: Path) -> Pack:  # noqa: C901
+@dataclass
+class _Overrides:
+    """What a pack's own files would do to a server's folder."""
+
+    count: int = 0
+    size: int = 0
+    skipped: list[str] = field(default_factory=list)
+    own: list[str] = field(default_factory=list)
+    problems: list[str] = field(default_factory=list)
+
+
+def inspect(archive: Path) -> Pack:
     """Read a .mrpack or a CurseForge pack and say what importing it would
     do (a CurseForge pack's files are asked about later, in ``resolve``).
     Raises ModpackError when it isn't a usable modpack at all."""
@@ -315,8 +326,7 @@ def inspect(archive: Path) -> Pack:  # noqa: C901
     except (zipfile.BadZipFile, OSError) as exc:
         raise ModpackError(f"That file isn't a modpack this app can open ({exc}).") from exc
     with zf:
-        infos = zf.infolist()
-        if len(infos) > MAX_MEMBERS:
+        if len(zf.infolist()) > MAX_MEMBERS:
             raise ModpackError("That pack holds far more files than a modpack does.")
         names = set(zf.namelist())
         curseforge = INDEX not in names and MANIFEST in names
@@ -326,83 +336,17 @@ def inspect(archive: Path) -> Pack:  # noqa: C901
             index = _read_json(zf, MANIFEST)
             dependencies, raw_files, folders = _from_manifest(index)
         else:
-            if INDEX not in names:
-                raise ModpackError(
-                    f"That file has no {INDEX} or {MANIFEST}, so it isn't a Modrinth or "
-                    "CurseForge modpack."
-                )
-            index, folders = _read_json(zf, INDEX), OVERRIDE_FOLDERS
-            if not isinstance(index, dict) or index.get("game") != "minecraft":
-                raise ModpackError("That pack isn't for Minecraft.")
-            if index.get("formatVersion") != 1:
-                raise ModpackError("That pack uses a format this app doesn't know yet.")
+            index = _modrinth_index(zf, names)
             dependencies, raw_files = index.get("dependencies"), index.get("files") or []
+            folders = OVERRIDE_FOLDERS
         if not isinstance(dependencies, dict) or not dependencies.get("minecraft"):
             raise ModpackError("The pack doesn't say which Minecraft version it is for.")
         note = None if curseforge else _server_note(zf, names)
-        plugins_to_get: list[str] = []
-        if note:
-            # The loader in "dependencies" is the players' one.
-            (server_type, plugins_to_get), loader = note, None
-        else:
-            try:
-                server_type, loader = servertypes.for_mrpack(dependencies)
-            except servertypes.UnknownServerType as exc:
-                raise ModpackError(str(exc)) from exc
-        from .servertypes.versions import VersionError, check_version
-
-        try:
-            minecraft = check_version(dependencies["minecraft"], "Minecraft version")
-            if loader:
-                loader = check_version(loader, f"{server_type.name} version")
-        except VersionError as exc:
-            raise ModpackError(str(exc)) from exc
-
+        server_type, loader, minecraft = _server_for(dependencies, note[0] if note else None)
         if not isinstance(raw_files, list) or len(raw_files) > MAX_FILES:
             raise ModpackError("The pack's file list couldn't be read.")
         files = [(_curseforge_file if curseforge else _check_file)(e) for e in raw_files]
-        problems = []
-        refused = [f for f in files if f.status == REFUSED]
-        if refused:
-            problems.append(
-                f"{len(refused)} file(s) the server needs can't be downloaded safely: "
-                + "; ".join(f"{f.name} ({f.reason})" for f in refused[:5])
-            )
-
-        overrides, size, skipped, own = 0, 0, [], []
-        check_base = Path(tempfile.gettempdir()) / "mcsc-pack-check"
-        for member, relative in override_members(zf, folders):
-            try:
-                check_archive_member(check_base, relative, zip_member_is_symlink(member))
-            except PathSafetyError:
-                problems.append(
-                    f"The pack has a file ({member.filename}) that would be written outside "
-                    "the server's folder, so it can't be imported."
-                )
-                break
-            # Windows drops a name's trailing dots and spaces ("run.bat." is
-            # run.bat) and reads "a:b" as a hidden stream, so no check
-            # below could trust such a name.
-            if any(part != part.rstrip(". ") or ":" in part for part in relative.split("/")):
-                problems.append(
-                    f"The pack has a file ({member.filename}) whose name Windows would change, "
-                    "so it can't be imported."
-                )
-                break
-            top = relative.split("/", 1)[0]
-            if top in CLIENT_ONLY:
-                if top not in skipped:
-                    skipped.append(top)
-                continue
-            if Path(relative).suffix.lower() in EXECUTABLE_EXTENSIONS:
-                skipped.append(relative)
-                continue
-            if is_own_code(relative, server_type.software_paths):
-                own.append(relative)
-            overrides += 1
-            size += member.file_size
-        if size > MAX_UNPACKED_BYTES:
-            problems.append("The pack's extra files add up to more than 4 GB unpacked.")
+        extra = _look_through_overrides(zf, folders, server_type.software_paths)
 
     version = index.get("versionId") or index.get("version")
     return Pack(
@@ -414,15 +358,106 @@ def inspect(archive: Path) -> Pack:  # noqa: C901
         type_name=server_type.name,
         loader_version=loader,
         files=files,
-        overrides=overrides,
-        overrides_bytes=size,
-        skipped_overrides=skipped[:50],
-        problems=problems,
+        overrides=extra.count,
+        overrides_bytes=extra.size,
+        skipped_overrides=extra.skipped[:50],
+        problems=_refused_problem(files) + extra.problems,
         site="CurseForge" if curseforge else "Modrinth",
         folders=folders,
-        own_jars=list(dict.fromkeys(own)),
-        plugins_to_get=plugins_to_get,
+        own_jars=list(dict.fromkeys(extra.own)),
+        plugins_to_get=note[1] if note else [],
     )
+
+
+def _modrinth_index(zf: zipfile.ZipFile, names: set[str]) -> dict[str, Any]:
+    if INDEX not in names:
+        raise ModpackError(
+            f"That file has no {INDEX} or {MANIFEST}, so it isn't a Modrinth or CurseForge modpack."
+        )
+    index = _read_json(zf, INDEX)
+    if not isinstance(index, dict) or index.get("game") != "minecraft":
+        raise ModpackError("That pack isn't for Minecraft.")
+    if index.get("formatVersion") != 1:
+        raise ModpackError("That pack uses a format this app doesn't know yet.")
+    return index
+
+
+def _server_for(dependencies: dict[str, Any], noted: Any | None) -> tuple[Any, str | None, str]:
+    """(server type, its version, the Minecraft version) the pack needs.
+    ``noted`` is the plugin server command-block.json names: the loader in
+    ``dependencies`` is then the players' one."""
+    from .servertypes.versions import VersionError, check_version
+
+    server_type: Any = noted
+    loader = None
+    try:
+        if not noted:
+            server_type, loader = servertypes.for_mrpack(dependencies)
+        minecraft = check_version(dependencies["minecraft"], "Minecraft version")
+        if loader:
+            loader = check_version(loader, f"{server_type.name} version")
+    except (servertypes.UnknownServerType, VersionError) as exc:
+        raise ModpackError(str(exc)) from exc
+    return server_type, loader, minecraft
+
+
+def _look_through_overrides(
+    zf: zipfile.ZipFile, folders: tuple[str, ...], software_paths: tuple[str, ...]
+) -> _Overrides:
+    found = _Overrides()
+    for member, relative in override_members(zf, folders):
+        problem = _unsafe_place(member, relative)
+        if problem:
+            found.problems.append(problem)
+            break
+        top = relative.split("/", 1)[0]
+        if top in CLIENT_ONLY:
+            if top not in found.skipped:
+                found.skipped.append(top)
+        elif Path(relative).suffix.lower() in EXECUTABLE_EXTENSIONS:
+            found.skipped.append(relative)
+        else:
+            if is_own_code(relative, software_paths):
+                found.own.append(relative)
+            found.count += 1
+            found.size += member.file_size
+    if found.size > MAX_UNPACKED_BYTES:
+        found.problems.append("The pack's extra files add up to more than 4 GB unpacked.")
+    return found
+
+
+def _unsafe_place(member: zipfile.ZipInfo, relative: str) -> str | None:
+    """Why an override file can't be written where the pack wants it."""
+    try:
+        check_archive_member(
+            Path(tempfile.gettempdir()) / "mcsc-pack-check",
+            relative,
+            zip_member_is_symlink(member),
+        )
+    except PathSafetyError:
+        return (
+            f"The pack has a file ({member.filename}) that would be written outside "
+            "the server's folder, so it can't be imported."
+        )
+    # Windows drops a name's trailing dots and spaces ("run.bat." is run.bat)
+    # and reads "a:b" as a hidden stream, so no later check could trust such
+    # a name.
+    if any(part != part.rstrip(". ") or ":" in part for part in relative.split("/")):
+        return (
+            f"The pack has a file ({member.filename}) whose name Windows would change, "
+            "so it can't be imported."
+        )
+    return None
+
+
+def _refused_problem(files: list[PackFile]) -> list[str]:
+    refused = [f for f in files if f.status == REFUSED]
+    if not refused:
+        return []
+    return [
+        f"{len(refused)} file(s) the server needs can't be downloaded safely: "
+        + "; ".join(f"{f.name} ({f.reason})" for f in refused[:5])
+    ]
 
 
 def _read_json(zf: zipfile.ZipFile, name: str) -> Any:
@@ -513,9 +548,4 @@ async def resolve(pack: Pack, client: CurseForgeClient, job: JobHandle | None = 
                 item.status, item.reason = REFUSED, str(exc)
                 continue
             item.url, item.sha1 = spec.url, spec.sha1
-    refused = [f for f in pack.files if f.status == REFUSED]
-    if refused:
-        pack.problems.append(
-            f"{len(refused)} file(s) the server needs can't be downloaded safely: "
-            + "; ".join(f"{f.name} ({f.reason})" for f in refused[:5])
-        )
+    pack.problems += _refused_problem(pack.files)
