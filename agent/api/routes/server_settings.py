@@ -3,6 +3,7 @@ overrides of the crash-handling, backup and mod settings."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
@@ -13,6 +14,7 @@ from ...config import SERVER_OVERRIDES, Config, ConfigError, ServerConfig
 from ...core import ServerContext
 from ...events import Event
 from ...minecraft import cpu, java
+from ...security.auth import Principal
 from ..deps import CanChangeServerSettings, CanViewSettings, Server, audit
 from ..models import Open, PaletteColor
 
@@ -207,8 +209,125 @@ def _cpu_overview(ctx: ServerContext) -> dict:
     }
 
 
+class _Refused(Exception):
+    """This value can't be saved; the text says why, to the person."""
+
+
+def _sleep_minutes(ctx: ServerContext, principal: Principal, value: Any) -> int:
+    try:
+        minutes = int(value)
+    except (TypeError, ValueError):
+        minutes = 0
+    if not 1 <= minutes <= 1440:
+        raise _Refused("Pick between 1 minute and 24 hours.")
+    return minutes
+
+
+def _wakes_on_join(ctx: ServerContext, principal: Principal, value: Any) -> Any:
+    if value and not ctx.config.server_type.wakes_on_join:
+        raise _Refused("Bedrock servers can't use this yet.")
+    return value
+
+
+def _join_limits(ctx: ServerContext, principal: Principal, value: Any) -> dict[str, int]:
+    from ...joining import LIMIT_KEYS
+
+    refused = _Refused("Each limit has to be a whole number from 1 to 10000.")
+    if not isinstance(value, dict) or not set(value) <= set(LIMIT_KEYS):
+        raise refused
+    try:
+        found = {k: int(v) for k, v in value.items()}
+    except (TypeError, ValueError):
+        raise refused from None
+    if not all(1 <= v <= 10000 for v in found.values()):
+        raise refused
+    return found
+
+
+def _owner_only(ctx: ServerContext, principal: Principal, value: Any) -> Any:
+    if not principal.is_owner:
+        raise _Refused("Only the owner can turn this on or off.")
+    return value
+
+
+def _build_folder(ctx: ServerContext, principal: Principal, value: Any) -> str:
+    from ...security.paths import PathSafetyError
+    from ...testserver import check_build_folder
+
+    _owner_only(ctx, principal, value)
+    try:
+        return check_build_folder(ctx, str(value or ""))
+    except PathSafetyError as exc:
+        raise _Refused(str(exc)) from exc
+
+
+def _backup_excludes(ctx: ServerContext, principal: Principal, value: Any) -> list[str]:
+    from ...backups import BackupError, check_excludes
+    from ...minecraft.properties import world_folders
+
+    base = ctx.config.server_dir
+    try:
+        return check_excludes(value, base, world_folders(base, ctx.config.server_type))
+    except BackupError as exc:
+        raise _Refused(str(exc)) from exc
+
+
+def _jvm_args(ctx: ServerContext, principal: Principal, value: Any) -> Any:
+    problem = java.jvm_args_problem(value, principal.is_owner)
+    if problem:
+        raise _Refused(problem)
+    return value
+
+
+def _cpu_cores(ctx: ServerContext, principal: Principal, value: Any) -> Any:
+    found = cpu.shape_problems(value) or cpu.problems(value)
+    if found:
+        raise _Refused(found[0])
+    return value
+
+
+def _exit_codes(ctx: ServerContext, principal: Principal, value: Any) -> str:
+    try:
+        return ", ".join(str(c) for c in sorted(cpu.exit_codes(value)))
+    except ValueError as exc:
+        raise _Refused(str(exc)) from exc
+
+
+# What a setting's new value has to pass; each returns the value to save.
+# The rest are only checked by the config itself.
+CHECKS: dict[str, Callable[[ServerContext, Principal, Any], Any]] = {
+    "server.bedrock_auto_update": _owner_only,
+    "server.build_folder": _build_folder,
+    "server.autosleep_minutes": _sleep_minutes,
+    "server.join_protection": _wakes_on_join,
+    "server.start_on_join": _wakes_on_join,
+    "server.join_limits": _join_limits,
+    "server.jvm_args": _jvm_args,
+    "server.cpu_cores": _cpu_cores,
+    "backups.exclude": _backup_excludes,
+    "monitor.ignored_exit_codes": _exit_codes,
+}
+
+
+def _change(ctx: ServerContext, principal: Principal, key: str, value: Any) -> Any:
+    """Check one setting and set it, not saved yet. Returns the value kept."""
+    if not any(key == p or key.startswith(p) for p in SERVER_SETTABLE):
+        raise _Refused("This setting can't be changed here.")
+    if key in CHECKS:
+        value = CHECKS[key](ctx, principal, value)
+    target = _where(ctx, key)
+    previous = target.get(key)
+    target.set(key, value)
+    try:
+        ctx.config.section(key.split(".", 1)[0])
+    except ConfigError as exc:
+        target.set(key, previous)
+        raise _Refused(str(exc)) from exc
+    return value
+
+
 @router.put("/settings", response_model=ServerSettingsSaved)
-async def update_server_settings(  # noqa: C901
+async def update_server_settings(
     payload: ServerSettingsRequest,
     request: Request,
     principal: CanChangeServerSettings,
@@ -216,75 +335,10 @@ async def update_server_settings(  # noqa: C901
 ) -> dict[str, Any]:
     applied, rejected = {}, {}
     for key, value in payload.updates.items():
-        if not any(key == p or key.startswith(p) for p in SERVER_SETTABLE):
-            rejected[key] = "This setting can't be changed here."
-            continue
-        if key in ("server.bedrock_auto_update", "server.build_folder") and not principal.is_owner:
-            rejected[key] = "Only the owner can turn this on or off."
-            continue
-        if key == "server.autosleep_minutes":
-            try:
-                minutes = int(value)
-            except (TypeError, ValueError):
-                minutes = 0
-            if not 1 <= minutes <= 1440:
-                rejected[key] = "Pick between 1 minute and 24 hours."
-                continue
-            value = minutes
-        if key in ("server.join_protection", "server.start_on_join") and value:
-            if not ctx.config.server_type.wakes_on_join:
-                rejected[key] = "Bedrock servers can't use this yet."
-                continue
-        if key == "server.join_limits":
-            value = _join_limits(value)
-            if value is None:
-                rejected[key] = "Each limit has to be a whole number from 1 to 10000."
-                continue
-        if key == "server.build_folder":
-            from ...security.paths import PathSafetyError
-            from ...testserver import check_build_folder
-
-            try:
-                value = check_build_folder(ctx, str(value or ""))
-            except PathSafetyError as exc:
-                rejected[key] = str(exc)
-                continue
-        if key == "backups.exclude":
-            from ...backups import BackupError, check_excludes
-            from ...minecraft.properties import world_folders
-
-            base = ctx.config.server_dir
-            try:
-                value = check_excludes(value, base, world_folders(base, ctx.config.server_type))
-            except BackupError as exc:
-                rejected[key] = str(exc)
-                continue
-        if key == "server.jvm_args":
-            found_args = java.jvm_args_problem(value, principal.is_owner)
-            if found_args:
-                rejected[key] = found_args
-                continue
-        if key == "server.cpu_cores":
-            found = cpu.shape_problems(value) or cpu.problems(value)
-            if found:
-                rejected[key] = found[0]
-                continue
-        if key == "monitor.ignored_exit_codes":
-            try:
-                value = ", ".join(str(c) for c in sorted(cpu.exit_codes(value)))
-            except ValueError as exc:
-                rejected[key] = str(exc)
-                continue
-        target = _where(ctx, key)
-        previous = target.get(key)
-        target.set(key, value)
         try:
-            ctx.config.section(key.split(".", 1)[0])
-        except ConfigError as exc:
-            target.set(key, previous)
+            applied[key] = _change(ctx, principal, key, value)
+        except _Refused as exc:
             rejected[key] = str(exc)
-            continue
-        applied[key] = value
     if applied:
         try:
             ctx.config.save()
@@ -308,18 +362,6 @@ async def update_server_settings(  # noqa: C901
     if "server.low_priority" in applied:
         ctx.server.apply_priority()  # at once on a running server
     return result
-
-
-def _join_limits(value: Any) -> dict | None:
-    from ...joining import LIMIT_KEYS
-
-    if not isinstance(value, dict) or not set(value) <= set(LIMIT_KEYS):
-        return None
-    try:
-        found = {k: int(v) for k, v in value.items()}
-    except (TypeError, ValueError):
-        return None
-    return found if all(1 <= v <= 10000 for v in found.values()) else None
 
 
 def _where(ctx: ServerContext, key: str) -> Config | ServerConfig:

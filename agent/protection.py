@@ -331,29 +331,10 @@ def log4j_flag(row: tuple) -> str:
     return f"-Dlog4j.configurationFile={row[2]}" if row[2] else NO_LOOKUPS
 
 
-def lines(f: Facts) -> list[dict[str, Any]]:  # noqa: C901
-    """The card for these facts, worst first."""
-    if f.properties is None:
-        return [_line("not_started", "info")]
-    found: list[dict[str, Any]] = []
-    java = f.edition == "java"
-    offline = f.prop("online-mode", "true") == "false"
-    whitelist_on = f.prop(f.whitelist_key, "false") == "true"
-    login = next((n for k, n in LOGIN_ADDONS.items() if k in f.addons), None) or next(
-        ("Login System" for a in f.addons if a.startswith(LOGIN_ADDONS_PREFIX)), None
-    )
-    internet = True if f.router else None  # never False: a port forwarded by hand can't be seen
-
-    # The worst combinations first.
-    if offline and not whitelist_on and internet is not False:
-        found.append(_line("offline_open", "worst", "whitelist_on"))
-    if java and offline and f.ops and not login:
-        found.append(_line("offline_ops", "worst", None, count=len(f.ops), addons=f.login))
-    rcon = java and f.prop("enable-rcon", "false") == "true"
-    if rcon:
-        found.append(_line("rcon_on", "worst", "rcon_off", port=f.prop("rcon.port", "25575")))
-
-    # Who can join.
+def _who_can_join(
+    f: Facts, offline: bool, whitelist_on: bool, login: str | None
+) -> list[dict[str, Any]]:
+    found = []
     if offline and not login:
         if f.login:
             found.append(_line("not_protected", "problem", None, addons=f.login))
@@ -365,17 +346,17 @@ def lines(f: Facts) -> list[dict[str, Any]]:  # noqa: C901
             found.append(_line("ops_signed_in", "suggest"))
     elif offline:
         found.append(_line("login_on", "info", None, addon=login))
-    if not whitelist_on and not any(line["id"] == "offline_open" for line in found):
+    if not whitelist_on and not offline:
         community = f.played_by == "community"
         found.append(_line("whitelist_off", "info" if community else "problem", "whitelist_on"))
     elif whitelist_on:
         found.append(_line("whitelist_on", "info"))
-    if java and f.prop("enable-query", "false") == "true":
-        found.append(
-            _line("query_on", "problem", "query_off", port=f.prop("query.port", str(f.port)))
-        )
+    return found
 
-    # The port and how players get in.
+
+def _reach(f: Facts) -> list[dict[str, Any]]:
+    """The port and how players get in."""
+    found = []
     if f.port == f.default_port:
         found.append(
             _line(
@@ -398,6 +379,38 @@ def lines(f: Facts) -> list[dict[str, Any]]:  # noqa: C901
     host = f.shared_address.split(":")[0].lower().rstrip(".")
     if any(host == d or host.endswith("." + d) for d in NO_IP):
         found.append(_line("no_ip", "problem", None, name=host))
+    return found
+
+
+def lines(f: Facts) -> list[dict[str, Any]]:
+    """The card for these facts, worst first."""
+    if f.properties is None:
+        return [_line("not_started", "info")]
+    found: list[dict[str, Any]] = []
+    java = f.edition == "java"
+    offline = f.prop("online-mode", "true") == "false"
+    whitelist_on = f.prop(f.whitelist_key, "false") == "true"
+    login = next((n for k, n in LOGIN_ADDONS.items() if k in f.addons), None) or next(
+        ("Login System" for a in f.addons if a.startswith(LOGIN_ADDONS_PREFIX)), None
+    )
+
+    # The worst combinations first. Whether the port is open isn't asked: one
+    # forwarded by hand can't be seen.
+    if offline and not whitelist_on:
+        found.append(_line("offline_open", "worst", "whitelist_on"))
+    if java and offline and f.ops and not login:
+        found.append(_line("offline_ops", "worst", None, count=len(f.ops), addons=f.login))
+    rcon = java and f.prop("enable-rcon", "false") == "true"
+    if rcon:
+        found.append(_line("rcon_on", "worst", "rcon_off", port=f.prop("rcon.port", "25575")))
+
+    found += _who_can_join(f, offline, whitelist_on, login)
+    if java and f.prop("enable-query", "false") == "true":
+        found.append(
+            _line("query_on", "problem", "query_off", port=f.prop("query.port", str(f.port)))
+        )
+
+    found += _reach(f)
 
     # Paper's own settings.
     if f.plugins and f.paper is not None:

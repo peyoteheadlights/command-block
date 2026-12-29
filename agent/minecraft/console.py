@@ -358,16 +358,7 @@ def bedrock_signals(line: ConsoleLine) -> ParsedSignals:
     return sig
 
 
-def extract_signals(line: ConsoleLine, dialect: str = "java") -> ParsedSignals:  # noqa: C901
-    if dialect == "bedrock":
-        return bedrock_signals(line)
-    sig = ParsedSignals()
-    text = line.message or line.raw
-
-    if m := DONE_RE.search(text):
-        sig.done_seconds = float(m.group("secs"))
-    if m := MC_VERSION_RE.search(text):
-        sig.mc_version = m.group("ver")
+def _loader_signals(sig: ParsedSignals, text: str) -> None:
     for pattern in LOADER_PATTERNS:
         if m := pattern.search(text):
             groups = m.groupdict()
@@ -376,20 +367,10 @@ def extract_signals(line: ConsoleLine, dialect: str = "java") -> ParsedSignals: 
             name = (groups.get("name") or "").lower()
             sig.loader_name = LOADER_NAMES.get(name, groups.get("name"))
             break
-    if EULA_RE.search(text):
-        sig.eula_required = True
-    if m := PORT_RE.search(text):
-        sig.port = int(m.group("port"))
-    said = text.strip()
-    if m := COMPANION_RE.match(said):
-        version = m.group("version")
-        sig.companion_check = (
-            m.group("name"),
-            m.group("result") == "passed",
-            None if version == "-" else version,
-        )
-    if m := UUID_RE.match(said):
-        sig.player_uuid = (m.group("name"), m.group("uuid"))
+
+
+def _player_signals(sig: ParsedSignals, said: str) -> bool:
+    """Who is on: the answer to "list", a join, a leave. False: none of these."""
     if m := PLAYER_LIST_RE.match(said):
         names = [n.strip() for n in m.group("names").split(",") if n.strip()]
         sig.player_list = (int(m.group("online")), int(m.group("max")), names)
@@ -397,42 +378,38 @@ def extract_signals(line: ConsoleLine, dialect: str = "java") -> ParsedSignals: 
         sig.player_joined = m.group("name")
     elif m := LEAVE_RE.match(said):
         sig.player_left = m.group("name")
-    elif line.source == "stdout" and (m := ADVANCEMENT_RE.match(said)):
+    else:
+        return False
+    return True
+
+
+def _game_signals(sig: ParsedSignals, said: str) -> None:
+    """What happened in the game, only from lines the server itself printed."""
+    if m := ADVANCEMENT_RE.match(said):
         sig.advancement = (m.group("name"), said)
-    elif line.source == "stdout" and (m := DEATH_RE.match(said)):
+    elif m := DEATH_RE.match(said):
         sig.player_died = (m.group("name"), said)
-    elif line.source == "stdout" and (m := NAMED_DEATH_RE.match(said)):
+    elif m := NAMED_DEATH_RE.match(said):
         sig.named_death = m.group("said")
-    elif line.source == "stdout" and (m := COMPANION_KILL_RE.match(said)):
+    elif m := COMPANION_KILL_RE.match(said):
         sig.companion_kill = (m.group("uuid"), m.group("entity"), m.group("name"))
-    elif line.source == "stdout" and (m := COMPANION_NPC_RE.match(said)):
+    elif m := COMPANION_NPC_RE.match(said):
         sig.companion_npc = (m.group("uuid"), m.group("name"))
-    elif line.source == "stdout" and (m := COMPANION_STRUCTURE_RE.match(said)):
+    elif m := COMPANION_STRUCTURE_RE.match(said):
         sig.companion_structure = (
             m.group("uuid"),
             m.group("structure"),
             int(m.group("x")),
             int(m.group("z")),
         )
-    elif line.source == "stdout" and (m := COMPANION_QUESTS_RE.match(said)):
+    elif m := COMPANION_QUESTS_RE.match(said):
         sig.companion_quests = (m.group("uuid"), m.group("words") or "")
-    elif line.source == "stdout" and COMPANION_EVENTS_RE.match(said):
+    elif COMPANION_EVENTS_RE.match(said):
         sig.companion_events = True
-    if line.source == "stdout" and STOPPING_RE.match(said):
-        sig.stopping = True
-    if m := MODS_LOADED_RE.search(text):
-        sig.mod_count = int(m.group("count"))
-    else:
-        for pattern in CONTENT_COUNT_RES:
-            if m := pattern.search(text):
-                sig.mod_count = int(m.group("count"))
-                break
 
-    if m := TARGET_TPS_RE.search(text):
-        sig.target_tps = float(m.group("target"))
-    if UNKNOWN_COMMAND_RE.search(text):
-        sig.unknown_command = True
 
+def _speed_signals(sig: ParsedSignals, text: str) -> None:
+    """How fast the world runs: TPS and MSPT."""
     for pattern in TPS_PATTERNS:
         if m := pattern.search(text):
             try:
@@ -451,4 +428,50 @@ def extract_signals(line: ConsoleLine, dialect: str = "java") -> ParsedSignals: 
                 except (TypeError, ValueError):
                     pass
                 break
+
+
+def extract_signals(line: ConsoleLine, dialect: str = "java") -> ParsedSignals:
+    if dialect == "bedrock":
+        return bedrock_signals(line)
+    sig = ParsedSignals()
+    text = line.message or line.raw
+
+    if m := DONE_RE.search(text):
+        sig.done_seconds = float(m.group("secs"))
+    if m := MC_VERSION_RE.search(text):
+        sig.mc_version = m.group("ver")
+    _loader_signals(sig, text)
+    if EULA_RE.search(text):
+        sig.eula_required = True
+    if m := PORT_RE.search(text):
+        sig.port = int(m.group("port"))
+    said = text.strip()
+    if m := COMPANION_RE.match(said):
+        version = m.group("version")
+        sig.companion_check = (
+            m.group("name"),
+            m.group("result") == "passed",
+            None if version == "-" else version,
+        )
+    if m := UUID_RE.match(said):
+        sig.player_uuid = (m.group("name"), m.group("uuid"))
+    from_server = line.source == "stdout"
+    if not _player_signals(sig, said) and from_server:
+        _game_signals(sig, said)
+    if from_server and STOPPING_RE.match(said):
+        sig.stopping = True
+    if m := MODS_LOADED_RE.search(text):
+        sig.mod_count = int(m.group("count"))
+    else:
+        for pattern in CONTENT_COUNT_RES:
+            if m := pattern.search(text):
+                sig.mod_count = int(m.group("count"))
+                break
+
+    if m := TARGET_TPS_RE.search(text):
+        sig.target_tps = float(m.group("target"))
+    if UNKNOWN_COMMAND_RE.search(text):
+        sig.unknown_command = True
+
+    _speed_signals(sig, text)
     return sig
