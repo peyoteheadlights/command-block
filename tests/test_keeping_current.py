@@ -547,6 +547,22 @@ async def test_a_newer_build_and_a_newer_minecraft_are_offered_once(core, net):
     assert ctx.server.status()["minecraft_version"] == MC
 
 
+async def test_offers_end_when_the_server_changes_its_type(core, net):
+    from agent import recommendations
+
+    def offered():
+        found = recommendations.evaluate(recommendations.gather(ctx))
+        return {r.id for r in found} & {"newer_build", "newer_minecraft"}
+
+    ctx = core.servers["survival"]
+    monkey_type(ctx, "paper")
+    ctx.server.mc_version, ctx.server.loader_version = "1.21", "1.21-100"
+    await core.software.check_server(ctx)
+    assert offered() == {"newer_build", "newer_minecraft"}
+    monkey_type(ctx, "fabric")  # still on the same Minecraft version
+    assert offered() == set()
+
+
 async def test_nothing_is_offered_from_a_saved_list(core, net):
     ctx = core.servers["survival"]
     monkey_type(ctx, "paper")
