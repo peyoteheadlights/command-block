@@ -172,7 +172,7 @@ def _chat_channels(ctx: ServerContext) -> list[str]:
     if bot is None or not bot.connected:
         return []
     return [
-        r["channel_id"] for r in bot.chat_channels(bot.guilds) if r["server_id"] == ctx.server_id
+        r["channel_id"] for r in bot.chat.channels(bot.guilds) if r["server_id"] == ctx.server_id
     ]
 
 

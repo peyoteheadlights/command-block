@@ -155,7 +155,8 @@ disable_error_code = ["attr-defined"]
 [[tool.mypy.overrides]]
 # Every function here says what it takes and returns. Add to the list, never take off it.
 module = ["agent.api.*", "agent.config", "agent.core",
-    "agent.database.*", "agent.joining.*", "agent.modpack", "agent.modpackread", "agent.quests.*",
+    "agent.database.*",
+    "agent.discord.*", "agent.joining.*", "agent.modpack", "agent.modpackread", "agent.quests.*",
     "agent.servercontext", "agent.settings"]
 disallow_untyped_defs = true
 disallow_incomplete_defs = true
@@ -213,3 +214,17 @@ name = "The rest of the agent imports agent/quests, never a file inside it. Fix 
 type = "protected"
 protected_modules = ["agent.quests.*"]
 allowed_importers = ["agent.quests"]
+
+[[tool.importlinter.contracts]]
+name = "The parts of the Discord bot are reached through the bot itself (bot.roles, bot.posts), never imported. Fix the root cause: call it through the bot."
+type = "protected"
+protected_modules = [
+    "agent.discord.answers",
+    "agent.discord.chat",
+    "agent.discord.membercommands",
+    "agent.discord.posts",
+    "agent.discord.questcommands",
+    "agent.discord.roles",
+    "agent.discord.servercommands",
+]
+allowed_importers = ["agent.discord"]

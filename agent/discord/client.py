@@ -20,7 +20,7 @@ import logging
 import random
 import re
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 import httpx
@@ -119,6 +119,13 @@ class Rest:
 
     async def close(self) -> None:
         await self._http.aclose()
+
+    async def say(self, channel_id: str, words: str, ping: Sequence[str] = ()) -> Any:
+        """Post plain words in a channel. Only the members in ``ping`` are
+        pinged, whatever names the words hold."""
+        mentions = {"users": list(ping)} if ping else {"parse": []}
+        body = {"content": words, "allowed_mentions": mentions}
+        return await self.request("POST", f"/channels/{channel_id}/messages", body)
 
     async def request(
         self, method: str, path: str, body: Any = None, files: dict | None = None

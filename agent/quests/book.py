@@ -22,7 +22,7 @@ commands are built in agent/quests/rewards.py from validated values and pass the
 validation. A player who is offline gets them on their next join.
 
 Nothing here knows about Discord: Discord roles and the board are the bot's
-(agent/discord/bot.py), which reads ``quest_rewards`` and ``board``.
+(agent/discord/roles.py and posts.py), which reads ``quest_rewards`` and ``board``.
 """
 
 from __future__ import annotations

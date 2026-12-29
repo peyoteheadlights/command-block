@@ -15,7 +15,7 @@ Minecraft XP wait for the next join and Discord roles go through the bot.
 Attendance can be fixed for 7 days after the end, and every fix is audited.
 
 A poll has 2 to 5 answers, one vote per Discord member, and closes at a set
-time. Discord members answer with buttons (agent/discord/bot.py); nothing
+time. Discord members answer with buttons (agent/discord/commands.py); nothing
 here knows about Discord.
 
 In code these are "game events": ``events`` is already the Activity table

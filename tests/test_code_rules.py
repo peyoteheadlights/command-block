@@ -91,7 +91,6 @@ def test_routes_hold_no_database_queries():
 MOST_LINES = 1000
 LONG_FILES = {
     "agent/backups/manager.py",
-    "agent/discord/bot.py",
     "agent/minecraft/process.py",
     "agent/mods/manager.py",
     "agent/security/auth.py",

@@ -16,7 +16,7 @@ from agent import config as agent_config
 from agent import transfer
 from agent import whitelist as wl
 from agent.discord import bridge, layout
-from agent.discord.bot import command_list
+from agent.discord.commands import command_list
 from agent.events import Event
 from agent.minecraft.console import ConsoleLine
 from agent.security import permissions as P
@@ -547,7 +547,7 @@ def test_a_console_burst_is_capped(agent, fake):  # noqa: F811
     text = "".join(m["content"] for m in posted)
     assert "line 499" in text and "line 0\n" not in text and "left out" in text
     assert len(posted) <= 3
-    assert core.discord._console_out == {}
+    assert core.discord.chat._console_out == {}
 
 
 # ------------------------------------------------------------ /report

@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from agent.discord import client as discord_client
 from agent.discord import layout
-from agent.discord.bot import COMMANDS
+from agent.discord.commands import COMMANDS
 from agent.discord.links import ALPHABET, LinkError, Links
 from agent.security import permissions as P
 from tests.conftest import PASSWORD, build_bedrock_config, build_config, build_multi_config
@@ -524,7 +524,7 @@ def test_an_expired_code_links_nobody(agent, fake):
 
 
 def test_wrong_names_are_refused():
-    from agent.discord.bot import NAME_RE
+    from agent.discord.calls import NAME_RE
 
     assert NAME_RE.match(".Sam") and NAME_RE.match("Alex_99")
     for bad in ("", "a b", "x" * 17, "<@123>", "Alex;stop"):

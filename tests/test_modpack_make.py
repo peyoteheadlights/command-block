@@ -323,11 +323,12 @@ class FakeBot:
                 bot.posts.append((method, path, body, files))
 
         self.rest = Rest()
+        self.chat = self
 
     async def stop(self):
         pass
 
-    def chat_channels(self, guild_ids):
+    def channels(self, guild_ids):
         return [
             {"kind": "chat", "server_id": self.server_id, "channel_id": "c1"},
             {"kind": "chat", "server_id": "other", "channel_id": "c2"},

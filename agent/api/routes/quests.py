@@ -58,7 +58,7 @@ def page_of(ctx: ServerContext, principal: Principal) -> dict:
     guilds = []
     if bot is not None and bot.connected:
         for gid, guild in bot.guilds.items():
-            if ctx.server_id in layout.servers_of(ctx.db, gid):
+            if ctx.server_id in layout.servers_of(ctx.core.db, gid):
                 roles = (bot.reports.get(gid) or {}).get("roles") or []
                 guilds.append(
                     {
@@ -143,7 +143,7 @@ def guide_of(ctx: ServerContext) -> dict:
 async def checked_rewards(ctx: ServerContext, given: list[QuestReward]) -> list[dict]:
     """Rewards as templates; a Discord role (quests and events) must be one
     that gives no power in Discord, checked with Discord."""
-    from ...discord.bot import Refused
+    from ...discord.calls import Refused
 
     rewards = [r.model_dump(exclude_none=True) for r in given]
     for reward in rewards:
@@ -153,7 +153,7 @@ async def checked_rewards(ctx: ServerContext, given: list[QuestReward]) -> list[
         if bot is None or not bot.connected:
             raise HTTPException(status_code=409, detail="The bot has to be connected first.")
         try:
-            await bot.reward_role(ctx.server_id, reward.get("role_id", ""))
+            await bot.roles.reward_role(ctx.server_id, reward.get("role_id", ""))
         except Refused as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from None
     return rewards

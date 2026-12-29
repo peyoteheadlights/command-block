@@ -24,7 +24,7 @@ import pytest
 
 from agent.database.db import Database
 from agent.discord import client, layout
-from agent.discord.bot import COMMANDS, command_list
+from agent.discord.commands import COMMANDS, command_list
 
 TOKEN = os.environ.get("CB_TEST_DISCORD_TOKEN", "")
 GUILD = os.environ.get("CB_TEST_DISCORD_SERVER", "")

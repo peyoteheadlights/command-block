@@ -8,7 +8,7 @@ import pytest
 
 from agent import startrequests
 from agent.discord import bot as discord_bot
-from agent.discord.bot import BUTTONS
+from agent.discord.commands import BUTTONS
 from agent.events import Event
 from agent.security import permissions as P
 from tests.fake_discord import GUILD_ID, MEMBER_ID, wait_for
@@ -37,7 +37,7 @@ def grant(agent, *permissions):  # noqa: F811
 
 def refresh_live(agent):  # noqa: F811
     core = core_of(agent)
-    agent.portal.call(core.discord.update_live)
+    agent.portal.call(core.discord.posts.update_live)
 
 
 def publish(agent, event: Event) -> None:  # noqa: F811

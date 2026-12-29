@@ -13,7 +13,7 @@ import pytest
 from agent import levels
 from agent.addons import world_path
 from agent.discord import layout
-from agent.discord.bot import COMMANDS, command_list
+from agent.discord.commands import COMMANDS, command_list
 from agent.quests import Quests, rules
 from agent.quests.rules import QuestError, check_quest, check_rewards, period_of
 from agent.security import permissions as P
@@ -58,7 +58,7 @@ def make(agent, **wanted):  # noqa: F811
 
 def check(agent):  # noqa: F811
     core = core_of(agent)
-    call(agent, core.discord.update_quests)
+    call(agent, core.discord.posts.update_quests)
 
 
 def lines(ctx):

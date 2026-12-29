@@ -32,13 +32,20 @@ import hashlib
 import hmac
 import logging
 import secrets
+import ssl
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 
 from ..security.auth import AuthError
 from ..yourpcs import PC_HEADER, PcError
+
+if TYPE_CHECKING:
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    from ..core import AgentCore
+    from .bot import Bot
 
 log = logging.getLogger("msc.botpc")
 
@@ -70,7 +77,7 @@ class LinkRefused(Exception):
 
 
 class BotPC:
-    def __init__(self, core) -> None:
+    def __init__(self, core: AgentCore) -> None:
         self.core = core
         self.records = core.auth.records
         self.records.applied[BOT] = self._applied
@@ -95,7 +102,7 @@ class BotPC:
     def bot_pc(self) -> str | None:
         return (self.choice() or {}).get("pc")
 
-    def _box(self):
+    def _box(self) -> AESGCM:
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
         return AESGCM(hmac.new(self.records.keys["signing"], b"bot token", hashlib.sha256).digest())
@@ -366,7 +373,9 @@ class BotPC:
             )
         return answer.json()
 
-    async def _post(self, way, what: str, body, key: bytes) -> httpx.Response:
+    async def _post(
+        self, way: tuple[str, int, ssl.SSLContext], what: str, body: dict[str, Any], key: bytes
+    ) -> httpx.Response:
         host, port, context = way
         async with httpx.AsyncClient(verify=context, timeout=ANSWER_SECONDS) as http:
             return await http.post(
@@ -468,7 +477,7 @@ class BotPC:
             bot.guilds = dict(body.get("guilds") or {})
             bot.reports = dict(body.get("reports") or {})
 
-    def minute(self, bot) -> None:
+    def minute(self, bot: Bot) -> None:
         """From the bot's own minute, on every PC with a bot."""
         if not self.core.pcs.joined():
             return
@@ -480,7 +489,7 @@ class BotPC:
                 bot.spawn(self.deliver())
 
     # -- someone left Discord (on the Bot PC) ---------------------------------
-    def member_left(self, bot, data: dict[str, Any]) -> None:
+    def member_left(self, bot: Bot, data: dict[str, Any]) -> None:
         """Tell each linked PC, retried from the minute until it answers."""
         owed = self.core.db.get_setting(OWED, [])
         owed += [{"pc": pc, "data": data} for pc in self.linked()]
@@ -514,10 +523,10 @@ class BotPC:
             raise PcError("The bot isn't running on this PC.")
         if what == "interaction":
             bot.spawn(
-                bot.interaction(dict(body.get("interaction") or {}), server=body.get("server"))
+                bot.answers.handle(dict(body.get("interaction") or {}), server=body.get("server"))
             )
         elif what == "message":
-            bot.spawn(bot.from_discord(dict(body.get("message") or {})))
+            bot.spawn(bot.chat.from_discord(dict(body.get("message") or {})))
         elif what == "member_left":
             bot.spawn(bot.member_left(dict(body.get("data") or {})))
         elif what == "unlink":

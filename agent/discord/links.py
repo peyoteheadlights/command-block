@@ -22,7 +22,11 @@ from __future__ import annotations
 import secrets
 import time
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from ..core import ServerContext
+    from ..database.db import Database
 
 MAX_PER_MEMBER = 3
 CODE_LIFE = 600.0
@@ -47,7 +51,7 @@ class Pending:
 
 
 class Links:
-    def __init__(self, db):
+    def __init__(self, db: Database) -> None:
         self.db = db
         self.codes: dict[str, Pending] = {}
 
@@ -113,7 +117,7 @@ class Links:
         del self.codes[code]
         return pending, "ok"
 
-    def hear(self, ctx, player: str, text: str) -> bool:
+    def hear(self, ctx: ServerContext, player: str, text: str) -> bool:
         """Called for every player chat line on a server. True when it was a
         link code, which then never reaches the chat log (so the chat bridge
         can't post it)."""
