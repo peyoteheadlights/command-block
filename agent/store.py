@@ -39,7 +39,7 @@ from urllib.parse import urlparse
 import yaml
 
 from . import downloads
-from .files import read_json
+from .files import read_json, write_file
 from .mods.updateall import folder_in_server
 from .safechange import SafeChange, safe_change_job
 from .security.records import read_secrets, write_secrets
@@ -172,7 +172,7 @@ def make_ranks(ctx: ServerContext) -> list[str]:
             "permissions": [{"permission": f"weight.{rank['weight']}", "value": True}],
             "prefixes": [{"prefix": prefix(rank), "priority": rank["weight"]}],
         }
-        path.write_text(json.dumps(body, indent=2), encoding="utf-8")
+        write_file(path, json.dumps(body, indent=2))
         made.append(rank["id"])
     return made
 
@@ -213,7 +213,7 @@ def write_tebex_config(ctx: ServerContext, key: str) -> None:
     body.setdefault("server", {}).update({"proxy": False, "secret-key": key})
     body.setdefault("config-version", 2)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(yaml.safe_dump(body, sort_keys=False), encoding="utf-8")
+    write_file(path, yaml.safe_dump(body, sort_keys=False))
 
 
 def write_luckperms_config(ctx: ServerContext) -> bool:
@@ -225,7 +225,7 @@ def write_luckperms_config(ctx: ServerContext) -> bool:
         return False
     path.parent.mkdir(parents=True, exist_ok=True)
     line = 'storage-method = "json"' if path.suffix == ".conf" else "storage-method: json"
-    path.write_text(line + "\n", encoding="utf-8")
+    write_file(path, line + "\n")
     return True
 
 

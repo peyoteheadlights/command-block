@@ -56,7 +56,7 @@ from typing import Any
 
 from . import __version__, appinfo, downloads, signing
 from .events import Event
-from .files import read_json
+from .files import read_json, write_file
 from .tasks import repeat
 from .winproc import NO_WINDOW
 
@@ -399,9 +399,7 @@ class Updater:
                 "requested_at": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
                 "backup": str(backup),
             }
-            (updates_dir(self.config) / REQUEST_FILE).write_text(
-                json.dumps(request, indent=2), encoding="utf-8"
-            )
+            write_file(updates_dir(self.config) / REQUEST_FILE, json.dumps(request, indent=2))
             job.step("Starting the update")
             before = self._result_stamp()
             await asyncio.to_thread(run_updater_task)

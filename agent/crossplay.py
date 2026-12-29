@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import downloads
 from .downloads import DownloadError, FileSpec
+from .files import write_file
 
 if TYPE_CHECKING:
     from .core import ServerContext
@@ -138,7 +139,8 @@ def write_geyser_config(ctx: ServerContext, port: int) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     java_port = ctx.core.ports.port_of(ctx).port
     path = folder / "config.yml"
-    path.write_text(
+    write_file(
+        path,
         "\n".join(
             [
                 "# Written by Command Block.",
@@ -160,7 +162,6 @@ def write_geyser_config(ctx: ServerContext, port: int) -> Path:
                 "",
             ]
         ),
-        encoding="utf-8",
     )
     return path
 

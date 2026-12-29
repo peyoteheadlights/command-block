@@ -17,6 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from agent import appinfo
+from agent.files import write_file
 from agent.security.auth import hash_password
 
 ENV_PATH = appinfo.default_env_path()
@@ -62,11 +63,7 @@ def main() -> int:
         print(content)
         return 0
 
-    ENV_PATH.write_text(content, encoding="utf-8")
-    try:  # tighten permissions where the platform supports it
-        ENV_PATH.chmod(0o600)
-    except OSError:
-        pass
+    write_file(ENV_PATH, content, before_swap=lambda temp: temp.chmod(0o600))
     print(f"\nWrote {ENV_PATH}")
     print(f"Username    : {username}")
     print(f"API token   : {api_token}")

@@ -184,13 +184,15 @@ def _load_config(ctx: Context):
 
 
 def _edit_config(ctx: Context, updates: dict[str, str]) -> None:
+    from agent.files import write_file
+
     text = ctx.config_path.read_text(encoding="utf-8")
     leftovers = {}
     for dotted, value in updates.items():
         text, changed = set_yaml_value(text, dotted, value)
         if not changed:
             leftovers[dotted] = value
-    ctx.config_path.write_text(text, encoding="utf-8")
+    write_file(ctx.config_path, text)
     if leftovers:  # key absent from the file: fall back to a structured save
         config = _load_config(ctx)
         for dotted, value in leftovers.items():

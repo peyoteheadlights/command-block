@@ -42,6 +42,7 @@ from pathlib import Path
 from typing import Any
 
 from agent import __version__, appinfo
+from agent.files import write_file
 
 from . import detect, fileops, layout, restorepoint
 from .installlog import InstallLog
@@ -659,7 +660,7 @@ class Engine:
             record["connect_only"] = True
         if self.c.agent_only:
             record["agent_only"] = True
-        (incoming / appinfo.INSTALL_RECORD).write_text(json.dumps(record, indent=2), "utf-8")
+        write_file(incoming / appinfo.INSTALL_RECORD, json.dumps(record, indent=2))
         if target.exists():
             self.system.close_app()
             # The starter service runs mcsc.exe from this folder.
@@ -778,7 +779,7 @@ class Engine:
                 "moved_at": _now(),
                 "files": {str(d): h for d, h in copied.hashes.items()},
             }
-            (self.c.data_root / OLD_COPY_RECORD).write_text(json.dumps(record, indent=2), "utf-8")
+            write_file(self.c.data_root / OLD_COPY_RECORD, json.dumps(record, indent=2))
         self.log.write("settings_moved", files=copied.files, from_=str(found.program_dir))
         self._check_config()
         self._anchor_server_folders(found.program_dir)
@@ -1240,9 +1241,9 @@ def record_result(c: Choices, result: Result) -> None:
     try:
         folder = layout.updates_dir(c.data_root)
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / UPDATE_RESULT).write_text(
+        write_file(
+            folder / UPDATE_RESULT,
             json.dumps({**result.to_dict(), "from_app": c.from_app}, indent=2),
-            encoding="utf-8",
         )
     except OSError:
         pass

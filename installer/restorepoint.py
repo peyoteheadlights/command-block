@@ -20,6 +20,7 @@ from typing import Any
 import yaml
 
 from agent.config import DEFAULTS, default_data_root
+from agent.files import write_file
 
 from . import layout
 from .fileops import Report, copy_database, copy_files, sha256_file
@@ -104,7 +105,7 @@ def create(
         "program_dir": str(program_dir) if program_dir else None,
         "files": files,
     }
-    (folder / MANIFEST).write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    write_file(folder / MANIFEST, json.dumps(manifest, indent=2))
     prune(root)
     return RestorePoint(folder, manifest)
 

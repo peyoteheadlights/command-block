@@ -80,6 +80,30 @@ def test_reissuing_keeps_the_same_ca(config):
     assert inspect_certificate(second["cert_path"], second["key_path"]).key_matches_certificate
 
 
+def test_a_renewal_that_cannot_be_saved_keeps_the_old_certificate(config, monkeypatch):
+    made = issue_server_certificate(config.cert_dir, ["localhost"], ["127.0.0.1"])
+
+    def full(fd):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr("os.fsync", full)
+    with pytest.raises(OSError, match="No space"):
+        issue_server_certificate(config.cert_dir, ["localhost"], ["127.0.0.1"])
+    kept = inspect_certificate(made["cert_path"], made["key_path"])
+    assert kept.key_matches_certificate
+    assert not list(config.cert_dir.glob(".*"))
+
+
+def test_a_private_key_is_locked_before_it_gets_its_name(config, monkeypatch):
+    seen = []
+    monkeypatch.setattr(
+        "agent.security.certs._restrict_file",
+        lambda path: seen.append((path.name, path.with_name("agent.key").exists())),
+    )
+    issue_server_certificate(config.cert_dir, ["localhost"], ["127.0.0.1"])
+    assert seen == [(".ca.key.part", False), (".agent.key.part", False)]
+
+
 def test_mismatched_key_is_detected(config):
     good = issue_server_certificate(config.cert_dir, ["localhost"], ["127.0.0.1"])
     other_dir = config.cert_dir.parent / "other"

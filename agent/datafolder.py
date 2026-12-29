@@ -52,7 +52,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .files import file_hash, read_json
+from .files import file_hash, read_json, write_file
 
 log = logging.getLogger("msc.datafolder")
 
@@ -352,14 +352,14 @@ def _point_tls_at_copies(config, remap: _Remapper) -> list[str]:
         text = path.read_text(encoding="utf-8")
         backup = path.with_name(path.name + CONFIG_BACKUP_SUFFIX)
         if not backup.exists():
-            backup.write_text(text, encoding="utf-8")
+            write_file(backup, text)
         for dotted, value in updates.items():
             text, changed = set_yaml_value(text, dotted, value)
             if not changed:
                 warnings.append(
                     f"{dotted} could not be updated in {path}; it still points at the old folder."
                 )
-        path.write_text(text, encoding="utf-8")
+        write_file(path, text)
     for dotted, value in updates.items():
         config.set(dotted, value)
     config.mark_saved()
@@ -412,12 +412,12 @@ def _write_record(
         "database_rows": tables,
         "note": "The old folder was left in place and was not changed.",
     }
-    (target / RECORD_FILE).write_text(json.dumps(record, indent=2), encoding="utf-8")
+    write_file(target / RECORD_FILE, json.dumps(record, indent=2))
     if (source / LAYOUT_FILE).is_file():
         return  # the old folder's own layout was copied with it
-    (target / LAYOUT_FILE).write_text(
+    write_file(
+        target / LAYOUT_FILE,
         json.dumps({"layout": LAYOUT_VERSION, "flat_server": plan.server_id}, indent=2),
-        encoding="utf-8",
     )
 
 

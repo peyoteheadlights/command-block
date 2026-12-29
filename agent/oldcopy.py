@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from . import appinfo
-from .files import read_json
+from .files import read_json, write_file
 
 RECORD = "old-copy.json"
 OFFER_AFTER_DAYS = 7
@@ -184,7 +184,7 @@ def remove(config) -> dict[str, Any]:
     if not failed:
         data["removed_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
         data["kept"] = kept
-        _record_path(config).write_text(json.dumps(data, indent=2), encoding="utf-8")
+        write_file(_record_path(config), json.dumps(data, indent=2))
     return {
         "ok": not failed,
         "path": str(folder),
