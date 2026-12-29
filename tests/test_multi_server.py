@@ -4,6 +4,7 @@ import asyncio
 import json
 import sqlite3
 import time
+from pathlib import Path
 
 import pytest
 import yaml
@@ -398,6 +399,17 @@ def test_adding_the_agent_folder_is_refused(multi_client, multi):
         "/api/servers", json={"name": "Data", "directory": str(multi.data_dir)}
     )
     assert response.status_code == 400
+
+
+def test_a_refused_folder_isnt_looked_into(multi_client, multi, monkeypatch):
+    (multi.data_dir / "server.jar").write_bytes(b"jar")
+    looked, is_file = [], Path.is_file
+    monkeypatch.setattr(Path, "is_file", lambda self: looked.append(self.name) or is_file(self))
+    response = multi_client.post(
+        "/api/servers", json={"name": "Data", "directory": str(multi.data_dir)}
+    )
+    assert response.status_code == 400
+    assert not [name for name in looked if name.endswith(".jar")]
 
 
 def test_a_running_server_cannot_be_removed(multi_client):
