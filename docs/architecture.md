@@ -74,7 +74,7 @@ Only the last two collect evidence, run the analyzer, and trigger auto-restart.
 - **Files** hold everything large: console tails, copied crash reports, copied
   logs, backup zips, archived mod jars. The database stores paths to them.
 
-Migrations are forward-only and numbered in `agent/database/db.py`. The runner
+Migrations are forward-only and numbered in `agent/database/migrations.py`. The runner
 applies anything newer than the recorded version at startup. Each migration and
 the row recording it run in one transaction, so a migration that fails part way
 leaves the database exactly as it was.
@@ -242,7 +242,7 @@ agent/
                        auth, settings, security, system, jobs, pushalerts
                        (agent-wide))
   backups/manager.py
-  database/db.py       schema + migrations
+  database/            the tables (migrations.py) and reading them (db.py)
   minecraft/           state, process, console, commands, chat, analyzer, crash,
                        properties (server.properties reader/writer that keeps
                        comments and unknown keys), playeractions (the player

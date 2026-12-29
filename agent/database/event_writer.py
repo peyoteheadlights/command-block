@@ -14,6 +14,7 @@ import time
 from typing import Any
 
 from ..tasks import stop_tasks
+from .db import Database
 
 log = logging.getLogger("msc.events")
 
@@ -22,7 +23,7 @@ class EventWriter:
     INTERVAL = 1.0  # seconds between writes while events are arriving
     MAX_BATCH = 200  # write early once this many are waiting
 
-    def __init__(self, db):
+    def __init__(self, db: Database) -> None:
         self.db = db
         self._pending: list[dict[str, Any]] = []
         self._wake = asyncio.Event()
