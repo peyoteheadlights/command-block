@@ -350,7 +350,7 @@ class AnswerWatch:
             result = await self.ctx.server.restart(actor="answer check")
         except Exception as exc:
             result = {"restarted": False, "error": str(exc)}
-        if not result.get("restarted"):
+        if not result.get("restarted") and not result.get("called_off"):
             await self.ctx.bus.publish(
                 Event(
                     type="server_restart_failed",

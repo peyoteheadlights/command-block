@@ -152,6 +152,22 @@ async def test_the_agent_stops_its_servers_and_starts_them_again(tmp_path):
         again.db.close()
 
 
+async def test_a_restarting_server_stays_off_when_the_agent_stops(tmp_path):
+    """The restart has stopped it and not started it again yet: it must not
+    start while the agent goes away, and it comes back with the agent."""
+    core = AgentCore(build_multi_config(tmp_path))
+    try:
+        survival = core.get_server("survival")
+        survival.server.stop_for = StopFor.RESTART
+        # Nobody is on it to warn, so there is no wait either.
+        assert await asyncio.wait_for(downtime.stop_for_agent(core), timeout=5) == ["survival"]
+        assert survival.server.stop_for is StopFor.STOP
+        assert core.db.get_setting(downtime.RUNNING_KEY) == ["survival"]
+    finally:
+        await core.jobs.stop()
+        core.db.close()
+
+
 async def test_the_agent_stops_its_servers_at_the_same_time(tmp_path, monkeypatch):
     core = AgentCore(build_multi_config(tmp_path))
     stopping: list[str] = []

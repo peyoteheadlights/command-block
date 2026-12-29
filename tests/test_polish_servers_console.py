@@ -8,6 +8,7 @@ import gzip
 
 from agent import gamerules
 from agent.minecraft.ask import parse_help
+from agent.minecraft.state import StopFor
 
 from .test_bedrock import bedrock_client  # noqa: F401
 from .test_helpers import add_helper, owner  # noqa: F401
@@ -64,6 +65,14 @@ def test_start_all_and_stop_all(multi_client):
     assert all(s["result"] in ("stopped", "stopping") for s in stopped)
     assert wait_for_state(multi_client, "survival", "OFFLINE")
     assert wait_for_state(multi_client, "creative", "OFFLINE")
+
+
+def test_stop_all_keeps_a_restarting_server_off(multi_client):
+    server = multi_client.app.state.core.get_server("survival").server
+    server.stop_for = StopFor.RESTART  # stopped by a restart, not started again yet
+    stopped = multi_client.post("/api/servers/stop-all", json={}).json()["servers"]
+    assert [(s["id"], s["result"]) for s in stopped] == [("survival", "stopped")]
+    assert server.stop_for is StopFor.STOP
 
 
 def test_start_all_only_starts_what_the_account_may(multi_client, owner):

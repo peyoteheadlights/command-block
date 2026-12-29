@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 
 from agent import internet, notes, ports, protection, watchers
 from agent.main import create_app
+from agent.minecraft.state import StopFor
 from agent.protection import Facts, flag_look_alikes, fractureiser_check, lines
 from agent.security import permissions as P
 from agent.security.auth import hash_password
@@ -452,6 +453,13 @@ def test_the_router_port_opens_and_closes_on_start_and_stop_and_the_big_attack_b
     assert response.json()["stopped"] is True
     assert agent.get(f"{BASE}/status").json()["state"] != "ONLINE"
     assert "close" in calls
+
+
+def test_stop_and_close_keeps_a_restarting_server_off(agent):
+    server = agent.app.state.core.get_server("survival").server
+    server.stop_for = StopFor.RESTART  # stopped by a restart, not started again yet
+    assert fix(agent, "stop_and_close").json()["stopped"] is True
+    assert server.stop_for is StopFor.STOP
 
 
 # ------------------------------------------------------------ fractureiser

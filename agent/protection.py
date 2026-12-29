@@ -124,7 +124,7 @@ async def stop_and_close(ctx: ServerContext, user: str) -> dict[str, Any]:
     from .minecraft.process import ServerError
 
     stopped = False
-    if ctx.server.running:
+    if ctx.server.up_or_restarting:
         try:
             await ctx.server.stop(actor=user)
             stopped = True

@@ -200,6 +200,8 @@ class AutoSleep:
             )
         except ServerError as exc:
             log.info("auto-sleep could not stop %s: %s", name, exc)
+            if server.stopped_for_sleep:
+                server.stop_for = None
             return "waiting"
         finally:
             self._reset()

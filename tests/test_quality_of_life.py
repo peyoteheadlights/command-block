@@ -17,6 +17,7 @@ from agent.checklist import dismiss, status
 from agent.core import AgentCore
 from agent.minecraft.chat import ChatError, ChatLog, check_message, parse_chat, say
 from agent.minecraft.console import ConsoleLine
+from agent.minecraft.process import ServerError
 from agent.minecraft.state import ExitReason
 from agent.worldundo import WorldUndoError, played_seconds, restore, timeline
 
@@ -182,6 +183,18 @@ async def test_autosleep_stops_an_empty_server_once_the_wait_has_passed(ctx):
     stopped = [e for e in events if e.type == "autosleep_stopped"]
     assert stopped and stopped[0].data["empty_minutes"] == 30
     assert not [e for e in events if e.type == "server_crashed"]
+
+
+async def test_a_server_that_could_not_be_put_to_sleep_is_not_asleep(ctx, monkeypatch):
+    await online(ctx)
+
+    async def broken(*_args, **_kwargs):
+        raise ServerError("Could not write to the server console")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ctx.server, "send_command", broken)
+        assert await ctx.autosleep._sleep(1800) == "waiting"
+    assert ctx.server.stopped_for_sleep is False
 
 
 async def test_autosleep_waits_for_a_change_that_is_running(ctx):

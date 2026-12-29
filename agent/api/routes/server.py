@@ -399,9 +399,10 @@ def _start_after_checks(
     async def run() -> None:
         try:
             result = await starting
-            if isinstance(result, dict) and result.get("restarted") is False:
+            called_off = result.get("called_off")
+            if result.get("restarted") is False and not called_off:
                 raise ServerError("it didn't come back up in time")
-            audit(ctx, request, action)
+            audit(ctx, request, action, detail=result["error"] if called_off else None)
         except Exception as exc:
             audit(ctx, request, action, result="failed", detail=str(exc))
             await ctx.bus.publish(

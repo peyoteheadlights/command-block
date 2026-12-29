@@ -263,6 +263,18 @@ async def test_a_failed_watchdog_restart_is_alerted(core, monkeypatch):
     assert failed and "did not come back up" in failed[0].message
 
 
+async def test_a_watchdog_restart_someone_stopped_is_no_alert(core, monkeypatch):
+    ctx = core.get_server("survival")
+    seen = watch_events(ctx)
+
+    async def called_off(**_kwargs):
+        return {"restarted": False, "called_off": True, "error": "The restart was called off."}
+
+    monkeypatch.setattr(ctx.server, "restart", called_off)
+    await ctx.answering._restart()
+    assert not [e for e in seen if e.type == "server_restart_failed"]
+
+
 async def test_a_manual_start_after_a_crash_wins_over_the_countdown(core):
     ctx = await online(core)  # someone pressed Start right after a crash
     core.config.set("monitor.auto_restart", True)
