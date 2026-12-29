@@ -88,12 +88,15 @@ class Feed:
     """Reads Minecraft packets off a stream, keeping every byte read so they
     can be passed on to the server exactly as they came."""
 
-    def __init__(self, reader: asyncio.StreamReader):
+    def __init__(self, reader: asyncio.StreamReader, start: bytes = b""):
         self.reader = reader
+        self.start = start  # bytes already read off the stream
         self.kept = bytearray()
 
     async def exactly(self, count: int) -> bytes:
-        data = await self.reader.readexactly(count)
+        data, self.start = self.start[:count], self.start[count:]
+        if len(data) < count:
+            data += await self.reader.readexactly(count - len(data))
         self.kept += data
         return data
 

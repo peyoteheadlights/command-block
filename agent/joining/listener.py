@@ -53,6 +53,22 @@ async def _copy(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> N
         writer.close()
 
 
+class Visitor:
+    """Who is on the other end of one connection."""
+
+    def __init__(self, src: tuple[str, int]) -> None:
+        self.src = src
+        self.counted = False  # one of its address's open connections
+
+    @property
+    def this_pc(self) -> bool:
+        return self.src[0] in THIS_PC
+
+    @property
+    def key(self) -> str:
+        return address_key(self.src[0])
+
+
 class Listener:
     """One server's public port, while the guard holds it."""
 
@@ -126,85 +142,99 @@ class Listener:
         self.server, self._others = None, []
 
     # -- one connection ------------------------------------------------------
-    async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:  # noqa: C901
+    async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         peer = writer.get_extra_info("peername") or ("0.0.0.0", 0)
-        src: tuple[str, int] = (plain(peer[0]), int(peer[1]))
-        key, counted = "", ""
+        visitor = Visitor((plain(peer[0]), int(peer[1])))
         try:
-            feed = Feed(reader)
-            this_pc = src[0] in THIS_PC
-            key = address_key(src[0])
-            if not this_pc:
-                if not self._let_in(key, src[0]):
-                    return
-                counted = key
-            # One 5-second limit for everything up to Login Start.
-            deadline = time.monotonic() + HANDSHAKE_SECONDS
-
-            def left() -> float:
-                return max(0.01, deadline - time.monotonic())
-
-            try:
-                first = await asyncio.wait_for(reader.readexactly(2), left())
-                if this_pc and first in (PROXY_V2[:2], b"PR"):
-                    told = await asyncio.wait_for(read_proxy(reader, first), left())
-                    if told:
-                        src, self.playit_seen = told, time.time()
-                    first = await asyncio.wait_for(reader.readexactly(2), left())
-            except TimeoutError:
-                if not this_pc:
-                    self.rules.broke(key, "handshake")
-                return
-            except (asyncio.IncompleteReadError, Bad, ValueError):
-                return
-            if this_pc and src[0] not in THIS_PC:  # playit's real address
-                this_pc, key = False, address_key(src[0])
-                if not self._let_in(key, src[0]):
-                    return
-                counted = key
-            feed.kept += first
-            if first[0] == 0xFE:  # an old client's server list ping
-                if not this_pc and not self.rules.ping(key):
-                    self.rules.broke(key, "pings")
-                elif self.mode == "proxy":
-                    await self.pipe(reader, writer, bytes(feed.kept), src)
-                return
-            feed.reader = _Prefixed(reader, first)  # type: ignore[assignment]
-            feed.kept.clear()
-            try:
-                protocol, intent, hello, second = await asyncio.wait_for(
-                    self.read_hello(feed), left()
-                )
-            except TimeoutError:
-                if not this_pc:
-                    self.rules.broke(key, "handshake")
-                return
-            except (asyncio.IncompleteReadError, Bad):
-                if not this_pc:
-                    self.rules.broke(key, "bad_packet")
-                return
-            try:
-                go = await self.decide(
-                    (protocol, intent), hello, second, key, this_pc, reader, writer
-                )
-            except (ConnectionError, OSError, asyncio.IncompleteReadError):
-                return
-            except Bad:
-                if not this_pc:
-                    self.rules.broke(key, "bad_packet")
-                return
-            except Exception:
-                log.exception("a Join protection check failed; the player was let through")
-                self.hub.failed_open(self.server_id, "check")
-                go = self.mode == "proxy"
-            if go:
-                await self.pipe(reader, writer, hello + second, src)
+            await self._visit(visitor, reader, writer)
         except (ConnectionError, OSError):
             pass
         finally:
-            if counted:
-                self.rules.disconnect(counted)
+            if visitor.counted:
+                self.rules.disconnect(visitor.key)
             writer.close()
+
+    async def _visit(
+        self, visitor: Visitor, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        """Read the first packets, and pass the player on when they may join."""
+        if not self._admit(visitor):
+            return
+        # One 5-second limit for everything up to Login Start.
+        deadline = asyncio.get_running_loop().time() + HANDSHAKE_SECONDS
+        try:
+            async with asyncio.timeout_at(deadline):
+                first, real = await self._first_bytes(visitor, reader)
+        except TimeoutError:
+            self._broke(visitor, "handshake")
+            return
+        except (asyncio.IncompleteReadError, Bad, ValueError):
+            return
+        if real:  # playit's visitor, checked like any other
+            visitor.src = real
+            if not self._admit(visitor):
+                return
+        if first[0] == 0xFE:  # an old client's server list ping
+            if not visitor.this_pc and not self.rules.ping(visitor.key):
+                self._broke(visitor, "pings")
+            elif self.mode == "proxy":
+                await self.pipe(reader, writer, first, visitor.src)
+            return
+        try:
+            async with asyncio.timeout_at(deadline):
+                handshake, hello, second = await self.read_hello(Feed(reader, first))
+        except TimeoutError:
+            self._broke(visitor, "handshake")
+            return
+        except (asyncio.IncompleteReadError, Bad):
+            self._broke(visitor, "bad_packet")
+            return
+        if await self._may_join(visitor, handshake, hello, second, reader, writer):
+            await self.pipe(reader, writer, hello + second, visitor.src)
+
+    async def _first_bytes(
+        self, visitor: Visitor, reader: asyncio.StreamReader
+    ) -> tuple[bytes, tuple[str, int] | None]:
+        """The first two bytes. From this PC they can come after a PROXY
+        header (playit), which says who the visitor really is."""
+        first, real = await reader.readexactly(2), None
+        if visitor.this_pc and first in (PROXY_V2[:2], b"PR"):
+            real = await read_proxy(reader, first)
+            if real:
+                self.playit_seen = time.time()
+            first = await reader.readexactly(2)
+        return first, real
+
+    def _broke(self, visitor: Visitor, limit: str) -> None:
+        if not visitor.this_pc:
+            self.rules.broke(visitor.key, limit)
+
+    async def _may_join(
+        self,
+        visitor: Visitor,
+        handshake: tuple[int, int],
+        hello: bytes,
+        second: bytes,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+    ) -> bool:
+        """What ``decide`` says. A check that throws lets the player through."""
+        try:
+            return await self.decide(visitor, handshake, hello, second, reader, writer)
+        except (ConnectionError, OSError, asyncio.IncompleteReadError):
+            return False
+        except Bad:
+            self._broke(visitor, "bad_packet")
+            return False
+        except Exception:
+            log.exception("a Join protection check failed; the player was let through")
+            self.hub.failed_open(self.server_id, "check")
+            return self.mode == "proxy"
+
+    def _admit(self, visitor: Visitor) -> bool:
+        if not visitor.this_pc:
+            visitor.counted = self._let_in(visitor.key, visitor.src[0])
+        return visitor.counted or visitor.this_pc
 
     def _let_in(self, key: str, host: str) -> bool:
         """The checks on an address before anything is read: blocks,
@@ -221,9 +251,8 @@ class Listener:
             self.hub.failed_open(self.server_id, "check")
         return True
 
-    async def read_hello(self, feed: Feed) -> tuple[int, int, bytes, bytes]:
-        """The handshake's protocol and intent, and its bytes and the next
-        packet's."""
+    async def read_hello(self, feed: Feed) -> tuple[tuple[int, int], bytes, bytes]:
+        """The handshake's protocol and intent, its bytes and the next packet's."""
         packet_id, body = await feed.packet()
         if packet_id != 0:
             raise Bad("not a handshake")
@@ -233,21 +262,21 @@ class Listener:
         hello = bytes(feed.kept)
         feed.kept.clear()
         await feed.packet()
-        return protocol, intent, hello, bytes(feed.kept)
+        return (protocol, intent), hello, bytes(feed.kept)
 
     async def decide(
         self,
+        visitor: Visitor,
         handshake: tuple[int, int],
         hello: bytes,
         second: bytes,
-        key: str,
-        this_pc: bool,
         reader: asyncio.StreamReader,
         writer: asyncio.StreamWriter,
     ) -> bool:
         """What to do with this player. True: pass them on to the server."""
         rules = self.rules
         protocol, intent = handshake
+        key, this_pc = visitor.key, visitor.this_pc
         if intent == 1:
             if not this_pc and not rules.ping(key):
                 rules.broke(key, "pings")
@@ -386,18 +415,3 @@ class Listener:
         with STATE_LOCK:
             self.log.append(row)
             self.unsaved.append(row)
-
-
-class _Prefixed:
-    """A stream with two bytes already read put back in front."""
-
-    def __init__(self, reader: asyncio.StreamReader, start: bytes):
-        self.reader = reader
-        self.start = bytearray(start)
-
-    async def readexactly(self, count: int) -> bytes:
-        taken = bytes(self.start[:count])
-        del self.start[:count]
-        if len(taken) < count:
-            taken += await self.reader.readexactly(count - len(taken))
-        return taken
