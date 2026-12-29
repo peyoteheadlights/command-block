@@ -305,7 +305,7 @@ async def _remove_copy(
         except Exception:  # pragma: no cover - reported, never hidden
             log.exception("could not take the half-made copy off the list")
     if not existed:
-        shutil.rmtree(folder, ignore_errors=True)
+        await asyncio.to_thread(shutil.rmtree, folder, ignore_errors=True)
 
 
 async def start_duplicate(
@@ -324,8 +324,11 @@ async def start_duplicate(
     new server", or an old season opening again): the backup's world,
     settings and add-ons replace the copy's, and the live server is left
     as it is."""
+    # First, as it waits: nothing may take the name or folder once they are checked.
+    season = (
+        await asyncio.to_thread(_season_of, ctx, from_backup) if from_backup is not None else None
+    )
     name, folder = check_request(core, ctx, name, directory, world)
-    season = _season_of(ctx, from_backup) if from_backup is not None else None
     if season is not None:
         world = "fresh"
     port = core.ports.suggest()

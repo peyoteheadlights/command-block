@@ -771,7 +771,7 @@ async def server_health(principal: CanViewServer, ctx: Server) -> dict[str, Any]
 
 @router.get("/worlds", response_model=WorldList)
 async def worlds(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
-    return {"worlds": ctx.backups.world_summary()}
+    return {"worlds": await asyncio.to_thread(ctx.backups.world_summary)}
 
 
 @router.post("/worlds/save", response_model=Requested)

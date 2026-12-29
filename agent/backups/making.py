@@ -153,16 +153,27 @@ class BackupMaker:
             raise BackupError("A backup is already running")
         if job:
             job.step("Finding the files to back up")
-        plan = self._plan(name, kind, includes)
+        self.backups._running = True  # before the first await: one backup at a time
+        try:
+            plan = await asyncio.to_thread(self._plan, name, kind, includes)
+        except BaseException:
+            self.backups._running = False
+            raise
         base_name = plan.target.name
         part = plan.target.with_name(f"{base_name}.part")
-        self.backups._running = True
         started = time.time()
         await self.bus.publish(Event(type="backup_started", message=f"Backup started: {base_name}"))
         try:
             async with self._world_kept_still(plan.sources, job) as (sources, extra):
                 files, size, digest = await self._write(part, sources, plan.excludes, extra, job)
             part.replace(plan.target)
+            # "the zip command returned" is not the same as "there is a good
+            # backup". Verify the archive before recording it as usable: it
+            # must exist, open, pass a member-by-member integrity test,
+            # contain something, and hash to the value we just computed.
+            verification = await asyncio.to_thread(
+                verify_archive, plan.target, digest, expected_files=files
+            )
         except Exception as exc:
             unlink(part)
             self._record(plan, status="failed", note=str(exc)[:400])
@@ -170,15 +181,11 @@ class BackupMaker:
             raise BackupError(str(exc)) from exc
         except BaseException:
             unlink(part)  # cancelled: no row, no file
+            unlink(plan.target)
             raise
         finally:
             self.backups._running = False
 
-        # "the zip command returned" is not the same as "there is a good
-        # backup". Verify the archive before recording it as usable: it must
-        # exist, open, pass a member-by-member integrity test, contain
-        # something, and hash to the value we just computed.
-        verification = verify_archive(plan.target, digest, expected_files=files)
         ok, reason = verification["ok"], verification.get("reason")
         row_id = self._record(
             plan,
@@ -270,7 +277,7 @@ class BackupMaker:
                 extra = [(staging / rel, f"{kind.world_root}/{rel}") for rel in copied]
                 yield [s for s in sources if s != worlds], extra
             finally:
-                shutil.rmtree(staging, ignore_errors=True)
+                await asyncio.to_thread(shutil.rmtree, staging, ignore_errors=True)
             return
         saving_disabled = False
         try:

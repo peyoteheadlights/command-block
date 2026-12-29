@@ -137,7 +137,7 @@ async def create_custom(
             )
         except Exception:
             if not existed:
-                shutil.rmtree(folder, ignore_errors=True)
+                await asyncio.to_thread(shutil.rmtree, folder, ignore_errors=True)
             raise
         if base.content_folder:
             ctx.config.set("mods.directory", base.content_folder)

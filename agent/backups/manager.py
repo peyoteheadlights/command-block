@@ -329,7 +329,7 @@ class BackupManager:
         the archive (Restore world puts back the world and nothing else, so
         mods and settings changed since stay as they are)."""
         row = self.get(backup_id)
-        check = self.verify(backup_id)
+        check = await asyncio.to_thread(self.verify, backup_id)
         if not check["ok"]:
             raise BackupError(f"This backup did not verify: {check['reason']}")
         path = Path(row["path"])

@@ -564,7 +564,7 @@ async def bring_in(
                 ctx.server.held_by = None
                 await _take_off(core, server_id, folder, existed, user)
             elif not existed:
-                shutil.rmtree(folder, ignore_errors=True)
+                await asyncio.to_thread(shutil.rmtree, folder, ignore_errors=True)
             raise
         finally:
             if registered_here:

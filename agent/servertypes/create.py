@@ -28,6 +28,7 @@ app's ports, name and world name set in it afterwards (step 3 after 5).
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import shutil
 import time
@@ -257,7 +258,7 @@ async def _take_off(core, server_id: str, folder: Path, existed: bool, user: str
         log.exception("could not take the half-made server off the list; its folder is kept")
         return
     if not existed:
-        shutil.rmtree(folder, ignore_errors=True)
+        await asyncio.to_thread(shutil.rmtree, folder, ignore_errors=True)
 
 
 def _who_plays(
@@ -418,7 +419,7 @@ async def create_server(
             ctx = await core.add_server(entry_config, user=user)
         except Exception:
             if not existed:
-                shutil.rmtree(folder, ignore_errors=True)
+                await asyncio.to_thread(shutil.rmtree, folder, ignore_errors=True)
             raise
         # Nothing (a click, a schedule, a phone) starts it until it is made.
         ctx.server.held_by = title

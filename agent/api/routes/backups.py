@@ -190,7 +190,7 @@ async def keep_backup(
 @router.get("/backups/{backup_id}/verify", response_model=BackupCheck)
 async def verify_backup(backup_id: int, principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     with respond_as(404):
-        return ctx.backups.verify(backup_id)
+        return await asyncio.to_thread(ctx.backups.verify, backup_id)
 
 
 @router.get("/backups/{backup_id}/download")

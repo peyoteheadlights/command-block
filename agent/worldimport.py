@@ -736,7 +736,7 @@ async def _prepare_mcworld(ctx: ServerContext, user: str) -> dict[str, Any]:
             raise
         finally:
             if staging is not None:
-                shutil.rmtree(staging, ignore_errors=True)
+                await asyncio.to_thread(shutil.rmtree, staging, ignore_errors=True)
         return {"token": token, "files": files, "size_bytes": target.stat().st_size}
 
     return await _packed(ctx, run, user, world.name, ".mcworld")

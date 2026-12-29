@@ -12,6 +12,7 @@ holds the metadata and the paths.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import shutil
@@ -67,14 +68,46 @@ class CrashReporter:
 
     # ------------------------------------------------------------------
     async def collect(self, exit_code: int, reason: ExitReason) -> dict[str, Any]:
+        # What the server and players hold is read here; the files are read and
+        # copied in a worker thread, as a modded log can be enormous.
         ts = time.time()
-        crash_id = time.strftime("%Y%m%d-%H%M%S", time.localtime(ts))
-        folder = self.crash_dir / crash_id
-        folder.mkdir(parents=True, exist_ok=True)
-
         console_lines = [ln.raw for ln in self.server.console.tail(CONSOLE_LINES)]
         error_lines = [ln.raw for ln in self.server.console.by_level("ERROR", limit=60)]
         warn_lines = [ln.raw for ln in self.server.console.by_level("WARN", limit=30)]
+        snapshot: dict[str, Any] = {}
+        if self.metrics:
+            try:
+                snapshot = self.metrics.snapshot(include_process=False)
+            except Exception:  # pragma: no cover
+                log.exception("metrics snapshot failed during crash collection")
+        online_players = []
+        if self.players:
+            try:
+                online_players = [p["username"] for p in self.players.online()]
+            except Exception:  # pragma: no cover
+                log.exception("player snapshot failed during crash collection")
+
+        known = {
+            "ts": ts,
+            "exit_code": exit_code,
+            "reason": reason.value,
+            "error_lines": error_lines[-15:],
+            "warn_lines": warn_lines[-10:],
+            "players_online": online_players,
+            "minecraft_version": self.server.mc_version,
+            "fabric_loader": self.server.loader_version,
+            "java_version": self.server.java_version,
+            "mod_count": self.server.mod_count,
+            "metrics": snapshot,
+        }
+        return await asyncio.to_thread(self._keep, known, console_lines)
+
+    def _keep(self, known: dict[str, Any], console_lines: list[str]) -> dict[str, Any]:
+        """Copy the logs, look for the cause, and store the crash."""
+        ts, exit_code = known["ts"], known["exit_code"]
+        crash_id = time.strftime("%Y%m%d-%H%M%S", time.localtime(ts))
+        folder = self.crash_dir / crash_id
+        folder.mkdir(parents=True, exist_ok=True)
 
         console_path = folder / "console-tail.log"
         console_path.write_text("\n".join(console_lines), encoding="utf-8", errors="replace")
@@ -124,38 +157,15 @@ class CrashReporter:
                 known_mod_ids=[m["mod_id"] for m in mods if m.get("mod_id")],
             )
 
-        snapshot: dict[str, Any] = {}
-        if self.metrics:
-            try:
-                snapshot = self.metrics.snapshot(include_process=False)
-            except Exception:  # pragma: no cover
-                log.exception("metrics snapshot failed during crash collection")
-        online_players = []
-        if self.players:
-            try:
-                online_players = [p["username"] for p in self.players.online()]
-            except Exception:  # pragma: no cover
-                log.exception("player snapshot failed during crash collection")
-
         context = {
+            **known,
             "crash_id": crash_id,
-            "ts": ts,
-            "exit_code": exit_code,
-            "reason": reason.value,
             "analysis": analysis.to_dict(),
             "fix": fix_for(analysis.category, analysis.confidence, analysis.suspect_mods, mods),
             "console_tail": console_lines[-40:],
-            "error_lines": error_lines[-15:],
-            "warn_lines": warn_lines[-10:],
             "crash_report": str(report_path) if report_path else None,
             "log_file": str(log_copy) if log_copy else None,
             "console_file": str(console_path),
-            "players_online": online_players,
-            "minecraft_version": self.server.mc_version,
-            "fabric_loader": self.server.loader_version,
-            "java_version": self.server.java_version,
-            "mod_count": self.server.mod_count,
-            "metrics": snapshot,
         }
         (folder / "context.json").write_text(json.dumps(context, indent=2), encoding="utf-8")
 
