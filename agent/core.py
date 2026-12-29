@@ -721,8 +721,8 @@ class AgentCore:
         the rented ones (agent/rented.py)."""
         return {**{sid: ctx.name for sid, ctx in self.servers.items()}, **self.rented.names()}
 
-    def get_server(self, server_id: str) -> ServerContext:
-        ctx = self.servers.get(server_id)
+    def get_server(self, server_id: str | None) -> ServerContext:
+        ctx = self.servers.get(server_id or "")
         if ctx is None:
             raise UnknownServer(f"There is no server with the id '{server_id}'")
         return ctx

@@ -38,6 +38,7 @@ import re
 import secrets
 import time
 from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -1564,7 +1565,7 @@ class AuthManager:
         }
 
     def set_welcome(
-        self, user: str, first_time: bool | None, kinds: list[str], defaults: bool = True
+        self, user: str, first_time: bool | None, kinds: Sequence[str], defaults: bool = True
     ) -> dict[str, Any]:
         """Saves the answers. On first run (``defaults``) they also pick the
         mode and tips: Yes is Simple mode with tips, No and "I know what I'm

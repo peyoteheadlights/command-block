@@ -3,46 +3,147 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 
 from ...backups import offsite
 from ...config import PROJECT_ROOT
-from ...security.auth import Principal
 from ...security.paths import PathSafetyError
-from ...security.permissions import (
-    BACKUPS_CREATE,
-    BACKUPS_DELETE,
-    BACKUPS_DOWNLOAD,
-    BACKUPS_RESTORE,
-    PC_SETTINGS,
-    SERVER_VIEW,
-    require,
+from ..deps import (
+    CanChangePcSettings,
+    CanCreateBackups,
+    CanDeleteBackups,
+    CanDownloadBackups,
+    CanRestoreBackups,
+    CanViewServer,
+    Server,
+    audit,
 )
-from ..deps import audit, get_server
 from ..errors import audit_failure, respond_as
-from ..responses import (
-    BackupCheck,
-    BackupCopied,
-    BackupDeleted,
-    BackupKept,
-    BackupList,
-    BackupMade,
-    BackupSize,
-    Offsite,
-    OffsiteSaved,
-    Restored,
-)
-from .models import BackupRequest, KeepRequest, OffsiteRequest, RestoreRequest
+from ..models import Open, Restored
 
 router = APIRouter()
 
 
+class BackupRequest(BaseModel):
+    name: str | None = Field(default=None, max_length=40)
+    includes: list[str] | None = None
+    note: str | None = Field(default=None, max_length=300)
+
+
+class RestoreRequest(BaseModel):
+    confirm: bool = False
+    start_after: bool = False
+
+
+class KeepRequest(BaseModel):
+    keep: bool = True
+
+
+class OffsiteRequest(BaseModel):
+    # The folder for the second copies; empty turns them off.
+    directory: str = Field(default="", max_length=400)
+
+
+class BackupCopy(Open):
+    """A backup's second copy off the PC, as found on the drive just now."""
+
+    state: str = Field(description="ok, failed, unreachable, missing or none")
+    reason: str | None = None
+    path: str | None = None
+    checked_at: float | None = None
+
+
+class Backup(Open):
+    id: int
+    name: str
+    kind: str | None = Field(None, description="manual, scheduled or safety")
+    created_at: float | None = None
+    size_bytes: int | None = None
+    status: str | None = Field(None, description="ok (checked), unverified or failed")
+    note: str | None = None
+    includes: str | None = Field(None, description="Its top-level folders, comma-separated")
+    exists: bool | None = Field(None, description="Whether its file is still on disk")
+    copy_: BackupCopy | None = Field(None, alias="copy")
+    kept: bool | None = Field(None, description="Keep this backup: the clean-up never deletes it")
+    excludes: str | None = Field(None, description="Folders it left out, comma-separated")
+
+
+class Retention(Open):
+    daily: int
+    weekly: int
+    monthly: int
+
+
+class BackupList(Open):
+    backups: list[Backup] = Field(description="Newest first")
+    directory: str | None = None
+    retention: Retention | None = None
+
+
+class BackupMade(Open):
+    ok: bool
+    id: int | None = None
+    name: str
+    size_bytes: int | None = None
+    verified: bool | None = None
+    verification: dict[str, Any] | None = None
+    job_id: str | None = None
+
+
+class BackupKept(Open):
+    ok: bool
+    id: int
+    name: str
+    kept: bool
+
+
+class BackupSize(Open):
+    """What a manual or scheduled backup would hold, measured now."""
+
+    folders: list[dict[str, Any]] = Field(description="path, size_bytes, left_out")
+    excluded: list[dict[str, Any]] = Field(description="path, exists, size_bytes, in_backup")
+    suggested: list[dict[str, Any]] = Field(description="Map tile folders: path, name, size_bytes")
+    total_bytes: int
+    free_bytes: int
+
+
+class BackupCheck(Open):
+    """Opening the archive and checking it now. ``reason`` says why it failed."""
+
+    ok: bool
+    reason: str | None = None
+    entries: int | None = None
+    size_bytes: int | None = None
+    checks: list[str] = []
+
+
+class BackupDeleted(Open):
+    ok: bool
+    deleted: str
+
+
+class Offsite(Open):
+    directory: str = Field(description="Where second copies go; empty when they're off")
+    unavailable: str | None = Field(None, description="Why that folder can't be reached now")
+    subfolder: str | None = None
+
+
+class OffsiteSaved(Open):
+    ok: bool
+    directory: str
+
+
+class BackupCopied(Open):
+    ok: bool
+    copy_: BackupCopy = Field(alias="copy")
+
+
 @router.get("/backups", response_model=BackupList)
-async def list_backups(
-    principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)
-):
+async def list_backups(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     return {
         "backups": ctx.backups.list_backups(),
         "directory": str(ctx.config.backup_dir),
@@ -56,11 +157,8 @@ async def list_backups(
 
 @router.post("/backups", response_model=BackupMade)
 async def create_backup(
-    payload: BackupRequest,
-    request: Request,
-    principal: Principal = Depends(require(BACKUPS_CREATE)),
-    ctx=Depends(get_server),
-):
+    payload: BackupRequest, request: Request, principal: CanCreateBackups, ctx: Server
+) -> dict[str, Any]:
     with audit_failure(ctx, request, "backup_create"):
         result = await ctx.backups.create(
             name=payload.name, includes=payload.includes, user=principal.user, note=payload.note
@@ -69,9 +167,7 @@ async def create_backup(
 
 
 @router.get("/backups/size", response_model=BackupSize)
-async def backup_size(
-    principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)
-):
+async def backup_size(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     """How big a backup would be now, folder by folder, with what is left
     out and the map tile folders that could be. Walks the world, so it runs
     in a worker thread."""
@@ -81,12 +177,8 @@ async def backup_size(
 
 @router.post("/backups/{backup_id}/keep", response_model=BackupKept)
 async def keep_backup(
-    backup_id: int,
-    payload: KeepRequest,
-    request: Request,
-    principal: Principal = Depends(require(BACKUPS_DELETE)),
-    ctx=Depends(get_server),
-):
+    backup_id: int, payload: KeepRequest, request: Request, principal: CanDeleteBackups, ctx: Server
+) -> dict[str, Any]:
     """Keep this backup (or stop keeping it): the clean-up never deletes a
     kept one. Needs the right to delete backups, as it decides what goes."""
     with respond_as(404):
@@ -96,19 +188,15 @@ async def keep_backup(
 
 
 @router.get("/backups/{backup_id}/verify", response_model=BackupCheck)
-async def verify_backup(
-    backup_id: int, principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)
-):
+async def verify_backup(backup_id: int, principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     with respond_as(404):
         return ctx.backups.verify(backup_id)
 
 
 @router.get("/backups/{backup_id}/download")
 async def download_backup(
-    backup_id: int,
-    principal: Principal = Depends(require(BACKUPS_DOWNLOAD)),
-    ctx=Depends(get_server),
-):
+    backup_id: int, principal: CanDownloadBackups, ctx: Server
+) -> FileResponse:
     with respond_as(404):
         path = ctx.backups.path_for_download(backup_id)
     return FileResponse(path, media_type="application/zip", filename=path.name)
@@ -119,9 +207,9 @@ async def restore_backup(
     backup_id: int,
     payload: RestoreRequest,
     request: Request,
-    principal: Principal = Depends(require(BACKUPS_RESTORE)),
-    ctx=Depends(get_server),
-):
+    principal: CanRestoreBackups,
+    ctx: Server,
+) -> dict[str, Any]:
     if not payload.confirm:
         with respond_as(404):
             target = ctx.backups.get(backup_id)
@@ -149,20 +237,15 @@ async def restore_backup(
 
 @router.delete("/backups/{backup_id}", response_model=BackupDeleted)
 async def delete_backup(
-    backup_id: int,
-    request: Request,
-    principal: Principal = Depends(require(BACKUPS_DELETE)),
-    ctx=Depends(get_server),
-):
+    backup_id: int, request: Request, principal: CanDeleteBackups, ctx: Server
+) -> dict[str, Any]:
     with respond_as(404):
         result = await ctx.backups.delete(backup_id, user=principal.user)
     return {"ok": True, **result}
 
 
 @router.get("/backups/offsite", response_model=Offsite)
-async def offsite_status(
-    principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)
-):
+async def offsite_status(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     """Where second copies go, and whether that folder can be reached now."""
     root = ctx.backups.offsite_root
     return {
@@ -174,11 +257,8 @@ async def offsite_status(
 
 @router.put("/backups/offsite", response_model=OffsiteSaved)
 async def set_offsite(
-    payload: OffsiteRequest,
-    request: Request,
-    principal: Principal = Depends(require(PC_SETTINGS)),
-    ctx=Depends(get_server),
-):
+    payload: OffsiteRequest, request: Request, principal: CanChangePcSettings, ctx: Server
+) -> dict[str, Any]:
     """Choose (or clear) the folder for second copies. Existing backups are
     not copied by this; new ones are, and any one can be copied from the list."""
     value = ""
@@ -205,11 +285,8 @@ async def set_offsite(
 
 @router.post("/backups/{backup_id}/copy", response_model=BackupCopied)
 async def copy_backup(
-    backup_id: int,
-    request: Request,
-    principal: Principal = Depends(require(BACKUPS_CREATE)),
-    ctx=Depends(get_server),
-):
+    backup_id: int, request: Request, principal: CanCreateBackups, ctx: Server
+) -> dict[str, Any]:
     """Copy one backup off the PC now (again, if the last try failed)."""
     with audit_failure(ctx, request, "backup_copy", target=str(backup_id)):
         result = await ctx.backups.copy_again(backup_id, user=principal.user)

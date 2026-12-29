@@ -3,32 +3,43 @@ their real progress."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from typing import Any
 
-from ...security.auth import Principal
+from fastapi import APIRouter, HTTPException, Request
+
 from ...security.permissions import (
     BACKUPS_RESTORE,
-    SERVER_VIEW,
     can_see_server,
     check,
     check_server,
-    require,
 )
-from ..deps import audit, get_core
+from ..deps import CanRestoreBackups, CanViewServer, Core, audit
 from ..errors import audit_failure
-from ..responses import Job, JobList, JobUndone
+from ..models import Job, Open, SafetyBackup, Undo
 
 router = APIRouter()
 
 
+class JobList(Open):
+    jobs: list[Job]
+
+
+class JobUndone(Open):
+    ok: bool
+    restored: str
+    safety_backup: SafetyBackup | None = None
+    undo: Undo | None = None
+    job_id: str | None = None
+
+
 @router.get("/jobs", response_model=JobList)
 async def list_jobs(
+    principal: CanViewServer,
+    core: Core,
     server_id: str | None = None,
     running: bool = False,
     limit: int = 50,
-    principal: Principal = Depends(require(SERVER_VIEW)),
-    core=Depends(get_core),
-):
+) -> dict[str, Any]:
     """Recent jobs, newest first; every server's unless one is named."""
     if server_id is not None and server_id not in core.servers:
         raise HTTPException(status_code=404, detail=f"There is no server with the id '{server_id}'")
@@ -39,9 +50,7 @@ async def list_jobs(
 
 
 @router.get("/jobs/{job_id}", response_model=Job)
-async def get_job(
-    job_id: str, principal: Principal = Depends(require(SERVER_VIEW)), core=Depends(get_core)
-):
+async def get_job(job_id: str, principal: CanViewServer, core: Core) -> dict[str, Any]:
     job = core.jobs.get(job_id)
     check_server(principal, job.server_id)
     return job.to_dict()
@@ -49,11 +58,8 @@ async def get_job(
 
 @router.post("/jobs/{job_id}/undo", response_model=JobUndone, deprecated=True)
 async def undo_job(
-    job_id: str,
-    request: Request,
-    principal: Principal = Depends(require(BACKUPS_RESTORE)),
-    core=Depends(get_core),
-):
+    job_id: str, request: Request, principal: CanRestoreBackups, core: Core
+) -> dict[str, Any]:
     """Undo a finished change while it is still the server's newest one.
     Replaced by ``POST /api/servers/{id}/changes/undo``, which goes on back
     one change at a time."""

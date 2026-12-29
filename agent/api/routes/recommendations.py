@@ -4,29 +4,36 @@ from rules over measured data (agent/recommendations.py)."""
 from __future__ import annotations
 
 import asyncio
+from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel
 
 from ... import recommendations, suggestions
-from ...security.auth import Principal
-from ...security.permissions import SERVER_VIEW, SETTINGS_SERVER, require
-from ..deps import audit, get_server
-from ..responses import Recommendations
-from .models import RecommendationActionRequest
+from ...core import ServerContext
+from ..deps import CanChangeServerSettings, CanViewServer, Server, audit
+from ..models import Open
 
 router = APIRouter()
 
 
-async def _found(ctx) -> list[recommendations.Recommendation]:
+class RecommendationActionRequest(BaseModel):
+    action: Literal["dismiss", "snooze", "restore"]
+
+
+class Recommendations(Open):
+    recommendations: list[dict[str, Any]]
+    hidden: list[dict[str, Any]] = []
+
+
+async def _found(ctx: ServerContext) -> list[recommendations.Recommendation]:
     # Reads the mods folder, the database and the disk, so off the event loop.
     facts = await asyncio.to_thread(recommendations.gather, ctx, suggestions.kept(ctx))
     return recommendations.evaluate(facts)
 
 
 @router.get("/recommendations", response_model=Recommendations)
-async def list_recommendations(
-    principal: Principal = Depends(require(SERVER_VIEW)), ctx=Depends(get_server)
-):
+async def list_recommendations(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     return recommendations.visible(ctx.db, await _found(ctx))
 
 
@@ -35,9 +42,9 @@ async def act_on_recommendation(
     rec_id: str,
     payload: RecommendationActionRequest,
     request: Request,
-    principal: Principal = Depends(require(SETTINGS_SERVER)),
-    ctx=Depends(get_server),
-):
+    principal: CanChangeServerSettings,
+    ctx: Server,
+) -> dict[str, Any]:
     try:
         recommendations.act(ctx.db, await _found(ctx), rec_id, payload.action)
     except LookupError as exc:

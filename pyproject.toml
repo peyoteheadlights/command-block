@@ -98,7 +98,6 @@ extend-immutable-calls = [
     "fastapi.Query",
     "fastapi.Body",
     "fastapi.Header",
-    "agent.security.permissions.require",
 ]
 
 # House rule: Command Block never runs programs on the user's PC on its own.
@@ -153,6 +152,12 @@ module = [
 ]
 disable_error_code = ["attr-defined"]
 
+[[tool.mypy.overrides]]
+# Every function in the API says what it takes and returns.
+module = ["agent.api.*"]
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+
 # ---------------------------------------------------------------- import-linter
 # Folder rules, checked in CI with `lint-imports`.
 [tool.importlinter]
@@ -194,9 +199,3 @@ name = "Only agent/main.py loads the API: calls go from the API to the server lo
 type = "protected"
 protected_modules = ["agent.api"]
 allowed_importers = ["agent.main"]
-ignore_imports = [
-    # Known exception from before this rule: require() needs the sign-in check.
-    # Move it to agent/api/deps.py when the routes' signatures are next
-    # changed, then delete the line. Never add one.
-    "agent.security.permissions -> agent.api.deps",
-]

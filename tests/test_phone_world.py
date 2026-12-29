@@ -1,6 +1,6 @@
 """The routes the phone apps' Backups, Restore world, Schedules and
 Performance screens call, answered in the shapes their typed models
-promise (agent/api/responses.py, mobile/api-routes.txt)."""
+promise (agent/api/routes/, mobile/api-routes.txt)."""
 
 from __future__ import annotations
 

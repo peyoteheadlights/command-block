@@ -11,27 +11,86 @@ is turned on. A push only wakes the phone; the words come from here
 from __future__ import annotations
 
 import asyncio
-from typing import Literal
+from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request
+from pydantic import BaseModel, Field, model_validator
 
+from ...core import AgentCore
 from ...notifications import apns, fcm
 from ...security.auth import Principal
-from ...security.permissions import ACCOUNT, SERVER_VIEW, can_see_server, may_get_alert, require
-from ..deps import audit, get_core
-from ..responses import AlertsRead, AppAlerts, AppPhone, DeviceAlerts
-from .models import AlertsReadRequest, AppPhoneRequest, DeviceAlertsRequest
+from ...security.permissions import can_see_server, may_get_alert
+from ..deps import CanUseAccount, CanViewServer, Core, audit
+from ..models import Open
 
 router = APIRouter()
 
 
+class AlertsReadRequest(BaseModel):
+    up_to: int = Field(ge=0)
+
+
+class AppPhoneRequest(BaseModel):
+    # The phone's address on Google's push service (FCM), or on Apple's
+    # (APNs: hex, as it goes in the address the agent sends to).
+    token: str = Field(min_length=20, max_length=4096, pattern=r"^[A-Za-z0-9_:\-]+$")
+    platform: Literal["android", "ios"]
+    label: str = Field(default="", max_length=80)
+
+    @model_validator(mode="after")
+    def _apple_address(self) -> AppPhoneRequest:
+        if self.platform == "ios" and not all(c in "0123456789abcdefABCDEF" for c in self.token):
+            raise ValueError("An iPhone's push address is hex.")
+        return self
+
+
+class DeviceAlertsRequest(BaseModel):
+    own: bool
+    events: list[str] = Field(default_factory=list, max_length=100)
+
+
+class AppAlert(Open):
+    id: int
+    ts: float
+    server_id: str | None = None
+    event: str
+    level: str = Field("info", description="info, success, warn or error")
+    title: str
+    body: str
+    page: str = Field(description="The page in the apps the alert opens")
+    url: str = Field(description="Its link, like /#survival/crashes")
+
+
+class AppAlerts(Open):
+    alerts: list[AppAlert]
+    latest: int = Field(description="Ask with after=latest next time")
+    more: bool = Field(False, description="More alerts are waiting after latest")
+    enabled: bool = Field(description="Always false: browser alerts were removed")
+    read_up_to: int = Field(0, description="This account has read every alert up to this id")
+
+
+class AlertsRead(Open):
+    read_up_to: int
+
+
+class AppPhone(Open):
+    configured: bool = Field(description="Whether this PC has a Firebase key to send with")
+    registered: bool = Field(description="Whether this sign-in has a push address")
+    phone: dict[str, Any] | None = None
+
+
+class DeviceAlerts(Open):
+    own: bool = Field(description="Whether this device chose its own alerts (else the shared list)")
+    events: dict[str, bool] = Field(description="Each alert, and whether this device gets it")
+
+
 @router.get("/alerts", response_model=AppAlerts)
 async def alerts(
+    principal: CanViewServer,
+    core: Core,
     after: int | None = Query(None, ge=0, description="Only alerts newer than this id"),
     limit: int = Query(50, ge=1, le=200),
-    principal: Principal = Depends(require(SERVER_VIEW)),
-    core=Depends(get_core),
-):
+) -> dict[str, Any]:
     """Alerts newer than ``after``, oldest first.
 
     A helper sees only the servers they may use; alerts about the PC itself
@@ -71,16 +130,14 @@ async def alerts(
 
 @router.post("/alerts/read", response_model=AlertsRead)
 async def mark_alerts_read(
-    payload: AlertsReadRequest,
-    principal: Principal = Depends(require(ACCOUNT)),
-    core=Depends(get_core),
-):
+    payload: AlertsReadRequest, principal: CanUseAccount, core: Core
+) -> dict[str, Any]:
     """This account has read every alert up to ``up_to`` (never past the newest)."""
     newest = core.notifier.newest_alert()
     return {"read_up_to": core.auth.mark_alerts_read(principal.user, min(payload.up_to, newest))}
 
 
-async def _phone_state(core, principal: Principal, platform: str = "android") -> dict:
+async def _phone_state(core: AgentCore, principal: Principal, platform: str = "android") -> dict:
     row = fcm.of_session(core.db, principal.token_hash) if principal.token_hash else None
     service = apns if (row["platform"] if row else platform) == "ios" else fcm
     return {
@@ -92,10 +149,10 @@ async def _phone_state(core, principal: Principal, platform: str = "android") ->
 
 @router.get("/app/phone", response_model=AppPhone)
 async def phone(
+    principal: CanUseAccount,
+    core: Core,
     platform: Literal["android", "ios"] = Query("android", description="Which push service"),
-    principal: Principal = Depends(require(ACCOUNT)),
-    core=Depends(get_core),
-):
+) -> dict[str, Any]:
     """Whether this PC can send lock-screen alerts to this kind of phone,
     and whether this phone's sign-in has a push address registered."""
     return await _phone_state(core, principal, platform)
@@ -103,11 +160,8 @@ async def phone(
 
 @router.put("/app/phone", response_model=AppPhone)
 async def register_phone(
-    payload: AppPhoneRequest,
-    request: Request,
-    principal: Principal = Depends(require(ACCOUNT)),
-    core=Depends(get_core),
-):
+    payload: AppPhoneRequest, request: Request, principal: CanUseAccount, core: Core
+) -> dict[str, Any]:
     """Remember this phone's push address for this sign-in. It is forgotten
     when the sign-in ends, however it ends."""
     if not principal.token_hash:
@@ -131,16 +185,14 @@ async def register_phone(
 
 
 @router.delete("/app/phone", response_model=AppPhone)
-async def forget_phone(
-    request: Request, principal: Principal = Depends(require(ACCOUNT)), core=Depends(get_core)
-):
+async def forget_phone(request: Request, principal: CanUseAccount, core: Core) -> dict[str, Any]:
     """Stop lock-screen alerts to this phone (the app's switch turned off)."""
     if principal.token_hash and fcm.forget_session(core.db, principal.token_hash):
         audit(core, request, "app_phone_forgotten")
     return await _phone_state(core, principal)
 
 
-def _device_alerts(core, principal: Principal) -> dict:
+def _device_alerts(core: AgentCore, principal: Principal) -> dict:
     shared = core.config.notifications.events
     chosen = core.notifier.device_list(principal.token_hash)
     return {
@@ -152,17 +204,15 @@ def _device_alerts(core, principal: Principal) -> dict:
 
 
 @router.get("/account/alerts", response_model=DeviceAlerts)
-async def device_alerts(principal: Principal = Depends(require(ACCOUNT)), core=Depends(get_core)):
+async def device_alerts(principal: CanUseAccount, core: Core) -> dict[str, Any]:
     """The alerts this device gets: the shared list, or its own choice."""
     return _device_alerts(core, principal)
 
 
 @router.put("/account/alerts", response_model=DeviceAlerts)
 async def choose_device_alerts(
-    payload: DeviceAlertsRequest,
-    principal: Principal = Depends(require(ACCOUNT)),
-    core=Depends(get_core),
-):
+    payload: DeviceAlertsRequest, principal: CanUseAccount, core: Core
+) -> dict[str, Any]:
     """Follow the shared list again (own false), or pick this device's own."""
     if not principal.token_hash:
         raise HTTPException(status_code=400, detail="Sign in on the device to choose its alerts.")

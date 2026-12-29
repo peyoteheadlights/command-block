@@ -7,8 +7,9 @@ the right status code, so route code does not repeat try/except blocks.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Coroutine, Iterator
 from contextlib import contextmanager
+from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
@@ -29,7 +30,7 @@ from ..colors import ColorError
 from ..config import ConfigError
 from ..configfiles import ConfigFileError, FileChanged
 from ..consolefriends import ConsoleFriendsError
-from ..core import UnknownServer
+from ..core import AgentCore, ServerContext, UnknownServer
 from ..crossplay import CrossplayError
 from ..ddns import DdnsError
 from ..discord.links import LinkError
@@ -171,7 +172,10 @@ async def _validation_handler(request: Request, exc: Exception) -> JSONResponse:
     return error_response(request, 422, {"detail": jsonable_encoder(exc.errors())})
 
 
-def _status_handler(status: int):
+Handler = Callable[[Request, Exception], Coroutine[Any, Any, JSONResponse]]
+
+
+def _status_handler(status: int) -> Handler:
     async def handler(request: Request, exc: Exception) -> JSONResponse:
         return error_response(request, status, {"detail": str(exc)})
 
@@ -190,7 +194,7 @@ async def _form_handler(request: Request, exc: Exception) -> JSONResponse:
     return error_response(request, 400, {"detail": str(exc), "problems": exc.problems})
 
 
-def _file_handler(status: int):
+def _file_handler(status: int) -> Handler:
     """A settings file that was refused: the line it is about, when known."""
 
     async def handler(request: Request, exc: Exception) -> JSONResponse:
@@ -225,7 +229,11 @@ def respond_as(status: int) -> Iterator[None]:
 
 @contextmanager
 def audit_failure(
-    owner, request: Request, action: str, target: str | None = None, result: str = "failed"
+    owner: AgentCore | ServerContext,
+    request: Request,
+    action: str,
+    target: str | None = None,
+    result: str = "failed",
 ) -> Iterator[None]:
     """Record a domain error raised inside the block in the audit log, then
     let it propagate to its handler."""

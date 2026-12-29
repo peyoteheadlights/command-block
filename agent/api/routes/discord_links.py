@@ -4,18 +4,31 @@ takes the Players permission (players.manage)."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from typing import Any, Literal
 
-from ...security.auth import Principal
-from ...security.permissions import PLAYERS_MANAGE, require
-from ..deps import audit, get_server
-from ..responses import DiscordLinks
-from .models import DiscordLinkAnswer
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from ...core import ServerContext
+from ..deps import CanManagePlayers, Server, audit
+from ..models import Open
 
 router = APIRouter(prefix="/discord-links")
 
 
-def links_of(ctx) -> dict:
+class DiscordLinkAnswer(BaseModel):
+    answer: Literal["approve", "refuse"]
+    uuid: str | None = Field(None, max_length=64)
+
+
+class DiscordLinks(Open):
+    links: list[dict[str, Any]]
+    requests: list[dict[str, Any]] = Field(description="Bedrock players waiting for approval")
+    players: list[dict[str, Any]] = Field(description="Recent players to pick from: name and uuid")
+    reads_chat: bool
+
+
+def links_of(ctx: ServerContext) -> dict:
     from ...levels import all_xp, standing
 
     links = ctx.core.links
@@ -37,19 +50,14 @@ def links_of(ctx) -> dict:
 
 
 @router.get("", response_model=DiscordLinks)
-async def list_links(
-    principal: Principal = Depends(require(PLAYERS_MANAGE)), ctx=Depends(get_server)
-):
+async def list_links(principal: CanManagePlayers, ctx: Server) -> dict[str, Any]:
     return links_of(ctx)
 
 
 @router.delete("/{uuid}", response_model=DiscordLinks)
 async def remove_link(
-    uuid: str,
-    request: Request,
-    principal: Principal = Depends(require(PLAYERS_MANAGE)),
-    ctx=Depends(get_server),
-):
+    uuid: str, request: Request, principal: CanManagePlayers, ctx: Server
+) -> dict[str, Any]:
     found = next((r for r in ctx.core.links.of_server(ctx.server_id) if r["uuid"] == uuid), None)
     if found is None:
         raise HTTPException(status_code=404, detail="That account isn't linked here.")
@@ -63,9 +71,9 @@ async def answer_request(
     request_id: int,
     payload: DiscordLinkAnswer,
     request: Request,
-    principal: Principal = Depends(require(PLAYERS_MANAGE)),
-    ctx=Depends(get_server),
-):
+    principal: CanManagePlayers,
+    ctx: Server,
+) -> dict[str, Any]:
     links = ctx.core.links
     player = None
     if payload.answer == "approve":

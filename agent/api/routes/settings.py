@@ -4,28 +4,99 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Sequence
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from ... import serveruser
 from ...config import ConfigError
+from ...core import ServerContext
 from ...events import Event
 from ...minecraft.java import jvm_args_problem
 from ...mods import store
-from ...security.auth import Principal
-from ...security.permissions import PC_SETTINGS, require
-from ..deps import audit, get_core
-from ..responses import (
-    AlertHistory,
-    MaintenanceSet,
-    SeparateWindowsUser,
-    SettingsSaved,
-    SettingsView,
-    TestAlert,
-)
-from .models import MaintenanceRequest, SeparateWindowsUserRequest, SettingsRequest
+from ..deps import CanChangePcSettings, Core, audit
+from ..models import Open
 
 router = APIRouter()
+
+
+class SettingsRequest(BaseModel):
+    updates: dict[str, Any]
+
+
+class SeparateWindowsUserRequest(BaseModel):
+    on: bool
+
+
+class MaintenanceRequest(BaseModel):
+    enabled: bool
+
+
+class AlertRow(Open):
+    id: int
+    ts: float
+    channel: str
+    event: str
+    status: str
+    detail: str | None = None
+
+
+class AlertHistory(Open):
+    history: list[AlertRow]
+
+
+class SettingsSecrets(Open):
+    discord_webhook_configured: bool
+    smtp_configured: bool
+    api_token_configured: bool
+
+
+class ModStorage(Open):
+    """The shared mod and plugin files (agent/mods/store.py), read from disk."""
+
+    files: int
+    on_disk: int = Field(description="Bytes the shared files really use")
+    saved: int = Field(description="Bytes more they'd use if each server had its own copy")
+
+
+class SettingsView(Open):
+    """The PC's settings, with passwords and links left out (they stay in .env)."""
+
+    config: dict[str, Any]
+    editable: list[str] = Field(description="Key prefixes PUT /settings accepts")
+    secrets: SettingsSecrets
+    mod_storage: ModStorage | None = None
+
+
+class SettingsSaved(Open):
+    ok: bool
+    applied: dict[str, Any]
+    rejected: dict[str, str] = Field(description="Each refused key with the reason")
+
+
+class SeparateWindowsUser(Open):
+    on: bool
+    ok: bool = Field(description="The account and its saved password both work")
+    problem: str | None = Field(
+        description="account, password or windows_only when ok is false, else null"
+    )
+    account: str
+    available: bool
+    restarting: list[str] = []
+
+
+class MaintenanceSet(Open):
+    ok: bool
+    maintenance: bool
+
+
+class TestAlert(Open):
+    channel: str
+    sent: bool
+
+
 log = logging.getLogger("msc.settings")
 
 
@@ -58,9 +129,7 @@ SETTABLE_PREFIXES = (
 
 
 @router.get("/settings", response_model=SettingsView)
-async def get_settings(
-    principal: Principal = Depends(require(PC_SETTINGS)), core=Depends(get_core)
-):
+async def get_settings(principal: CanChangePcSettings, core: Core) -> dict[str, Any]:
     """The PC's own settings, the owner's alone. A moderator's screens read
     each server's settings (/api/servers/{id}/settings) instead."""
     usage = await asyncio.to_thread(store.for_config(core.db, core.config).usage)
@@ -78,11 +147,8 @@ async def get_settings(
 
 @router.put("/settings", response_model=SettingsSaved)
 async def update_settings(
-    payload: SettingsRequest,
-    request: Request,
-    principal: Principal = Depends(require(PC_SETTINGS)),
-    core=Depends(get_core),
-):
+    payload: SettingsRequest, request: Request, principal: CanChangePcSettings, core: Core
+) -> dict[str, Any]:
     applied, rejected = {}, {}
     for key, value in payload.updates.items():
         if not any(key == p or key.startswith(p) for p in SETTABLE_PREFIXES):
@@ -126,9 +192,7 @@ _restarts: set[asyncio.Future] = set()
 
 
 @router.get("/settings/separate-windows-user", response_model=SeparateWindowsUser)
-async def separate_windows_user(
-    principal: Principal = Depends(require(PC_SETTINGS)), core=Depends(get_core)
-):
+async def separate_windows_user(principal: CanChangePcSettings, core: Core) -> dict[str, Any]:
     return await asyncio.to_thread(serveruser.status, core.config)
 
 
@@ -136,9 +200,9 @@ async def separate_windows_user(
 async def set_separate_windows_user(
     payload: SeparateWindowsUserRequest,
     request: Request,
-    principal: Principal = Depends(require(PC_SETTINGS)),
-    core=Depends(get_core),
-):
+    principal: CanChangePcSettings,
+    core: Core,
+) -> dict[str, Any]:
     """Called by the desktop app after the installer made (Turn on, Repair)
     the account, and before it removes it (Turn off). Running servers
     restart, so they run as the account the setting now names."""
@@ -157,7 +221,7 @@ async def set_separate_windows_user(
         ) from exc
     audit(core, request, "separate_windows_user", detail="on" if payload.on else "off")
 
-    async def switch(ctx) -> None:
+    async def switch(ctx: ServerContext) -> None:
         # Restart first: a server's folder access is only taken away once
         # it runs as the owner again, never while it's writing its world.
         if ctx.server.running:
@@ -205,7 +269,7 @@ async def set_separate_windows_user(
     return {**await asyncio.to_thread(serveruser.status, core.config), "restarting": restarting}
 
 
-def _log_failures(servers, results) -> list[str]:
+def _log_failures(servers: Sequence[ServerContext], results: Sequence[object]) -> list[str]:
     failed = []
     for ctx, result in zip(servers, results, strict=True):
         if isinstance(result, BaseException):
@@ -216,11 +280,8 @@ def _log_failures(servers, results) -> list[str]:
 
 @router.post("/maintenance", response_model=MaintenanceSet)
 async def set_maintenance(
-    payload: MaintenanceRequest,
-    request: Request,
-    principal: Principal = Depends(require(PC_SETTINGS)),
-    core=Depends(get_core),
-):
+    payload: MaintenanceRequest, request: Request, principal: CanChangePcSettings, core: Core
+) -> dict[str, Any]:
     result = core.set_maintenance(payload.enabled, user=principal.user)
     audit(core, request, "maintenance_mode", detail="on" if payload.enabled else "off")
     return {"ok": True, **result}
@@ -228,11 +289,8 @@ async def set_maintenance(
 
 @router.post("/notifications/test", response_model=TestAlert)
 async def test_notification(
-    channel: str,
-    request: Request,
-    principal: Principal = Depends(require(PC_SETTINGS)),
-    core=Depends(get_core),
-):
+    channel: str, request: Request, principal: CanChangePcSettings, core: Core
+) -> dict[str, Any]:
     try:
         result = await core.notifier.test(channel)
     except ValueError as exc:
@@ -243,6 +301,6 @@ async def test_notification(
 
 @router.get("/notifications/history", response_model=AlertHistory)
 async def notification_history(
-    limit: int = 50, principal: Principal = Depends(require(PC_SETTINGS)), core=Depends(get_core)
-):
+    principal: CanChangePcSettings, core: Core, limit: int = 50
+) -> dict[str, Any]:
     return {"history": core.notifier.history(max(1, min(limit, 200)))}

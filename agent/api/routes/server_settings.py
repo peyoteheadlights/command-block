@@ -3,26 +3,138 @@ overrides of the crash-handling, backup and mod settings."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from ... import colors, memory
-from ...config import SERVER_OVERRIDES, ConfigError
+from ...config import SERVER_OVERRIDES, Config, ConfigError, ServerConfig
+from ...core import ServerContext
 from ...events import Event
 from ...minecraft import cpu, java
-from ...security.auth import Principal
-from ...security.permissions import SETTINGS_SERVER, SETTINGS_VIEW, require
-from ..deps import audit, get_server
-from ..responses import (
-    ColorSaved,
-    MemoryOverview,
-    MemorySaved,
-    ServerGroupSaved,
-    ServerSettings,
-    ServerSettingsSaved,
-)
-from .models import MemoryRequest, ServerColorRequest, ServerGroupRequest, ServerSettingsRequest
+from ..deps import CanChangeServerSettings, CanViewSettings, Server, audit
+from ..models import Open, PaletteColor
 
 router = APIRouter()
+
+
+class ServerSettingsRequest(BaseModel):
+    updates: dict[str, Any]
+
+
+class ServerGroupRequest(BaseModel):
+    group: str = Field(max_length=40, description="The heading it goes under; empty: none")
+
+
+class ServerColorRequest(BaseModel):
+    color: str = Field(max_length=16, description='A palette id such as "teal", or "#RRGGBB"')
+
+
+class MemoryRequest(BaseModel):
+    memory_mb: int = Field(ge=512, le=1024 * 1024)
+
+
+class ServerGroupSaved(Open):
+    ok: bool
+    group: str
+
+
+class CpuStatus(Open):
+    configured: list[int] | None = Field(None, description="null: every core")
+    applied: list[int] | None = Field(
+        None, description="Read from the running server; null when unknown"
+    )
+    applied_reason: str | None = None
+    problems: list[str] = []
+
+
+class CpuOther(Open):
+    id: str
+    name: str
+    cores: list[int] = []
+
+
+class CpuOverview(Open):
+    logical_cores: int | None = None
+    supported: bool
+    unsupported_reason: str | None = None
+    others: list[CpuOther] = []
+    status: CpuStatus
+
+
+class SleepStatus(Open):
+    enabled: bool
+    minutes: int
+    players_online: int | None = None
+    stops_in: float | None = None
+    list_answered: bool | None = None
+
+
+class ServerSettings(Open):
+    """One server's own settings: name and launch settings under "server",
+    then its crash, backup and mod settings with its overrides applied."""
+
+    server_id: str
+    server: dict[str, Any]
+    color: str | None = None
+    palette: list[PaletteColor]
+    monitor: dict[str, Any]
+    backups: dict[str, Any]
+    mods: dict[str, Any]
+    overrides: dict[str, Any]
+    editable: list[str]
+    cpu: CpuOverview
+    sleep: SleepStatus | None = None
+
+
+class CpuApplied(Open):
+    ok: bool
+    applied: list[int] | None = Field(None, description="Read back from the running server")
+    reason: str | None = None
+
+
+class ServerSettingsSaved(Open):
+    ok: bool
+    applied: dict[str, Any]
+    rejected: dict[str, str] = Field(
+        description="Each refused key with the reason, said to the person"
+    )
+    cpu_cores: CpuApplied | None = Field(None, description="Only when the server is running")
+
+
+class ColorSaved(Open):
+    ok: bool
+    color: str
+
+
+class MemoryServer(Open):
+    id: str
+    name: str
+    limit_mb: int | None = Field(None, description="null: no -Xmx set")
+    running: bool
+    this: bool
+
+
+class MemoryOverview(Open):
+    """The memory slider: bounded by the PC's measured memory."""
+
+    total_mb: int | None = Field(None, description="null when it couldn't be measured")
+    limit_mb: int | None = None
+    jvm_args: list[str]
+    takes_memory_limit: bool
+    min_mb: int
+    max_mb: int | None = None
+    step_mb: int
+    together_mb: int
+    servers: list[MemoryServer]
+    over: bool
+    running: bool
+
+
+class MemorySaved(MemoryOverview):
+    ok: bool
+
 
 SERVER_SETTABLE = (
     "server.name",
@@ -55,9 +167,7 @@ SERVER_SETTABLE = (
 
 
 @router.get("/settings", response_model=ServerSettings)
-async def get_server_settings(
-    principal: Principal = Depends(require(SETTINGS_VIEW)), ctx=Depends(get_server)
-):
+async def get_server_settings(principal: CanViewSettings, ctx: Server) -> dict[str, Any]:
     return {
         "server_id": ctx.server_id,
         "server": ctx.config.server.to_dict(),
@@ -75,7 +185,7 @@ async def get_server_settings(
     }
 
 
-def _cpu_overview(ctx) -> dict:
+def _cpu_overview(ctx: ServerContext) -> dict:
     """What the CPU core picker needs: this PC's cores, whether limits work
     here, and which cores every other server is set to use."""
     supported, why = cpu.supported()
@@ -101,9 +211,9 @@ def _cpu_overview(ctx) -> dict:
 async def update_server_settings(  # noqa: C901
     payload: ServerSettingsRequest,
     request: Request,
-    principal: Principal = Depends(require(SETTINGS_SERVER)),
-    ctx=Depends(get_server),
-):
+    principal: CanChangeServerSettings,
+    ctx: Server,
+) -> dict[str, Any]:
     applied, rejected = {}, {}
     for key, value in payload.updates.items():
         if not any(key == p or key.startswith(p) for p in SERVER_SETTABLE):
@@ -200,7 +310,7 @@ async def update_server_settings(  # noqa: C901
     return result
 
 
-def _join_limits(value) -> dict | None:
+def _join_limits(value: Any) -> dict | None:
     from ...joinguard import LIMIT_KEYS
 
     if not isinstance(value, dict) or not set(value) <= set(LIMIT_KEYS):
@@ -212,7 +322,7 @@ def _join_limits(value) -> dict | None:
     return found if all(1 <= v <= 10000 for v in found.values()) else None
 
 
-def _where(ctx, key: str):
+def _where(ctx: ServerContext, key: str) -> Config | ServerConfig:
     """Where a setting is saved. With one server, its crash, backup and mod
     settings stay the app-wide ones (unless it already has its own), so a
     config.yaml with a single server: block keeps its shape."""
@@ -225,11 +335,8 @@ def _where(ctx, key: str):
 
 @router.put("/color", response_model=ColorSaved)
 async def set_color(
-    payload: ServerColorRequest,
-    request: Request,
-    principal: Principal = Depends(require(SETTINGS_SERVER)),
-    ctx=Depends(get_server),
-):
+    payload: ServerColorRequest, request: Request, principal: CanChangeServerSettings, ctx: Server
+) -> dict[str, Any]:
     """Set this server's color: a palette color or the person's own hex."""
     color = colors.normalise(payload.color)
     ctx.core.db.set_server_color(ctx.server_id, color)
@@ -240,11 +347,8 @@ async def set_color(
 
 @router.put("/group", response_model=ServerGroupSaved)
 async def set_group(
-    payload: ServerGroupRequest,
-    request: Request,
-    principal: Principal = Depends(require(SETTINGS_SERVER)),
-    ctx=Depends(get_server),
-):
+    payload: ServerGroupRequest, request: Request, principal: CanChangeServerSettings, ctx: Server
+) -> dict[str, Any]:
     """The heading this server is under on All servers. Empty: no group."""
     group = " ".join(payload.group.split())  # one line, single spaces
     ctx.core.db.set_server_group(ctx.server_id, group)
@@ -255,7 +359,7 @@ async def set_group(
     return {"ok": True, "group": group}
 
 
-async def _announce_change(ctx, message: str) -> None:
+async def _announce_change(ctx: ServerContext, message: str) -> None:
     """Tells every open app to reload the server list (name, color)."""
     await ctx.bus.publish(
         Event(type="server_changed", message=message, data={"color": ctx.color, "name": ctx.name})
@@ -263,20 +367,15 @@ async def _announce_change(ctx, message: str) -> None:
 
 
 @router.get("/memory", response_model=MemoryOverview)
-async def get_memory(
-    principal: Principal = Depends(require(SETTINGS_VIEW)), ctx=Depends(get_server)
-):
+async def get_memory(principal: CanViewSettings, ctx: Server) -> dict[str, Any]:
     """The memory slider: the PC's measured total and this server's limit."""
     return memory.overview(ctx)
 
 
 @router.put("/memory", response_model=MemorySaved)
 async def set_memory(
-    payload: MemoryRequest,
-    request: Request,
-    principal: Principal = Depends(require(SETTINGS_SERVER)),
-    ctx=Depends(get_server),
-):
+    payload: MemoryRequest, request: Request, principal: CanChangeServerSettings, ctx: Server
+) -> dict[str, Any]:
     """Set the -Xmx limit, leaving every other launch flag as it is. Takes
     effect the next time the server starts."""
     mb = memory.check_limit(ctx, payload.memory_mb)

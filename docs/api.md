@@ -68,7 +68,7 @@ an estimate. A server runs one risky job at a time; a second gets 409.
 
 What a client (the desktop app or a phone app) needs to know about the app
 itself. Every one of these declares its answer's shape in `/api/openapi.json`
-(`agent/api/responses.py`).
+(the models sit beside the routes in `agent/api/routes/`).
 
 | Method | Path | Purpose |
 | --- | --- | --- |

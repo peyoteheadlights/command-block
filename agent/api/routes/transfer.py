@@ -12,36 +12,59 @@ import secrets
 import time
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 
 from ... import filebrowse, transfer
 from ...config import PROJECT_ROOT
-from ...security.auth import Principal
-from ...security.permissions import DATA_EXPORT, require
-from ..deps import audit, get_core
-from ..responses import ExportSizes, ExportStarted
-from .models import ExportRequest
+from ...jobs import JobHandle
+from ..deps import CanExportData, Core, audit
+from ..models import Open
 
 router = APIRouter()
+
+
+class ExportRequest(BaseModel):
+    worlds: bool = False
+    backups: bool = False
+    # Passwords and keys only go in encrypted, with this passphrase.
+    secrets: bool = False
+    passphrase: str | None = Field(default=None, max_length=256)
+    # A folder on the PC to save the file in (the phones' Export everything).
+    folder: str | None = Field(default=None, max_length=1024)
+
+
+class ExportServerSizes(Open):
+    id: str
+    name: str
+    files: int
+    worlds: int
+    backups: int
+
+
+class ExportSizes(Open):
+    servers: list[ExportServerSizes]
+
+
+class ExportStarted(Open):
+    ok: bool
+    job_id: str
+
+
 TOKEN_RE = re.compile(transfer.TOKEN_RE_TEXT)
 
 
 @router.get("/export", response_model=ExportSizes)
-async def export_sizes(
-    principal: Principal = Depends(require(DATA_EXPORT)), core=Depends(get_core)
-):
+async def export_sizes(principal: CanExportData, core: Core) -> dict[str, Any]:
     """How big each part would be, measured from disk, before choosing."""
     return await asyncio.to_thread(transfer.estimate, core)
 
 
 @router.post("/export", response_model=ExportStarted)
 async def start_export(
-    payload: ExportRequest,
-    request: Request,
-    principal: Principal = Depends(require(DATA_EXPORT)),
-    core=Depends(get_core),
-):
+    payload: ExportRequest, request: Request, principal: CanExportData, core: Core
+) -> dict[str, Any]:
     """Start writing the export file as a job. Its result has the token to
     download it with, or, with ``folder`` (picked with the PC folder picker),
     where on the PC it was saved: the phones never download it."""
@@ -76,7 +99,7 @@ async def start_export(
     else:
         target = exports / f"{token}.zip"
 
-    async def run(job) -> dict[str, Any]:
+    async def run(job: JobHandle) -> dict[str, Any]:
         if save_in is not None:
             # Left by an export the agent was stopped in the middle of.
             parts = save_in.glob("command-block-export-*.zip.*.part")
@@ -115,11 +138,8 @@ async def start_export(
 
 @router.get("/export/{token}")
 async def download_export(
-    token: str,
-    filename: str = "export.zip",
-    principal: Principal = Depends(require(DATA_EXPORT)),
-    core=Depends(get_core),
-):
+    token: str, principal: CanExportData, core: Core, filename: str = "export.zip"
+) -> FileResponse:
     path = transfer.folder(core.config) / f"{token}.zip"
     if not TOKEN_RE.match(token) or not path.is_file():
         raise HTTPException(status_code=404, detail="That file isn't there any more. Export again.")

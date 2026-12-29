@@ -121,8 +121,9 @@ apps filter by the server being looked at.
   start refusals on a port or folder another running server uses, and free
   port suggestions.
 - **Permissions** (`agent/security/permissions.py`): every route declares the
-  permission it needs with `Depends(require(...))`, and a test checks none is
-  missing. Today every signed-in user has every permission; helper accounts
+  permission it needs through the type of its `principal` parameter, such as
+  `CanViewServer` (`agent/api/deps.py`), and a test checks none is missing.
+  Today every signed-in user has every permission; helper accounts
   later only change `permissions_for`.
 - **Downloader** (`agent/downloads.py`): the one way anything is fetched.
   HTTPS only, an allow-list of official hosts re-checked on every redirect,
@@ -234,6 +235,7 @@ agent/
   worldundo.py         the "Restore world" timeline, over the existing backups
   checklist.py         the getting-started items, each from measured state
   api/                 deps.py, errors.py (domain error -> HTTP status), ws.py,
+                       models.py (answers more than one area uses),
                        routes/ (one router per area: server, console, players,
                        mods, backups, schedules, server_settings, gamesettings,
                        duplicate, modpacks, friends, chat, world (per server);

@@ -5,46 +5,131 @@ from __future__ import annotations
 
 import asyncio
 import re
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from ... import colors
 from ...config import PROJECT_ROOT, ConfigError
+from ...core import AgentCore, ServerContext
 from ...minecraft.state import ExitReason
 from ...ports import read_properties_port
 from ...security.auth import Principal
 from ...security.paths import PathSafetyError, check_server_folder
 from ...security.permissions import (
     SERVER_CONTROL,
-    SERVER_VIEW,
-    SERVERS_MANAGE,
-    SYSTEM_VIEW,
     can_see_server,
     on_server,
-    require,
 )
-from ..deps import audit, get_core
+from ..deps import CanManageServers, CanViewServer, CanViewSystem, Core, audit
 from ..errors import DOMAIN_ERRORS
-from ..responses import (
-    AllServersAction,
-    Ok,
-    PortSuggestion,
-    PowerStatus,
-    ServerAdded,
-    ServerList,
-    ServerRemoved,
-    StartupReport,
-)
-from .models import ServerAddRequest, ServerIdsRequest, ServerOrderRequest
+from ..models import Ok, Open, ServerRow
 
 router = APIRouter()
+
+
+class ServerAddRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    # The folder that already holds the Minecraft server. Checked by
+    # agent.security.paths.check_server_folder before anything is saved.
+    directory: str = Field(min_length=1, max_length=400)
+    # The server jar inside that folder. Empty: fabric-server-launch.jar or
+    # server.jar, whichever is there.
+    jar: str = Field(default="", max_length=180)
+    # What kind of server is in the folder. Empty: Fabric, as before
+    # server types existed.
+    type: str | None = Field(default=None, max_length=32)
+    id: str | None = Field(default=None, max_length=64)
+    # A palette id or "#RRGGBB". Empty: the next color no server uses.
+    color: str | None = Field(default=None, max_length=16)
+
+
+class ServerOrderRequest(BaseModel):
+    ids: list[str] = Field(max_length=500, description="Server ids, first to last")
+
+
+class ServerIdsRequest(BaseModel):
+    ids: list[str] | None = Field(
+        default=None, max_length=500, description="Only these servers; null: all of them"
+    )
+
+
+class AllServersResult(Open):
+    id: str
+    name: str
+    result: str = Field(description="started, already, stopped, stopping or failed")
+    detail: str | None = None
+
+
+class AllServersAction(Open):
+    servers: list[AllServersResult]
+
+
+class ServerList(Open):
+    servers: list[ServerRow]
+    default: str | None = None
+
+
+class ServerRemoved(Open):
+    """A server taken off the list. Nothing on disk was touched."""
+
+    ok: bool
+    removed: str
+    name: str
+    directory: str
+
+
+class ServerAdded(Open):
+    """A server folder already on the PC, now on the list. Nothing in it changed."""
+
+    ok: bool
+    server: ServerRow
+    warnings: list[str] = Field(
+        [], description="Said in the agent's own words: no port set, a shared port"
+    )
+
+
+class PowerStatus(Open):
+    supported: bool
+    enabled: bool
+    active: bool
+    running: list[str] = []
+    problem: str | None = None
+    battery: dict[str, Any] | None = None
+    lid: dict[str, Any] | None = None
+    still_sleeps: list[str] = []
+
+
+class StartupReport(Open):
+    """Read from Windows and the agent's startup log; nothing is guessed."""
+
+    supported: bool
+    verdict: str
+    registered: bool | None = None
+    points_to_current_app: bool | None = None
+    mechanism: str | None = None
+    problems: list[str] = []
+
+
+class PortUse(Open):
+    protocol: str
+    port: int
+    server_id: str
+
+
+class PortSuggestion(Open):
+    port: int | None = Field(None, description="null when no free port was found")
+    protocol: str
+    used: list[PortUse]
+
 
 # Tried in this order when the add-server form leaves the jar empty.
 DEFAULT_JARS = ("fabric-server-launch.jar", "server.jar")
 
 
 @router.get("/servers", response_model=ServerList)
-async def servers(principal: Principal = Depends(require(SERVER_VIEW)), core=Depends(get_core)):
+async def servers(principal: CanViewServer, core: Core) -> dict[str, Any]:
     """Every registered server with its measured state, players and uptime."""
     rows = []
     for row in _ordered(core):
@@ -60,7 +145,7 @@ async def servers(principal: Principal = Depends(require(SERVER_VIEW)), core=Dep
     }
 
 
-def _ordered(core) -> list[dict]:
+def _ordered(core: AgentCore) -> list[dict]:
     """Every server's summary in the owner's order; servers never moved
     keep the order they were added in, after the moved ones."""
     rows = [ctx.summary() for ctx in core.servers.values()]
@@ -69,11 +154,8 @@ def _ordered(core) -> list[dict]:
 
 @router.put("/servers/order", response_model=Ok)
 async def set_order(
-    payload: ServerOrderRequest,
-    request: Request,
-    principal: Principal = Depends(require(SERVERS_MANAGE)),
-    core=Depends(get_core),
-):
+    payload: ServerOrderRequest, request: Request, principal: CanManageServers, core: Core
+) -> dict[str, Any]:
     """The order of All servers, dragged by the owner. The same on every app."""
     ids = list(dict.fromkeys(payload.ids))
     unknown = [i for i in ids if i not in core.servers]
@@ -88,7 +170,7 @@ async def set_order(
     return {"ok": True}
 
 
-def _controlled(principal: Principal, core, ids: list[str] | None) -> list:
+def _controlled(principal: Principal, core: AgentCore, ids: list[str] | None) -> list:
     """The servers this account may start and stop, of the ones asked for
     (all of them when none are named), in the list's order."""
     chosen = [core.servers[r["id"]] for r in _ordered(core) if ids is None or r["id"] in ids]
@@ -97,11 +179,8 @@ def _controlled(principal: Principal, core, ids: list[str] | None) -> list:
 
 @router.post("/servers/start-all", response_model=AllServersAction)
 async def start_all(
-    payload: ServerIdsRequest,
-    request: Request,
-    principal: Principal = Depends(require(SERVER_VIEW)),
-    core=Depends(get_core),
-):
+    payload: ServerIdsRequest, request: Request, principal: CanViewServer, core: Core
+) -> dict[str, Any]:
     """Start every stopped server the account may start, one after another
     (each is only launched here; "Online" comes on the live feed later)."""
     results = []
@@ -123,16 +202,13 @@ async def start_all(
 
 @router.post("/servers/stop-all", response_model=AllServersAction)
 async def stop_all(
-    payload: ServerIdsRequest,
-    request: Request,
-    principal: Principal = Depends(require(SERVER_VIEW)),
-    core=Depends(get_core),
-):
+    payload: ServerIdsRequest, request: Request, principal: CanViewServer, core: Core
+) -> dict[str, Any]:
     """Stop every running server the account may stop, all at once, and
     wait for each to save and exit."""
     running = [ctx for ctx in _controlled(principal, core, payload.ids) if ctx.server.running]
 
-    async def stop(ctx) -> dict:
+    async def stop(ctx: ServerContext) -> dict:
         row = {"id": ctx.server_id, "name": ctx.name}
         try:
             await ctx.server.stop(actor=principal.user, reason=ExitReason.USER_STOP)
@@ -160,11 +236,8 @@ def _new_id(name: str, taken: list[str]) -> str:
 
 @router.post("/servers", response_model=ServerAdded)
 async def add_server(
-    payload: ServerAddRequest,
-    request: Request,
-    principal: Principal = Depends(require(SERVERS_MANAGE)),
-    core=Depends(get_core),
-):
+    payload: ServerAddRequest, request: Request, principal: CanManageServers, core: Core
+) -> dict[str, Any]:
     """Register an existing Minecraft server folder. Nothing in the folder is
     changed and Minecraft is not started."""
     color = None
@@ -245,11 +318,8 @@ async def add_server(
 
 @router.delete("/servers/{server_id}", response_model=ServerRemoved)
 async def remove_server(
-    server_id: str,
-    request: Request,
-    principal: Principal = Depends(require(SERVERS_MANAGE)),
-    core=Depends(get_core),
-):
+    server_id: str, request: Request, principal: CanManageServers, core: Core
+) -> dict[str, Any]:
     """Take a server off the list. Its folder, world and backups stay."""
     result = await core.remove_server(server_id, user=principal.user)
     return {"ok": True, **result}
@@ -257,10 +327,8 @@ async def remove_server(
 
 @router.get("/ports/suggest", response_model=PortSuggestion)
 async def suggest_port(
-    protocol: str = "tcp",
-    principal: Principal = Depends(require(SERVER_VIEW)),
-    core=Depends(get_core),
-):
+    principal: CanViewServer, core: Core, protocol: str = "tcp"
+) -> dict[str, Any]:
     if protocol not in ("tcp", "udp"):
         raise HTTPException(status_code=400, detail="Pick tcp or udp.")
     port = core.ports.suggest(protocol)
@@ -272,7 +340,7 @@ async def suggest_port(
 
 
 @router.get("/system/startup", response_model=StartupReport)
-async def windows_startup_test(principal: Principal = Depends(require(SYSTEM_VIEW))):
+async def windows_startup_test(principal: CanViewSystem) -> dict[str, Any]:
     """Test Windows Startup.
 
     Reads the registered scheduled task back from Windows, compares it with
@@ -291,7 +359,7 @@ async def windows_startup_test(principal: Principal = Depends(require(SYSTEM_VIE
 
 
 @router.get("/power", response_model=PowerStatus)
-async def power(principal: Principal = Depends(require(SYSTEM_VIEW)), core=Depends(get_core)):
+async def power(principal: CanViewSystem, core: Core) -> dict[str, Any]:
     """Whether the PC is being kept awake, and what can still make it sleep."""
     import asyncio
 
