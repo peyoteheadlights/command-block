@@ -155,7 +155,7 @@ async def test_a_restart_pressed_as_the_server_exits_brings_it_back(make_config,
     server = MinecraftServer(make_config(), EventBus())
     await server.start()
     assert await server.wait_online(timeout=20)
-    monkeypatch.setattr(process, "RESTART_GAP", 0)
+    monkeypatch.setattr(process, "RESTART_GAP", 0.3)
     stop = asyncio.create_task(server.stop())
     await asyncio.sleep(0)  # the stop is sent, and the server is still up
 
