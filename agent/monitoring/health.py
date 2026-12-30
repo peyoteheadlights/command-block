@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..minecraft.state import state_source
+
 Check = dict[str, Any]
 
 
@@ -48,7 +50,7 @@ def process(server) -> Check:
         state,
         "ONLINE",
         detail=f"State is {state}",
-        source=server._state_source(),
+        source=state_source(server.state, server.left_behind is not None),
     )
 
 

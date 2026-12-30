@@ -125,6 +125,7 @@ class ServerContext:
             *memory.start_warnings(self),
         ]
         self.server.before_launch = self._before_launch
+        self.server.restart_called_off = self._restart_called_off
         self.server.busy = self.busy
         self._update_task: asyncio.Task | None = None
         self._jar_scan_task: asyncio.Task | None = None
@@ -337,6 +338,14 @@ class ServerContext:
                 (self.server_id, since),
             )
         )
+
+    def _restart_called_off(self) -> None:
+        """The stop was part of a restart until now. The jar checks for its
+        start are no use, and the backup after a stop is due after all."""
+        self.jarscan.skip()
+        stopped = Event(type="server_stopped", message="", data={"reason": "user_stop"})
+        if self.backup_on_stop(stopped):
+            self._stop_backup = asyncio.create_task(self._backup_after_stop())
 
     async def _backup_after_stop(self) -> None:
         try:

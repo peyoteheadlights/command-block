@@ -206,7 +206,9 @@ async def stop_all(
 ) -> dict[str, Any]:
     """Stop every running server the account may stop, all at once, and
     wait for each to save and exit."""
-    running = [ctx for ctx in _controlled(principal, core, payload.ids) if ctx.server.running]
+    running = [
+        ctx for ctx in _controlled(principal, core, payload.ids) if ctx.server.up_or_restarting
+    ]
 
     async def stop(ctx: ServerContext) -> dict:
         row = {"id": ctx.server_id, "name": ctx.name}

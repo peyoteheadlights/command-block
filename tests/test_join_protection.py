@@ -31,7 +31,7 @@ from agent.joining.packets import PROXY_V2
 from agent.joining.rules import LOGIN_EVERY, Rules
 from agent.joining.server import proxy_addon
 from agent.main import create_app
-from agent.minecraft.state import ServerState
+from agent.minecraft.state import ServerState, StopFor
 from agent.security.auth import hash_password
 
 from .conftest import PASSWORD, build_multi_config
@@ -754,7 +754,7 @@ def test_start_when_someone_joins_wakes_a_slept_server_once(agent):
     settings(agent, **{"server.start_on_join": True})
     ctx = ctx_of(agent)
     public = ctx.core.ports.port_of(ctx).port
-    ctx.server.stopped_for_sleep = True  # as auto-sleep leaves it
+    ctx.server.stop_for = StopFor.SLEEP  # as auto-sleep leaves it
     wait_for(lambda: ctx.core.guard.status(ctx)["asleep"])
     status = asyncio.run(ping(public))
     assert status["description"]["text"] == "Asleep, join to start it"
@@ -780,7 +780,7 @@ def test_a_slept_server_that_wont_start_on_join_alerts_the_owner(agent, monkeypa
     settings(agent, **{"server.start_on_join": True})
     ctx = ctx_of(agent)
     public = ctx.core.ports.port_of(ctx).port
-    ctx.server.stopped_for_sleep = True
+    ctx.server.stop_for = StopFor.SLEEP
     wait_for(lambda: ctx.core.guard.status(ctx)["asleep"])
 
     async def broken(**kwargs):

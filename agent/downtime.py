@@ -133,12 +133,26 @@ async def stop_for_agent(core: AgentCore) -> list[str]:
     running = [
         ctx
         for ctx in core.servers.values()
-        if ctx.server.running and ctx.server.left_behind is None
+        if ctx.server.up_or_restarting and ctx.server.left_behind is None
     ]
     ids = [ctx.server_id for ctx in running]
     core.db.set_setting(RUNNING_KEY, ids)
     if not running:
         return ids
+
+    async def stop(ctx: ServerContext) -> None:
+        try:
+            await ctx.server.stop(actor="agent stopping", reason=ExitReason.USER_STOP)
+        except ServerError:
+            pass  # it stopped by itself meanwhile
+        except Exception:
+            log.exception("could not stop %s while the agent stopped", ctx.server_id)
+
+    # One between a restart's stop and its start has nobody to warn, and
+    # must not start again while the others are warned.
+    restarting = [ctx for ctx in running if not ctx.server.running]
+    await asyncio.gather(*(stop(ctx) for ctx in restarting))
+    running = [ctx for ctx in running if ctx not in restarting]
     # Unknown (None) counts as maybe someone: warn rather than guess.
     told = [ctx for ctx in running if ctx.players.online_count() != 0]
     for ctx in told:
@@ -152,15 +166,6 @@ async def stop_for_agent(core: AgentCore) -> list[str]:
             log.debug("could not warn players on %s", ctx.server_id, exc_info=True)
     if told:
         await asyncio.sleep(WARN_SECONDS)
-
-    async def stop(ctx: ServerContext) -> None:
-        try:
-            await ctx.server.stop(actor="agent stopping", reason=ExitReason.USER_STOP)
-        except ServerError:
-            pass  # it stopped by itself meanwhile
-        except Exception:
-            log.exception("could not stop %s while the agent stopped", ctx.server_id)
-
     await asyncio.gather(*(stop(ctx) for ctx in running))
     return ids
 

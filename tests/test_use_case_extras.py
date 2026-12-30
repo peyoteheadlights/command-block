@@ -15,7 +15,7 @@ import pytest
 from agent import bringin, downloads, duplicate, playerhours, seasons
 from agent.core import AgentCore
 from agent.jobs import RUNNING, SUCCEEDED
-from agent.minecraft.state import ExitReason
+from agent.minecraft.state import ExitReason, StopFor
 
 from .conftest import build_multi_config
 from .test_discord import fake  # noqa: F401
@@ -246,6 +246,24 @@ async def test_backup_on_stop_only_after_play_and_a_planned_stop(core):
     assert await wait_for(lambda: ctx._stop_backup is not None and ctx._stop_backup.done(), 20)
     assert [b["kind"] for b in ctx.backups.list_backups()] == ["scheduled"]
     assert not ctx.backup_on_stop(stopped()), "nobody played since that backup"
+
+
+async def test_a_restart_called_off_still_gets_its_backup(core, monkeypatch):
+    """The server stopped for a restart, which skips the backup after a stop,
+    and then stays off after all."""
+    ctx = core.servers["survival"]
+    ctx.config.set("backups.on_stop", True)
+    core.db.insert(
+        "player_sessions",
+        {"server_id": "survival", "username": "Sam", "joined_at": time.time(), "left_at": None},
+    )
+    skipped = []
+    monkeypatch.setattr(ctx.jarscan, "skip", lambda: skipped.append(True))
+    ctx.server.stop_for = StopFor.RESTART
+    await ctx.server.stop(actor="Alex")
+    assert skipped == [True]  # the jar checks for its start end too
+    assert await wait_for(lambda: ctx._stop_backup is not None and ctx._stop_backup.done(), 20)
+    assert [b["kind"] for b in ctx.backups.list_backups()] == ["scheduled"]
 
 
 # ---------------------------------------------------------------- command buttons

@@ -20,6 +20,41 @@ class ServerState(str, Enum):
     UNKNOWN = "UNKNOWN"
 
 
+# Where a server may go from each state. Staying in the same one is always
+# fine. verify_state() looks at the PC itself, so it isn't held to this.
+MOVES: dict[ServerState, set[ServerState]] = {
+    ServerState.UNKNOWN: {ServerState.STARTING, ServerState.OFFLINE},
+    ServerState.OFFLINE: {ServerState.STARTING},
+    ServerState.STARTING: {
+        ServerState.ONLINE,
+        ServerState.RESTARTING,
+        ServerState.STOPPING,
+        ServerState.OFFLINE,
+        ServerState.CRASHED,
+    },
+    ServerState.ONLINE: {
+        ServerState.RESTARTING,
+        ServerState.STOPPING,
+        ServerState.OFFLINE,
+        ServerState.CRASHED,
+    },
+    ServerState.RESTARTING: {ServerState.STOPPING, ServerState.OFFLINE, ServerState.CRASHED},
+    # A restart asked for while it stops: back to restarting.
+    ServerState.STOPPING: {ServerState.RESTARTING, ServerState.OFFLINE},
+    # OFFLINE from the two below: a start its checks refused.
+    ServerState.CRASHED: {
+        ServerState.STARTING,
+        ServerState.RESTART_PENDING,
+        ServerState.OFFLINE,
+    },
+    ServerState.RESTART_PENDING: {
+        ServerState.STARTING,
+        ServerState.CRASHED,
+        ServerState.OFFLINE,
+    },
+}
+
+
 class ExitReason(str, Enum):
     USER_STOP = "user_stop"  # operator pressed STOP / RESTART
     SCHEDULED_STOP = "scheduled_stop"  # a scheduled task asked for it
@@ -28,6 +63,15 @@ class ExitReason(str, Enum):
     STARTUP_FAILURE = "startup_failure"  # died before "Done (..)!"
     FORCE_KILLED = "force_killed"  # graceful stop timed out / kill requested
     UNKNOWN = "unknown"
+
+
+class StopFor(Enum):
+    """What the server was asked to stop for. Kept while it is off, and
+    None again once it starts."""
+
+    STOP = "stop"  # it stays off until someone starts it
+    RESTART = "restart"  # the agent starts it again
+    SLEEP = "sleep"  # nobody was playing; a player joining may wake it
 
 
 NORMAL_REASONS = {ExitReason.USER_STOP, ExitReason.SCHEDULED_STOP, ExitReason.CLEAN_EXIT}
@@ -62,3 +106,20 @@ def controls(
     if state is ServerState.ONLINE and not busy:
         can.append("restart")
     return {"label": label, "can": can}
+
+
+def state_source(state: ServerState, left_behind: bool) -> str:
+    """Where the current state value came from. Source of truth, recorded
+    so the apps never have to guess how much to trust it."""
+    if state is ServerState.UNKNOWN:
+        return "not checked"
+    if left_behind:
+        return (
+            "process found still running from before the agent started "
+            "(its id is saved in the server folder); no console"
+        )
+    if state is ServerState.ONLINE:
+        return "process running + startup line detected in console"
+    if state in (ServerState.STARTING, ServerState.STOPPING, ServerState.RESTARTING):
+        return "process running, transition in progress"
+    return "process exit observed by the agent"

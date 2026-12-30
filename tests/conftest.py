@@ -490,6 +490,15 @@ def agent_http(tmp_path, monkeypatch):
         agent.stop()
 
 
+@pytest.fixture(autouse=True)
+def only_listed_moves(caplog):
+    """Fails a test in which a server made a move that isn't in MOVES
+    (agent/minecraft/state.py)."""
+    yield
+    records = caplog.get_records("setup") + caplog.get_records("call")
+    assert not [r.getMessage() for r in records if str(r.msg).startswith("server state went from")]
+
+
 @pytest.fixture(scope="session")
 def qapp():
     import os

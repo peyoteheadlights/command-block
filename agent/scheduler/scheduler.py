@@ -412,6 +412,8 @@ class Scheduler:
             result = await self.server.restart(actor="scheduler")
         except ServerError as exc:
             return f"Skipped: {exc}"
+        if result.get("called_off"):
+            return "Skipped: someone stopped the server"
         return "Server restarted" if result.get("restarted") else f"Failed: {result.get('error')}"
 
     async def _warn(self, doing: str, warn: Any) -> bool:

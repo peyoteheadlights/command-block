@@ -320,6 +320,19 @@ def test_a_start_that_fails_after_the_checks_says_so(client, ctx, monkeypatch):
     assert ctx.server.start_queued is False
 
 
+def test_a_restart_called_off_during_the_checks_is_no_failure(client, ctx, monkeypatch):
+    client.post(f"{BASE}/mods/scan/options", json={"before_start": True})
+    failed = events_of(ctx, monkeypatch, "start_failed")
+
+    async def called_off(actor=None):
+        return {"restarted": False, "called_off": True, "error": "The restart was called off."}
+
+    monkeypatch.setattr(ctx.server, "restart", called_off)
+    assert client.post(f"{BASE}/server/restart").json()["result"] == "CHECKING"
+    client.portal.call(asyncio.sleep, 0.05)
+    assert not failed and ctx.server.start_queued is False
+
+
 # ------------------------------------------------------------ schedule
 def test_the_schedule_works_out_its_next_run(client, ctx):
     body = {"schedule": "weekly", "day": "mon", "time": "03:30"}

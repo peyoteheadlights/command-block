@@ -195,6 +195,8 @@ async def restart(bot: Bot, call: Call) -> str:
         raise Refused(
             f"{ctx.name} didn't restart. The owner can see why in Command Block."
         ) from None
+    if result.get("called_off"):
+        return f"{ctx.name} was stopped during the restart, so it stays off."
     if not result.get("restarted"):
         return (
             f"{ctx.name} stopped but didn't come back up. The owner can see why in Command Block."
