@@ -210,7 +210,12 @@ class ProtectionCard(QWidget):
 
         def done(result: dict) -> None:
             if fix == "stop_and_close":
-                words = text("desktop.protect.stopped")
+                if result.get("router"):
+                    words = text("desktop.protect.stopped")
+                elif result.get("router") is False:
+                    words = text("desktop.protect.port_still_open")
+                else:
+                    words = text("desktop.protect.no_port")
             elif fix == "change_port":
                 words = text("desktop.protect.port_changed", port=port)
             else:

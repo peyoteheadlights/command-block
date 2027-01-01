@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import __version__, downtime, supportask
 from .backups import BackupManager
-from .config import Config, ConfigError
+from .config import Config, SaveError
 from .database.db import Database
 from .database.event_writer import EventWriter
 from .discord.links import Links
@@ -190,13 +190,15 @@ class AgentCore:
             self._last_alive = float(row["ts"]) if row and row["ts"] is not None else None
         return self._last_alive
 
-    def request_restart(self) -> None:
+    def request_restart(self) -> bool:
         """Stop so the startup task starts the agent again. agent/main.py
-        sets ``restart``; run any other way, nothing can restart the agent."""
+        sets ``restart``; run any other way, nothing can restart the agent
+        and the answer is False."""
         if self.restart is None:
             log.warning("A restart was asked for, but nothing can restart the agent here")
-        else:
-            self.restart()
+            return False
+        self.restart()
+        return True
 
     # -- lookup -------------------------------------------------------------
     @property
@@ -467,11 +469,7 @@ class AgentCore:
         is not started). The entry has already been validated by the route."""
         async with self._servers_lock:
             settings = self.config.add_server(entry)
-            try:
-                self.config.save()
-            except OSError as exc:
-                self.config.remove_server(settings.id)
-                raise ConfigError(f"The server list could not be saved: {exc}") from exc
+            self.config.save()
             ctx = ServerContext(self, settings.id)
             self.servers[settings.id] = ctx
             await ctx.start()
@@ -500,14 +498,13 @@ class AgentCore:
             # Stop supervising first: the managers still read this server's
             # settings while they shut down.
             await ctx.stop()
-            entry = self.config.remove_server(server_id)
+            self.config.remove_server(server_id)
             try:
                 self.config.save()
-            except OSError as exc:
-                self.config.add_server(entry)
+            except SaveError:  # it is back on the list, so supervise it again
                 self.servers[server_id] = restored = ServerContext(self, server_id)
                 await restored.start()
-                raise ConfigError(f"The server list could not be saved: {exc}") from exc
+                raise
             del self.servers[server_id]
         try:
             await self.download_link.ensure()  # its link may have been the last one on
@@ -546,13 +543,8 @@ class AgentCore:
     def set_maintenance(self, enabled: bool, user: str = "system") -> dict[str, Any]:
         """The one owner of maintenance mode: the button, a setting and a
         schedule all come here. Saved, so a restart keeps it."""
-        previous = self.config.maintenance.enabled
         self.config.set("maintenance.enabled", bool(enabled))
-        try:
-            self.config.save()
-        except OSError:
-            self.config.set("maintenance.enabled", previous)
-            raise
+        self.config.save()
         for ctx in self.servers.values():
             ctx.server.maintenance = bool(enabled)
         self.db.audit("maintenance_mode", user=user, detail="on" if enabled else "off")

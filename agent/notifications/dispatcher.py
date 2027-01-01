@@ -690,10 +690,11 @@ class Notifier:
             "SELECT * FROM app_alerts WHERE id > ? ORDER BY id LIMIT ?", (after, limit)
         )
 
-    async def wake_phones(self, event: Event, alert_id: int) -> bool:
+    async def wake_phones(self, event: Event, alert_id: int) -> bool | None:
         """Wake the phone apps that may see this alert: Android phones
         through Google's push service, iPhones through Apple's. The message
-        has no words in it (see fcm.py and apns.py)."""
+        has no words in it (see fcm.py and apns.py). None when there was no
+        phone to wake."""
         targets: dict[str, list[str]] = {"android": [], "ios": []}
         for phone in fcm.phones(self.db):
             if (
@@ -721,7 +722,7 @@ class Notifier:
                 self._log("app", event.type, "failed", result.detail)
         if sent:
             self._log("app", event.type, "sent", f"{sent} phone(s)")
-        return sent > 0
+        return sent > 0 if results else None
 
     async def _report_failure(self, channel: str, detail: str) -> None:
         try:
@@ -806,7 +807,11 @@ class Notifier:
             if shared and bot is not None and event.type in OWNER_DM:
                 tasks.append(self.dm_owner(bot, event))
             if tasks:
-                await asyncio.gather(*tasks, return_exceptions=True)
+                results = await asyncio.gather(*tasks, return_exceptions=True)
+                tried = [result for result in results if result is not None]
+                if tried and True not in tried:
+                    # Nobody got it, so the next one of its kind doesn't wait.
+                    self._last_sent.pop((event.server_id, event.type), None)
         except Exception:
             log.exception("notification dispatch failed for %s", event.type)
 
@@ -839,7 +844,7 @@ class Notifier:
             # Listed in every app; phones with lock-screen alerts on are woken.
             event = Event(type=TEST_EVENT, level="success", message=event.message)
             alert_id = self.record_app_alert(event, title=PUSH_TEST_TITLE)
-            ok = bool(alert_id) and await self.wake_phones(event, alert_id)
+            ok = bool(alert_id and await self.wake_phones(event, alert_id))
         else:
             raise ValueError("Pick Discord, email or phone alerts.")
         return {"channel": channel, "sent": ok}

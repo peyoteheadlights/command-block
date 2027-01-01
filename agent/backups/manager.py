@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..changes import ChangeHistory
 from ..events import Event, EventBus
+from ..minecraft.properties import world_folders
 from ..safechange import SafeChange, run_safe_change
 from ..security.paths import (
     PathSafetyError,
@@ -328,7 +329,7 @@ class BackupManager:
         the archive (Restore world puts back the world and nothing else, so
         mods and settings changed since stay as they are)."""
         row = self.get(backup_id)
-        check = self.verify(backup_id)
+        check = await asyncio.to_thread(self.verify, backup_id)
         if not check["ok"]:
             raise BackupError(f"This backup did not verify: {check['reason']}")
         path = Path(row["path"])
@@ -481,20 +482,28 @@ class BackupManager:
 
     def world_summary(self) -> list[dict[str, Any]]:
         base = self.config.server_dir
+        # Sorted: the world's own name, then the same with _nether and _the_end.
+        folders = sorted(world_folders(base, self.config.server_type))
+        # Bedrock keeps all three dimensions in one folder.
+        labels = ("Overworld", "Nether", "The End") if len(folders) > 1 else ("World",)
+        backups = self.db.query(
+            "SELECT name, created_at, includes FROM backups WHERE server_id = ? "
+            "AND status = 'ok' ORDER BY created_at DESC",
+            (self.server.server_id,),
+        )
         out = []
-        for key, label in (
-            ("world", "Overworld"),
-            ("world_nether", "Nether"),
-            ("world_the_end", "The End"),
-        ):
+        for key, label in zip(folders, labels, strict=True):
             path = base / key
             if not path.exists():
                 out.append({"key": key, "label": label, "exists": False})
                 continue
-            last_backup = self.db.query_one(
-                "SELECT name, created_at FROM backups WHERE server_id = ? AND status = 'ok' "
-                "AND includes LIKE ? ORDER BY created_at DESC LIMIT 1",
-                (self.server.server_id, f"%{key}%"),
+            last_backup = next(
+                (
+                    {"name": b["name"], "created_at": b["created_at"]}
+                    for b in backups
+                    if key in split(b["includes"])
+                ),
+                None,
             )
             out.append(
                 {

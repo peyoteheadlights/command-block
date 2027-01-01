@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import os
 import sys
-import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -31,7 +30,7 @@ def sign_notes(path: Path, private_key: str) -> Path:
     document = path.read_bytes()
     signature = signing.sign(document, private_key)
     try:
-        notes.check(document, signature, keys, 0, time.time(), __version__)
+        notes.check(document, signature, keys, 0, __version__)
     except notes.NotesRefused as exc:
         raise SystemExit(f"::error::The app would refuse {path.name}: {exc}") from exc
     sig = path.with_name(path.name + ".sig")

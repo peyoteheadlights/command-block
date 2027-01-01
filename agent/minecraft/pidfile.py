@@ -16,6 +16,8 @@ from typing import TYPE_CHECKING, Any
 
 import psutil
 
+from ..files import write_file
+
 if TYPE_CHECKING:
     from ..config import ServerConfig
 
@@ -34,7 +36,8 @@ def write(config: ServerConfig, pid: int, behind_guard: int | None, launch_args:
         return
     try:
         created = psutil.Process(pid).create_time()
-        path.write_text(
+        write_file(
+            path,
             json.dumps(
                 {
                     "pid": pid,
@@ -43,7 +46,6 @@ def write(config: ServerConfig, pid: int, behind_guard: int | None, launch_args:
                     "launch_args": launch_args,
                 }
             ),
-            encoding="utf-8",
         )
     except (OSError, psutil.Error):
         log.warning("could not save the server's process id", exc_info=True)

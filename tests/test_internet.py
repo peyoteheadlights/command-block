@@ -13,6 +13,7 @@ from ipaddress import IPv4Address
 from types import SimpleNamespace
 
 import pytest
+from async_upnp_client.exceptions import UpnpActionError
 
 from agent import internet, upnp, waysin
 
@@ -28,6 +29,7 @@ class FakeRouter:
     def __init__(self, public="1.2.3.4", keeps=True):
         self.public = public
         self.keeps = keeps
+        self.delete_error: Exception | None = None
         self.mapped: dict[tuple[str, int], str] = {}
 
     async def async_add_port_mapping(self, **kw):
@@ -39,6 +41,8 @@ class FakeRouter:
         return SimpleNamespace(internal_client=IPv4Address(client)) if client else None
 
     async def async_delete_port_mapping(self, remote_host, external_port, protocol):
+        if self.delete_error:
+            raise self.delete_error
         self.mapped.pop((protocol, external_port), None)
 
     async def async_get_external_ip_address(self):
@@ -112,7 +116,34 @@ async def test_a_router_that_doesnt_keep_the_port_is_a_refusal(router):
     assert caught.value.reason == "refused"
 
 
+async def test_a_port_the_router_keeps_is_said_and_one_already_gone_is_fine(router):
+    router.delete_error = UpnpActionError(error_code=501, error_desc="Action Failed")
+    with pytest.raises(upnp.UpnpError, match="TCP port 25565, UDP port 19132"):
+        await upnp.close_ports([("TCP", 25565), ("UDP", 19132)])
+    router.delete_error = UpnpActionError(error_code=714, error_desc="NoSuchEntryInArray")
+    await upnp.close_ports([("TCP", 25565)])
+
+
 # ------------------------------------------------------------ the API
+def test_the_big_attack_button_says_what_the_router_did(agent, router):
+    def stop_and_close():
+        response = test_protection.fix(agent, "stop_and_close")
+        assert response.status_code == 200, response.text
+        return response.json()["router"]
+
+    start(agent)
+    assert stop_and_close() is None  # the app never opened a port
+    switch(agent, True)
+    start(agent)
+    wait_for(lambda: router.mapped)
+    wait_for(lambda: internet.state(ctx_of(agent)).opened)
+    router.delete_error = OSError("no answer")
+    assert stop_and_close() is False
+    router.delete_error = None
+    assert stop_and_close() is True  # pressed again: it's tried again
+    assert router.mapped == {}
+
+
 def test_off_by_default_and_never_claims_the_internet_works(agent):
     body = agent.get(f"{BASE}/internet").json()
     assert body["on"] is False and body["known"] is False and body["works"] is None

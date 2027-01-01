@@ -114,6 +114,31 @@ async def test_world_summary_reports_sizes_and_backup_state(backups, config):
     assert summary["world"]["last_backup"] is not None
 
 
+async def test_a_backup_of_only_the_nether_is_not_one_of_the_world(backups, config):
+    (config.server_dir / "world_nether").mkdir(exist_ok=True)
+    (config.server_dir / "world_nether" / "level.dat").write_bytes(b"x")
+    await backups.create(user="tester", includes=["world_nether"])
+    summary = {w["key"]: w for w in backups.world_summary()}
+    assert summary["world_nether"]["last_backup"] is not None
+    assert summary["world"]["last_backup"] is None
+
+
+async def test_world_summary_follows_the_worlds_own_name(backups, config):
+    (config.server_dir / "server.properties").write_text("level-name=survival\n", encoding="utf-8")
+    for name in ("survival", "survival_nether"):
+        (config.server_dir / name).mkdir()
+    summary = {w["key"]: w["exists"] for w in backups.world_summary()}
+    assert summary == {"survival": True, "survival_nether": True, "survival_the_end": False}
+
+
+async def test_world_summary_of_a_bedrock_server(backups, config, monkeypatch):
+    from agent import servertypes
+
+    monkeypatch.setattr(type(config), "server_type", servertypes.get("bedrock"))
+    (config.server_dir / "worlds" / "Bedrock level").mkdir(parents=True)
+    assert [(w["key"], w["exists"]) for w in backups.world_summary()] == [("worlds", True)]
+
+
 async def test_backup_refuses_when_nothing_to_back_up(backups, config):
     with pytest.raises(BackupError, match="Nothing to back up"):
         await backups.create(user="tester", includes=["no_such_folder"])

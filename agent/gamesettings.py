@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 import yaml
 
 from . import downtime
+from .config import SaveError
 from .events import Event
 from .files import write_file
 from .minecraft import properties
@@ -414,8 +415,11 @@ def _follow(ctx: ServerContext, values: dict[str, str]) -> None:
         ctx.config.set(key, value)
     try:
         ctx.config.save()
-    except OSError:  # pragma: no cover - the file is still right; only the copy lags
-        pass
+    except SaveError:
+        # Minecraft's own file is right, so the agent works with its values
+        # until the next save writes them down too.
+        for key, value in updates.items():
+            ctx.config.set(key, value)
 
 
 # ---------------------------------------------------------------- vanilla spawns

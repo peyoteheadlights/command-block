@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+from functools import partial
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
@@ -245,30 +246,29 @@ async def add_server(
     color = None
     if payload.color:
         color = colors.normalise(payload.color)
-    from pathlib import Path
-
     from ... import servertypes
     from ...servertypes.install import find_args_file
 
     server_type = servertypes.get(payload.type)  # empty: Fabric, as before
-    folder = Path(payload.directory.strip()).expanduser()
     args_file = ""
     jar = payload.jar.strip()
     if server_type.launch == "args_file":
         # Forge and NeoForge start from the argument file their installer
         # wrote, not from a jar.
         jar = ""
-    elif not jar:
-        names = (server_type.jar, *DEFAULT_JARS) if server_type.jar else DEFAULT_JARS
-        jar = next((j for j in names if (folder / j).is_file()), names[0])
-    registered = [(ctx.name, ctx.config.server_dir) for ctx in core.servers.values()]
+    check = partial(
+        check_server_folder,
+        payload.directory,
+        protected=[PROJECT_ROOT, core.config.data_dir],
+        registered=[(ctx.name, ctx.config.server_dir) for ctx in core.servers.values()],
+    )
     try:
-        directory = check_server_folder(
-            payload.directory,
-            jar,
-            protected=[PROJECT_ROOT, core.config.data_dir],
-            registered=registered,
-        )
+        directory = check("")  # the folder first: nothing is looked for in one that's refused
+        if server_type.launch != "args_file":
+            if not jar:
+                names = (server_type.jar, *DEFAULT_JARS) if server_type.jar else DEFAULT_JARS
+                jar = next((j for j in names if (directory / j).is_file()), names[0])
+            check(jar)
         if server_type.launch == "args_file":
             args_file = find_args_file(directory, server_type.id) or ""
             if not args_file:

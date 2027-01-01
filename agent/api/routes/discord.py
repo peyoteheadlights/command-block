@@ -43,8 +43,9 @@ class DiscordToken(BaseModel):
 
 class DiscordProfile(BaseModel):
     name: str | None = Field(None, min_length=2, max_length=32)
-    # A PNG or JPEG as base64, or "logo" for the Command Block logo.
-    avatar: str | None = Field(None, max_length=11_000_000)
+    # A PNG or JPEG as base64, or "logo" for the Command Block logo. 8 MB is
+    # 11.2 million letters here; the route refuses a picture over that in words.
+    avatar: str | None = Field(None, max_length=16_000_000)
 
 
 class DiscordSetup(BaseModel):

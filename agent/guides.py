@@ -184,7 +184,7 @@ def _sample(field: dict[str, Any]) -> str:
 def in_range(version: str, spec: str) -> bool:
     """Every part of ``spec`` (">=1.3.0 <2") holds for ``version``. A version
     that can't be compared is out: no guide is better than a wrong one."""
-    return all(range_satisfies(version, part) is True for part in spec.split())
+    return range_satisfies(version, spec) is True
 
 
 def load(folder: Path = FOLDER) -> dict[str, Guide]:

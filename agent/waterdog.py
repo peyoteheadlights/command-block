@@ -266,6 +266,14 @@ class Waterdog:
         if old_port and (before.get("server-udp-ports") or "").strip() == old_port:
             wanted["server-udp-ports"] = str(port)
         changed = {key: value for key, value in wanted.items() if edited.set(key, value)}
+        internet_off = False
+        if ctx.config.server.internet:
+            # The router must not open the server's port: it lets anyone in
+            # without a sign-in from here on. playit does the job instead. Saved
+            # first, so a full disk can't leave the port open.
+            ctx.config.set("server.internet", False)
+            ctx.config.save()
+            internet_off = True
         if changed:
             await gamesettings.write_properties(
                 ctx, edited, changed, sorted(changed), user, "Moving the server behind WaterdogPE"
@@ -282,13 +290,6 @@ class Waterdog:
                 "set": changed,
             },
         )
-        internet_off = False
-        if ctx.config.server.internet:
-            # The router must not open the server's port: it lets anyone in
-            # without a sign-in now. playit does the job instead.
-            ctx.config.set("server.internet", False)
-            ctx.config.save()
-            internet_off = True
         return {"internet_off": internet_off}
 
     def _check_ports(self, ctx: ServerContext, found: dict[str, Any]) -> None:

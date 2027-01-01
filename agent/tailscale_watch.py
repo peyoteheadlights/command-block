@@ -90,7 +90,7 @@ class TailscaleWatch:
                 "HTTPS is off on this PC, so the agent can't listen on Tailscale. "
                 "Run the installer again to turn it back on."
             )
-        self._save(moving=time.time())
+        self._save(moving=time.time(), skipped=False)
         report = await asyncio.to_thread(tailscale_status)
         await self.check(report)
         return self.state(report)
@@ -110,8 +110,7 @@ class TailscaleWatch:
         self.core.config.set("network.host", "127.0.0.1")
         await asyncio.to_thread(self.core.config.save)
         self.down = False
-        self.restarting = True
-        self.core.request_restart()
+        self.restarting = self.core.request_restart()
 
     async def tick(self) -> None:
         if not (self.moving or self.moved):
@@ -156,8 +155,7 @@ class TailscaleWatch:
             )
         )
         # The agent stops and the startup task starts it again on the new address.
-        self.restarting = True
-        self.core.request_restart()
+        self.restarting = self.core.request_restart()
 
     async def remind_key(self) -> None:
         """Once, about a week before a saved API token runs out."""

@@ -585,11 +585,11 @@ def _main(argv: list[str] | None = None) -> int:
             password_configured=bool(config.admin_password_hash),
         )
     if args.host:
-        config.set("network.host", args.host)
+        config.override("network.host", args.host)
     if args.port:
-        config.set("network.port", args.port)
+        config.override("network.port", args.port)
     if args.no_tls:
-        config.set("tls.enabled", False)
+        config.override("tls.enabled", False)
 
     data_move = None
     data_plan = None

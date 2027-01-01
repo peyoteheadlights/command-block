@@ -190,7 +190,7 @@ async def keep_backup(
 @router.get("/backups/{backup_id}/verify", response_model=BackupCheck)
 async def verify_backup(backup_id: int, principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     with respond_as(404):
-        return ctx.backups.verify(backup_id)
+        return await asyncio.to_thread(ctx.backups.verify, backup_id)
 
 
 @router.get("/backups/{backup_id}/download")
@@ -270,15 +270,8 @@ async def set_offsite(
         except PathSafetyError as exc:
             audit(ctx, request, "offsite_folder", result="refused", detail=str(exc))
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-    previous = ctx.config.backups.offsite_directory
     ctx.config.set("backups.offsite_directory", value)
-    try:
-        ctx.config.save()
-    except OSError as exc:
-        ctx.config.set("backups.offsite_directory", previous)
-        raise HTTPException(
-            status_code=500, detail=f"The setting couldn't be saved: {exc}"
-        ) from exc
+    ctx.config.save()
     audit(ctx, request, "offsite_folder", detail=value or "off")
     return {"ok": True, "directory": value}
 

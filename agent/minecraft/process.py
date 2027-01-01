@@ -523,6 +523,9 @@ class MinecraftServer:
                 self.db.add_event(
                     self.server_id, "server_start_requested", f"Start requested by {actor}"
                 )
+                self.db.execute(
+                    "UPDATE crashes SET restarted = 1 WHERE server_id = ?", (self.server_id,)
+                )
             return {"pid": self.pid, "command": cmd}
 
     async def apply_cpu_cores(self) -> dict[str, Any]:
@@ -933,12 +936,14 @@ class MinecraftServer:
                 exit_code=code,
                 reason=reason.value,
             )
-        context: dict[str, Any] = {"exit_code": code, "reason": reason.value, "uptime": uptime}
-        if self.crash_hook:
-            try:
-                context = await self.crash_hook(code, reason) or context
-            except Exception:
-                log.exception("crash hook failed")
+            context: dict[str, Any] = {"exit_code": code, "reason": reason.value, "uptime": uptime}
+            # In the lock too: a new start would write over the logs it copies.
+            if self.crash_hook:
+                try:
+                    context = await self.crash_hook(code, reason) or context
+                except Exception:
+                    log.exception("crash hook failed")
+            self._exited_event.set()  # a start that waited for the lock clears it again
         crashed = reason == ExitReason.CRASH
         message = "Server crashed" if crashed else "Server failed to start"
         if crashed and not context.get("crash_report"):
@@ -953,7 +958,6 @@ class MinecraftServer:
                 data=context,
             )
         )
-        self._exited_event.set()
         # Only a crash is restarted. A server that failed to start would
         # almost always fail the same way again (a bad mod, a port in use),
         # so it waits for someone to look; the alert still goes out.

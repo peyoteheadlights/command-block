@@ -29,7 +29,6 @@ Safety:
 from __future__ import annotations
 
 import asyncio
-import logging
 import os
 import shutil
 import time
@@ -51,14 +50,12 @@ from .security.paths import (
     is_inside,
     zip_member_is_symlink,
 )
-from .servertypes.create import new_server_id
+from .servertypes.create import _take_off, new_server_id
 from .servertypes.install import INSTALL_LOG, PREVIOUS
 
 if TYPE_CHECKING:
     from .core import AgentCore, ServerContext
     from .jobs import JobHandle
-
-log = logging.getLogger("msc.duplicate")
 
 WORLD_CHOICES = ("copy", "fresh")
 # Never copied: what belongs to the old server's history rather than to
@@ -295,19 +292,6 @@ async def _still_source(
             await resume_saving(ctx.server, "save-on", "copying the server")
 
 
-async def _remove_copy(
-    core: AgentCore, server_id: str, folder: Path, registered: bool, existed: bool, user: str
-) -> None:
-    """Undo a copy that didn't work: off the list, and its new folder gone."""
-    if registered:
-        try:
-            await core.remove_server(server_id, user=user)
-        except Exception:  # pragma: no cover - reported, never hidden
-            log.exception("could not take the half-made copy off the list")
-    if not existed:
-        shutil.rmtree(folder, ignore_errors=True)
-
-
 async def start_duplicate(
     core: AgentCore,
     ctx: ServerContext,
@@ -324,8 +308,11 @@ async def start_duplicate(
     new server", or an old season opening again): the backup's world,
     settings and add-ons replace the copy's, and the live server is left
     as it is."""
+    # First, as it waits: nothing may take the name or folder once they are checked.
+    season = (
+        await asyncio.to_thread(_season_of, ctx, from_backup) if from_backup is not None else None
+    )
     name, folder = check_request(core, ctx, name, directory, world)
-    season = _season_of(ctx, from_backup) if from_backup is not None else None
     if season is not None:
         world = "fresh"
     port = core.ports.suggest()
@@ -391,7 +378,10 @@ async def start_duplicate(
 
                 await asyncio.to_thread(write_geyser_config, new_ctx, bedrock)
         except BaseException as exc:
-            await _remove_copy(core, new_id, folder, registered, existed, user)
+            if registered:
+                await _take_off(core, new_id, folder, existed, user)
+            elif not existed:
+                await asyncio.to_thread(shutil.rmtree, folder, ignore_errors=True)
             if isinstance(exc, SafeChangeError):
                 raise DuplicateError(f"The copy didn't work: {exc}") from exc
             raise

@@ -473,7 +473,7 @@ class Scheduler:
         self.db.prune(metrics_days=self.config.monitor.history_days)
         from ..cleanup import empty_old_batches
 
-        empty_old_batches(self.config)
+        await asyncio.to_thread(empty_old_batches, self.config)
         return f"Removed {removed} old log file(s) and pruned old metrics"
 
     async def _task_notify(self, payload: dict) -> str:

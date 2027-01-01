@@ -25,7 +25,7 @@ from agent.servertypes import install as install_module
 from agent.servertypes.install import InstallError
 
 from . import test_server_types
-from .test_keeping_current import NOW, notes_body, signed
+from .test_keeping_current import notes_body, signed
 from .test_mods import make_jar
 from .test_server_types import MC
 
@@ -296,7 +296,7 @@ def test_look_alikes_come_only_from_a_signed_notes_file(monkeypatch):
     monkeypatch.setattr(notes, "LOOK_ALIKES", {})
     private, public = signing.new_key()
     document, signature = signed(notes_body(look_alikes=[LOOK]), private)
-    found = notes.check(document, signature, [public], 0, NOW, "0.9.0")
+    found = notes.check(document, signature, [public], 0, "0.9.0")
     holder = notes.SafetyNotes.__new__(notes.SafetyNotes)
     holder._apply(found)
     assert notes.look_alikes("modrinth", "simple-voice-chat", "paper") == LOOK["look_alikes"]
@@ -319,7 +319,7 @@ def test_a_bad_look_alike_refuses_the_whole_file(bad):
     private, public = signing.new_key()
     document, signature = signed(notes_body(look_alikes=[{**LOOK, **bad}]), private)
     with pytest.raises(notes.NotesRefused):
-        notes.check(document, signature, [public], 0, NOW, "0.9.0")
+        notes.check(document, signature, [public], 0, "0.9.0")
 
 
 async def test_similar_add_ons_are_the_same_project_first_then_look_alikes(

@@ -750,6 +750,7 @@ def gather(ctx, addons: dict[str, Any] | None = None) -> Facts:
     """Read one server's measured facts for the rules. ``addons`` is the
     last add-on suggestions check (agent/suggestions.py kept())."""
     from . import modrinthshare, suggestions
+    from .softwarecheck import saved_offers
 
     status = ctx.server.status()
     # The sampler's latest reading. Taking a fresh one here would restart
@@ -817,7 +818,7 @@ def gather(ctx, addons: dict[str, Any] | None = None) -> Facts:
             if any(m["filename"] == b["filename"] for m in installed)
         ],
         notes_age=ctx.core.notes.age_label(),
-        software=ctx.db.get_setting("software_offers") or {},
+        software=saved_offers(ctx),
         addons=addons,
         speed_ups=suggestions.speed_ups(ctx, addons, technical=False) if addons else {},
         played_by=ctx.config.server.played_by,

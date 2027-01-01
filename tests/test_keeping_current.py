@@ -251,7 +251,6 @@ async def test_mojang_down_uses_its_saved_file(core, net):
 # ---------------------------------------------------------------- the notes loader
 # Dates are taken from today so the notes file in these tests never runs out.
 TODAY = dt.datetime.now(dt.UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-NOW = TODAY.timestamp()
 BAD_SHA = hashlib.sha512(b"an infected jar").hexdigest()
 
 
@@ -291,9 +290,9 @@ def signed(body: dict | bytes, private: str) -> tuple[bytes, str]:
     return document, signing.sign(document, private)
 
 
-def load(body, private, highest=0, now=NOW, app="0.9.0", keys=None) -> notes.Notes:
+def load(body, private, highest=0, app="0.9.0", keys=None) -> notes.Notes:
     document, signature = signed(body, private)
-    return notes.check(document, signature, keys or [notes.DATA_PUBLIC_KEY], highest, now, app)
+    return notes.check(document, signature, keys or [notes.DATA_PUBLIC_KEY], highest, app)
 
 
 def test_a_good_notes_file_is_read(key):
@@ -313,9 +312,7 @@ def test_the_built_in_test_key_refuses_every_file():
     private, _ = signing.new_key()
     document, signature = signed(notes_body(), private)
     with pytest.raises(notes.NotesRefused, match="isn't signed"):
-        notes.check(
-            document, signature, [notes.DATA_PUBLIC_KEY, notes.DATA_NEXT_KEY], 0, NOW, "0.9.0"
-        )
+        notes.check(document, signature, [notes.DATA_PUBLIC_KEY, notes.DATA_NEXT_KEY], 0, "0.9.0")
 
 
 def test_the_next_key_slot_is_accepted(key):
@@ -330,8 +327,21 @@ def test_an_older_serial_is_refused(key):
 
 
 def test_an_expired_file_keeps_its_warnings(key):
-    found = load(notes_body(), key, now=NOW + 40 * DAY)
+    found = load(notes_body(expires=(TODAY - dt.timedelta(days=2)).date().isoformat()), key)
     assert found.expired and found.advisories
+
+
+def test_notes_run_out_while_the_agent_is_running(key, monkeypatch):
+    found = load(notes_body(), key)
+    assert not found.expired
+
+    class Later(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return super().now(tz) + dt.timedelta(days=40)
+
+    monkeypatch.setattr(dt, "datetime", Later)
+    assert found.expired
 
 
 def test_a_file_over_256_kb_is_refused(key):
@@ -379,9 +389,7 @@ def test_entries_for_a_newer_app_are_skipped(key):
 def test_the_repos_own_notes_file_passes_the_same_loader():
     document = (Path(__file__).parent.parent / "data" / "catalog.json").read_bytes()
     body = json.loads(document)
-    issued = dt.datetime.fromisoformat(body["issued"]).replace(tzinfo=dt.UTC)
-    found = notes.parse(document, 0, issued.timestamp(), "0.9.0")
-    assert found.serial >= 1
+    assert notes.parse(document, 0, "0.9.0").serial == body["serial"]
 
 
 # ---------------------------------------------------------------- the notes, on the agent
@@ -421,6 +429,22 @@ async def test_a_signed_notes_file_is_fetched_kept_and_reported(core, key, monke
     # A newer agent start reads the kept copy.
     again = notes.SafetyNotes(core)
     assert again.status()["state"] == "good"
+
+
+async def test_notes_that_couldnt_be_saved_dont_refuse_the_kept_ones(core, key, monkeypatch, net):
+    serve_notes(net, monkeypatch, *signed(notes_body(), key))
+    await core.notes.check_now()
+    serve_notes(net, monkeypatch, *signed(notes_body(serial=6), key))
+    (core.notes.folder / "meta.json").write_text("{}")  # no ETag: fetched again
+
+    def full(*args):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(notes, "write_file", full)
+    status = await core.notes.check_now()
+    assert status["serial"] == 6 and "couldn't be saved" in status["reason"]
+    # The next start still takes the older file it kept.
+    assert notes.SafetyNotes(core).status()["serial"] == 5
 
 
 async def test_a_refused_file_keeps_the_last_good_one(core, key, monkeypatch, net):
@@ -545,6 +569,22 @@ async def test_a_newer_build_and_a_newer_minecraft_are_offered_once(core, net):
     assert sorted(sent) == [("build", "1.21", "129"), ("build", MC, "129"), ("minecraft", MC, None)]
     # The installed version shown stays the console's.
     assert ctx.server.status()["minecraft_version"] == MC
+
+
+async def test_offers_end_when_the_server_changes_its_type(core, net):
+    from agent import recommendations
+
+    def offered():
+        found = recommendations.evaluate(recommendations.gather(ctx))
+        return {r.id for r in found} & {"newer_build", "newer_minecraft"}
+
+    ctx = core.servers["survival"]
+    monkey_type(ctx, "paper")
+    ctx.server.mc_version, ctx.server.loader_version = "1.21", "1.21-100"
+    await core.software.check_server(ctx)
+    assert offered() == {"newer_build", "newer_minecraft"}
+    monkey_type(ctx, "fabric")  # still on the same Minecraft version
+    assert offered() == set()
 
 
 async def test_nothing_is_offered_from_a_saved_list(core, net):

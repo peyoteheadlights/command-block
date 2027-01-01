@@ -308,4 +308,4 @@ async def convert(
             title=f"Making {name} from {ctx.name}'s world",
         )
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        await asyncio.to_thread(shutil.rmtree, work, ignore_errors=True)

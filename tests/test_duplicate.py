@@ -16,6 +16,7 @@ from agent import duplicate
 from agent.core import AgentCore
 from agent.duplicate import DuplicateError
 from agent.jobs import RUNNING, SUCCEEDED
+from agent.minecraft.process import ServerError
 from agent.minecraft.state import ServerState
 from agent.security.paths import PathSafetyError
 
@@ -195,6 +196,28 @@ async def test_a_copy_that_does_not_check_out_is_removed_again(core, tmp_path, m
     assert done.state != SUCCEEDED
     assert not target.exists()
     assert sorted(core.servers) == ["creative", "survival"]
+
+
+@pytest.mark.parametrize("comes_off", [True, False])
+async def test_a_failed_copy_keeps_its_folder_while_it_is_still_on_the_list(
+    core, tmp_path, monkeypatch, comes_off
+):
+    def set_server_software(*args):
+        raise RuntimeError("the disk is full")
+
+    async def remove_server(server_id, user="system"):
+        raise ServerError("Stop Broken before removing it from the list")
+
+    monkeypatch.setattr(core.db, "set_server_software", set_server_software)
+    if not comes_off:
+        monkeypatch.setattr(core, "remove_server", remove_server)
+    target = tmp_path / "Broken"
+    job = await duplicate.start_duplicate(
+        core, core.servers["survival"], name="Broken", directory=str(target), world="copy"
+    )
+    assert (await finish(core, job)).state != SUCCEEDED
+    assert ("broken" in core.servers) is not comes_off
+    assert target.exists() is not comes_off
 
 
 async def test_a_running_source_is_saved_and_paused_for_the_copy(core, tmp_path, monkeypatch):

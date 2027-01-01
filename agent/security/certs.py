@@ -40,6 +40,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 
 from .. import tailscale
+from ..files import write_file
 from ..winproc import NO_WINDOW
 
 log = logging.getLogger("msc.certs")
@@ -295,15 +296,16 @@ def create_ca(
         .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False)
         .sign(key, hashes.SHA256())
     )
-    ca_cert_path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
-    ca_key_path.write_bytes(
+    write_file(ca_cert_path, cert.public_bytes(serialization.Encoding.PEM))
+    write_file(
+        ca_key_path,
         key.private_bytes(
             encoding=serialization.Encoding.PEM,
             format=serialization.PrivateFormat.PKCS8,
             encryption_algorithm=serialization.NoEncryption(),
-        )
+        ),
+        before_swap=_restrict_file,
     )
-    _restrict_file(ca_key_path)
     return ca_cert_path, ca_key_path
 
 
@@ -376,15 +378,16 @@ def issue_server_certificate(
     key_path = cert_dir / f"{file_stem}.key"
     # The chain the agent serves: leaf first, then the CA, so a device that
     # already trusts the CA needs nothing else.
-    cert_path.write_bytes(cert.public_bytes(serialization.Encoding.PEM) + ca_cert_path.read_bytes())
-    key_path.write_bytes(
+    write_file(cert_path, cert.public_bytes(serialization.Encoding.PEM) + ca_cert_path.read_bytes())
+    write_file(
+        key_path,
         key.private_bytes(
             encoding=serialization.Encoding.PEM,
             format=serialization.PrivateFormat.PKCS8,
             encryption_algorithm=serialization.NoEncryption(),
-        )
+        ),
+        before_swap=_restrict_file,
     )
-    _restrict_file(key_path)
     return {
         "strategy": "local_ca",
         "ok": True,

@@ -27,7 +27,7 @@ import zipfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .files import read_json
+from .files import read_json, write_file
 from .minecraft.properties import world_folders
 from .security.paths import directory_size, safe_join
 
@@ -188,7 +188,7 @@ def remove(ctx: ServerContext, paths: list[str], user: str = "system") -> dict[s
             skipped.append({"path": item["path"], "reason": str(exc)})
     if moved:
         manifest = {"created_at": time.time(), "user": user, "items": moved}
-        (batch / MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
+        write_file(batch / MANIFEST, json.dumps(manifest))
         ctx.db.audit("cleanup", user=user, detail=f"{len(moved)} item(s) to the bin")
     return {
         "batch": batch.name if moved else None,

@@ -79,6 +79,12 @@ def source_build(type_id: str, loader: str | None) -> str | None:
     return loader
 
 
+def saved_offers(ctx: ServerContext) -> dict[str, Any]:
+    """What the last check offered, unless the server has another type now."""
+    saved = dict(ctx.db.get_setting(OFFERS_KEY) or {})
+    return saved if saved.pop("type", None) == ctx.config.server_type.id else {}
+
+
 class SoftwareCheck:
     def __init__(self, core: AgentCore):
         self.core = core
@@ -98,7 +104,7 @@ class SoftwareCheck:
         installed = build_of(server_type.id, status.get("loader_version"))
         if ctx.config.server.custom_jar:
             return {}  # never offered an update: the app doesn't know where it came from
-        offers = dict(ctx.db.get_setting(OFFERS_KEY) or {})
+        offers = saved_offers(ctx)
         if not minecraft:
             return offers  # nothing printed yet: no guess
         if server_type.picks_loader or numbered(server_type.id):
@@ -143,7 +149,7 @@ class SoftwareCheck:
                 )
         except DownloadError as exc:
             log.info("couldn't check %s's versions: %s", ctx.name, exc)
-        ctx.db.set_setting(OFFERS_KEY, offers)
+        ctx.db.set_setting(OFFERS_KEY, {**offers, "type": server_type.id})
         await self._alert(ctx, offers)
         return offers
 

@@ -176,13 +176,8 @@ def _more_memory(ctx: ServerContext, since: float) -> Fix | None:
     before = list(ctx.config.server.jvm_args)
 
     async def put(args: list[str]) -> None:
-        old = list(ctx.config.server.jvm_args)
         ctx.config.set("server.jvm_args", args)
-        try:
-            ctx.config.save()
-        except OSError:
-            ctx.config.set("server.jvm_args", old)
-            raise
+        ctx.config.save()
 
     return Fix(
         "memory",
@@ -512,11 +507,7 @@ def _java(ctx: ServerContext, result: dict[str, Any]) -> Fix | None:
 
     async def use(path: str) -> None:
         ctx.config.set("server.java", path)
-        try:
-            ctx.config.save()
-        except OSError:
-            ctx.config.set("server.java", before)
-            raise
+        ctx.config.save()
         ctx.server.java_info = None  # checked again on the next start
 
     here = [

@@ -157,8 +157,6 @@ def test_only_known_files_open_connections():
 
 # ---------------------------------------------------------------- settings
 UNREAD_SETTINGS = {
-    "BackupSettings.stop_server_for_backup",
-    "ModSettings.backup_before_install",
     "NotificationSettings.push_enabled",
 }
 

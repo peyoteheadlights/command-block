@@ -120,9 +120,12 @@ async def router_close(ctx: ServerContext) -> None:
 
 
 async def stop_and_close(ctx: ServerContext, user: str) -> dict[str, Any]:
-    """The big-attack button: stop the server and take the router port away."""
+    """The big-attack button: stop the server and take the router port away.
+    ``router``: whether the port is closed now, None when none was opened."""
     from .minecraft.process import ServerError
 
+    port = internet.state(ctx)
+    was_open = port.opened is not None
     stopped = False
     if ctx.server.up_or_restarting:
         try:
@@ -132,7 +135,7 @@ async def stop_and_close(ctx: ServerContext, user: str) -> dict[str, Any]:
             raise ProtectionError(str(exc)) from exc
     await router_close(ctx)
     ctx.db.audit("stop_and_close", user=user, target=ctx.server_id)
-    return {"stopped": stopped, "router": True}
+    return {"stopped": stopped, "router": port.opened is None if was_open else None}
 
 
 # ---------------------------------------------------------------- facts

@@ -24,7 +24,7 @@ from ..bringin import BringInError
 from ..changes import ChangeError
 from ..cleanup import CleanupError
 from ..colors import ColorError
-from ..config import ConfigError
+from ..config import ConfigError, SaveError
 from ..configfiles import ConfigFileError, FileChanged
 from ..consolefriends import ConsoleFriendsError
 from ..core import AgentCore, ServerContext, UnknownServer
@@ -87,6 +87,7 @@ ERROR_STATUS: dict[type[Exception], int] = {
     JobConflict: 409,  # another change is already running on that server
     SafeChangeError: 400,
     ConfigError: 400,
+    SaveError: 500,  # the disk refused, not the request
     UnknownServerType: 400,
     VersionError: 502,  # the official source could not be read, or has no such version
     DownloadError: 502,  # the download failed, not the request

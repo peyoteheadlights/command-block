@@ -34,6 +34,7 @@ import subprocess
 from pathlib import Path
 
 from agent import appinfo
+from agent.files import write_file
 from agent.updates import (
     RESULT_FILE,
     UpdateError,
@@ -66,7 +67,7 @@ def _refuse(data_root: Path, log: InstallLog, version: str, message: str) -> int
     }
     folder = layout.updates_dir(data_root)
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / RESULT_FILE).write_text(json.dumps(result, indent=2), encoding="utf-8")
+    write_file(folder / RESULT_FILE, json.dumps(result, indent=2))
     reopen_app()
     return 1
 

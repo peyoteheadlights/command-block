@@ -3,7 +3,9 @@ import os
 
 import pytest
 
+from agent.database.db import Database
 from agent.events import EventBus
+from agent.minecraft.crash import CrashReporter
 from agent.minecraft.process import MinecraftServer, ServerError
 from agent.minecraft.state import ExitReason, ServerState
 
@@ -109,6 +111,24 @@ async def test_auto_restart_after_crash(make_config):
             break
     assert [e for e in events if e.type == "server_recovered"]
     assert server.state is ServerState.ONLINE
+    await server.stop()
+
+
+async def test_a_crash_is_marked_once_the_server_starts_again(config, tmp_path):
+    db = Database(tmp_path / "agent.db")
+    server = MinecraftServer(config, EventBus(), db)
+    collector = CrashReporter(config, db, server)
+    server.crash_hook = collector.collect
+    await server.start()
+    await server.wait_online(timeout=15)
+    await server.send_command("crash")
+    for _ in range(100):
+        await asyncio.sleep(0.1)
+        if collector.list_crashes():
+            break
+    assert [c["restarted"] for c in collector.list_crashes()] == [0]
+    await server.start()
+    assert [c["restarted"] for c in collector.list_crashes()] == [1]
     await server.stop()
 
 

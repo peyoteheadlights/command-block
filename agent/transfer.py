@@ -27,10 +27,10 @@ settings at the new places, and loads the rest into the new database.
 
 from __future__ import annotations
 
-import copy
 import json
 import os
 import secrets
+import shutil
 import time
 import zipfile
 from collections.abc import Callable, Iterable
@@ -42,6 +42,7 @@ import yaml
 
 from . import __version__
 from .config import SECRET_ENV_KEYS
+from .files import write_file
 from .minecraft.properties import FILENAME, PropertiesFile, world_folders
 from .security.paths import (
     check_archive_member,
@@ -213,7 +214,7 @@ def _backups(config, db, server_id: str) -> list[tuple[dict[str, Any], Path]]:
 
 
 def _config_yaml(config) -> str:
-    data = copy.deepcopy(config._data)
+    data = config.file_data()
     servers = data.pop("servers")
     return yaml.safe_dump(
         {"servers": servers, **data}, sort_keys=False, allow_unicode=True, width=10**6
@@ -493,19 +494,23 @@ def _insert(db, table: str, row: dict[str, Any], drop: tuple[str, ...] = ("id",)
     db.execute(f"INSERT OR IGNORE INTO {table} ({names}) VALUES ({marks})", tuple(keep.values()))
 
 
+def _keep_config(config_path: Path) -> Path | None:
+    """A copy of the config.yaml the import replaces, when there is one."""
+    if not config_path.is_file():
+        return None
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    kept = config_path.with_name(f"{config_path.name}.before-import-{stamp}")
+    return Path(shutil.copy2(config_path, kept))
+
+
 def _put_config(
     zf: zipfile.ZipFile, config_path: Path, env_path: Path, moved: dict[str, str]
 ) -> Config:
-    """Write the export's config.yaml here, keeping a copy of the one it replaces."""
+    """Write the export's config.yaml here."""
     from .config import Config
 
     config_path.parent.mkdir(parents=True, exist_ok=True)
-    if config_path.is_file():
-        stamp = time.strftime("%Y%m%d-%H%M%S")
-        config_path.replace(config_path.with_name(f"{config_path.name}.before-import-{stamp}"))
-    config_path.write_text(
-        _new_config(zf.read("config.yaml").decode("utf-8"), moved), encoding="utf-8"
-    )
+    write_file(config_path, _new_config(zf.read("config.yaml").decode("utf-8"), moved))
     return Config.load(config_path, env_path)
 
 
@@ -567,18 +572,41 @@ def _put_helpers(db: Database, data: dict[str, Any], hashes: dict[str, str]) -> 
     return helpers
 
 
-def _put_hidden(db: Database, hidden: dict[str, Any], moved: dict[str, str]) -> None:
+def _put_hidden(db: Database, hidden: dict[str, Any], folders: dict[str, Path]) -> None:
     """The secrets that belong in the database and in server.properties."""
     for sub in hidden.get("push_subscriptions", []):
         _insert(db, "push_subscriptions", sub, drop=())
     for server_id, values in hidden.get("properties", {}).items():
-        if server_id in moved:
-            props = Path(moved[server_id]) / FILENAME
+        if server_id in folders:
+            props = folders[server_id] / FILENAME
             if props.is_file():
                 current = PropertiesFile.read(props)
                 for key, value in values.items():
                     current.set(key, value)
                 current.write(props)
+
+
+def _remove_folders(folders: Iterable[Path]) -> None:
+    for folder in folders:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def _name_folders(filling: dict[str, Path], moved: dict[str, str]) -> None:
+    """Give the filled server folders their own names: all of them, or none."""
+    done: list[tuple[Path, Path]] = []
+    try:
+        for server_id, folder in filling.items():
+            target = Path(moved[server_id])
+            if not folder.is_dir():
+                continue  # the export held no files for this server
+            if target.is_dir():
+                target.rmdir()  # empty, or plan_import would have refused it
+            folder.rename(target)
+            done.append((folder, target))
+    except OSError:
+        for folder, target in done:
+            target.rename(folder)
+        raise
 
 
 def import_all(
@@ -589,7 +617,11 @@ def import_all(
     passphrase: str | None = None,
     write_env: Callable[[Path, str, str], None] | None = None,
 ) -> dict[str, Any]:
-    """Put an export in place on this PC. Returns what was done."""
+    """Put an export in place on this PC. Returns what was done.
+
+    The server folders are filled under another name and get their own names
+    last. If anything fails before that, they are removed, config.yaml is put
+    back and the database is left as it was, so the import can be run again."""
     from .database.db import Database
 
     manifest = read_manifest(path)
@@ -600,21 +632,42 @@ def import_all(
             if passphrase is not None:
                 hidden = decrypt(zf.read("secrets.bin"), passphrase)
         moved = {p["id"]: p["to"] for p in places}
-        files = 0
-        for place in places:
-            files += _extract_prefix(zf, f"servers/{place['id']}/", Path(place["to"]))
-        config = _put_config(zf, Path(config_path), env_path, moved)
-        db = Database(config.database_path)
-        data = json.loads(zf.read("data.json"))
-        _put_data(db, data, moved)
-        backups = _put_backups(zf, db, config, manifest, moved)
-        helpers = _put_helpers(db, data, (hidden or {}).get("account_hashes", {}))
-        if hidden:
-            _put_hidden(db, hidden, moved)
-            if write_env:
-                for key, value in hidden.get("env", {}).items():
-                    write_env(Path(env_path), key, value)
-        db.audit("import_from_pc", user="installer", detail=f"{len(places)} servers")
+        # Left from an import that a power cut stopped: ours to remove.
+        filling = {i: Path(to).with_name(f".{Path(to).name}.moving-in") for i, to in moved.items()}
+        ours = list(filling.values())
+        _remove_folders(ours)
+        config_path = Path(config_path)
+        kept = _keep_config(config_path)
+        db = None
+        try:
+            files = 0
+            for server_id, folder in filling.items():
+                files += _extract_prefix(zf, f"servers/{server_id}/", folder)
+            config = _put_config(zf, config_path, env_path, moved)
+            db = Database(config.database_path)
+            data = json.loads(zf.read("data.json"))
+            with db.all_or_nothing():
+                _put_data(db, data, moved)
+                backups = _put_backups(zf, db, config, manifest, moved)
+                helpers = _put_helpers(db, data, (hidden or {}).get("account_hashes", {}))
+                if hidden:
+                    _put_hidden(db, hidden, filling)
+                    if write_env:
+                        for key, value in hidden.get("env", {}).items():
+                            write_env(Path(env_path), key, value)
+                db.audit("import_from_pc", user="installer", detail=f"{len(places)} servers")
+                _name_folders(filling, moved)
+                ours = [Path(to) for to in moved.values()]
+        except BaseException:
+            _remove_folders(ours)
+            if kept:
+                kept.replace(config_path)
+            else:
+                config_path.unlink(missing_ok=True)
+            raise
+        finally:
+            if db:
+                db.close()
     return {
         "servers": places,
         "files": files,

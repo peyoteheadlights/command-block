@@ -3346,6 +3346,8 @@
 "desktop.protect.open_link": ["Open playit.gg", "Open playit.gg"],
 "desktop.protect.done": ["Changed. It takes effect the next time the server starts.", "Saved; applies on next start."],
 "desktop.protect.stopped": ["The server stopped and the port is closed.", "Stopped; port mapping removed."],
+"desktop.protect.port_still_open": ["The server stopped, but the router didn't close the port. Turn the port off on your router's own page.", "Stopped; the router kept the port mapping."],
+"desktop.protect.no_port": ["The server stopped. The app hadn't opened a port on your router. If you forwarded one yourself, turn it off on your router's own page.", "Stopped; no UPnP mapping to remove. Manual forwarding stays."],
 "desktop.protect.port_changed": ["The server now uses port {port}. Give friends the new address.", "server-port={port}."],
 "desktop.protect.sure_stop": ["Stop the server and close its router port now? Players are sent out.", "Stop the server and remove its port mapping?"],
 "desktop.fracture.button": ["Check this PC for fractureiser", "Check for fractureiser markers"],

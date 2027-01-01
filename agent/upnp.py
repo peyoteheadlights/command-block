@@ -22,6 +22,7 @@ from urllib.parse import urlparse
 log = logging.getLogger(__name__)
 
 SEARCH_SECONDS = 3
+NOT_ON_ROUTER = 714  # the router's answer for a port it doesn't have (any more)
 ANY_HOST = ipaddress.IPv4Address("0.0.0.0")
 # Carrier-grade NAT: the internet provider shares one address between homes.
 SHARED_NET = ipaddress.ip_network("100.64.0.0/10")
@@ -136,11 +137,20 @@ async def open_ports(ports: list[tuple[str, int]], description: str) -> Opened:
 
 
 async def close_ports(ports: list[tuple[str, int]]) -> None:
+    """Take each port away again. Raises UpnpError when one may still be open."""
+    from async_upnp_client.exceptions import UpnpActionError
+
     router = await find_router()
+    still_open = []
     for protocol, port in ports:
         try:
             await router.device.async_delete_port_mapping(
                 remote_host=ANY_HOST, external_port=port, protocol=protocol
             )
-        except Exception as exc:  # already gone, or the router restarted
+        except Exception as exc:
+            if isinstance(exc, UpnpActionError) and exc.error_code == NOT_ON_ROUTER:
+                continue
             log.info("could not close %s port %s on the router: %s", protocol, port, exc)
+            still_open.append(f"{protocol} port {port}")
+    if still_open:
+        raise UpnpError("refused", f"The router didn't close {', '.join(still_open)}.")

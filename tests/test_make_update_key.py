@@ -250,7 +250,7 @@ def test_notes_are_signed_only_with_a_built_in_data_key_and_only_when_good(monke
 
     monkeypatch.setattr(notes, "DATA_PUBLIC_KEY", public)
     sig = sign_notes.sign_notes(document, private)
-    found = notes.check(document.read_bytes(), sig.read_text("utf-8"), [public], 0, 0, "99.0.0")
+    found = notes.check(document.read_bytes(), sig.read_text("utf-8"), [public], 0, "99.0.0")
     assert found.serial >= 1
 
     sig.unlink()

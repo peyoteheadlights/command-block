@@ -24,7 +24,7 @@ from agent.servertypes import versions as versions_module
 from agent.softwarecheck import build_of
 
 from .conftest import build_multi_config
-from .test_keeping_current import NOW, notes_body, signed
+from .test_keeping_current import notes_body, signed
 from .test_server_types import MC, SERVER_JAR, fake_sources
 
 LEAF_SHA = hashlib.sha256(SERVER_JAR).hexdigest()
@@ -345,7 +345,7 @@ FOLIA = {
 def test_a_signed_notes_file_adds_a_type_that_reuses_paper(monkeypatch):
     private, public = signing.new_key()
     document, signature = signed(notes_body(server_types=[FOLIA]), private)
-    found = notes.check(document, signature, [public], 0, NOW, "0.9.0")
+    found = notes.check(document, signature, [public], 0, "0.9.0")
     holder = notes.SafetyNotes.__new__(notes.SafetyNotes)
     holder._apply(found)
     folia = {t["id"]: t for t in servertypes.catalog()}["folia"]
@@ -361,9 +361,7 @@ def test_a_signed_notes_file_adds_a_type_that_reuses_paper(monkeypatch):
 )
 def test_a_notes_type_can_only_reuse_what_the_code_already_has(change):
     with pytest.raises(notes.NotesRefused):
-        notes.parse(
-            json.dumps(notes_body(server_types=[{**FOLIA, **change}])).encode(), 0, NOW, "0.9.0"
-        )
+        notes.parse(json.dumps(notes_body(server_types=[{**FOLIA, **change}])).encode(), 0, "0.9.0")
 
 
 async def test_a_server_of_a_notes_type_downloads_from_fill_and_loads_without_the_notes(

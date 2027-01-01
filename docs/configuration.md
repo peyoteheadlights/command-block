@@ -125,12 +125,12 @@ Administrator, see [security](security.md#the-separate-windows-user)).
 
 `directory`, `include` (list of folders/files), `keep_daily` 7, `keep_weekly` 4,
 `keep_monthly` 3, `compression` (`deflate` or `store`; `store` is far faster
-and far larger), `stop_server_for_backup`, `on_stop` (false: back up after a planned stop if someone played, see [backups](backups.md)).
+and far larger), `on_stop` (false: back up after a planned stop if someone played, see [backups](backups.md)).
 
 ## mods
 
 `directory` (relative to the server folder), `backup_directory`,
-`trash_directory`, `modrinth_api`, `user_agent`, `backup_before_install`,
+`trash_directory`, `modrinth_api`, `user_agent`,
 `update_check_hours` 12, `curseforge_relay` and `firebase_web_key` (our
 CurseForge relay and the Firebase project its anonymous sign-in is for;
 neither is a secret).
@@ -193,4 +193,5 @@ Secrets: `MCSC_ADMIN_USERNAME`, `MCSC_ADMIN_PASSWORD_HASH`, `MCSC_API_TOKEN`,
 [discord.md](discord.md)), `MCSC_SMTP_USERNAME`, `MCSC_SMTP_PASSWORD`.
 
 Overrides: `MCSC_HOST`, `MCSC_PORT`, `MCSC_SERVER_DIR` (the first server's
-folder), `MCSC_DATA_DIR`.
+folder), `MCSC_DATA_DIR`. These are used while they are set and never written
+into `config.yaml`. The same goes for `--host`, `--port` and `--no-tls`.

@@ -12,7 +12,6 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ... import internet, joininfo, playit, protection
-from ...config import ConfigError
 from ...core import AgentCore, ServerContext
 from ...security.auth import Principal
 from ..deps import (
@@ -248,14 +247,8 @@ async def internet_switch(
             detail="This server is behind WaterdogPE for playit.gg. Its own port lets players "
             "in without the Xbox sign-in check, so the router won't open it.",
         )
-    previous = ctx.config.server.internet
     ctx.config.set("server.internet", payload.on)
-    try:
-        ctx.config.section("server")
-        ctx.config.save()
-    except (ConfigError, OSError) as exc:
-        ctx.config.set("server.internet", previous)
-        raise HTTPException(status_code=500, detail=f"Couldn't save the setting: {exc}") from exc
+    ctx.config.save()
     audit(ctx, request, "internet_on" if payload.on else "internet_off")
     if payload.on and ctx.server.running:
         await protection.router_open(ctx)

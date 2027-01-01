@@ -10,7 +10,8 @@ import json
 import sqlite3
 import threading
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +24,7 @@ class Database:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
+        self._together = False  # inside all_or_nothing: it does the commit
         self._conn = sqlite3.connect(str(self.path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")
@@ -71,8 +73,24 @@ class Database:
     def execute(self, sql: str, params: Iterable[Any] = ()) -> sqlite3.Cursor:
         with self._lock:
             cur = self._conn.execute(sql, tuple(params))
-            self._conn.commit()
+            if not self._together:
+                self._conn.commit()
             return cur
+
+    @contextmanager
+    def all_or_nothing(self) -> Iterator[None]:
+        """Every ``execute`` inside is saved at the end, or none of them when
+        something in between fails. Other threads wait for it."""
+        with self._lock:
+            self._together = True
+            try:
+                yield
+                self._conn.commit()
+            except BaseException:
+                self._conn.rollback()
+                raise
+            finally:
+                self._together = False
 
     def query(self, sql: str, params: Iterable[Any] = ()) -> list[dict]:
         with self._lock:
