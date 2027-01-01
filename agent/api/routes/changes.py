@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import Any
 
@@ -64,9 +65,10 @@ def _with_play(ctx: ServerContext, entries: list[dict], now: float) -> list[dict
 @router.get("/changes", response_model=Changes)
 async def list_changes(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     now = time.time()
+    changes = ctx.backups.changes
     return {
-        "undo": _with_play(ctx, ctx.backups.changes.undo_stack(), now),
-        "redo": _with_play(ctx, ctx.backups.changes.redo_stack(), now),
+        "undo": _with_play(ctx, await asyncio.to_thread(changes.undo_stack), now),
+        "redo": _with_play(ctx, await asyncio.to_thread(changes.redo_stack), now),
         "server_running": ctx.server.running,
         "blocked_by": ctx.server.held_by,
     }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import Any
 
@@ -202,7 +203,7 @@ async def events(principal: CanReadConsole, ctx: Server, limit: int = 100) -> di
 @router.get("/crashes", response_model=CrashList)
 async def crashes(principal: CanReadConsole, ctx: Server, limit: int = 50) -> dict[str, Any]:
     rows = ctx.crashes.list_crashes(max(1, min(limit, 200)))
-    mods = ctx.mods.list_installed(use_cache=True)
+    mods = await asyncio.to_thread(ctx.mods.list_installed, use_cache=True)
     for row in rows:
         suspects = (row["context"].get("analysis") or {}).get("suspect_mods") or []
         row["fix"] = fix_for(row.get("category"), row.get("confidence"), suspects, mods)

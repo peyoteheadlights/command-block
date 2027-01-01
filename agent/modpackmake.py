@@ -622,7 +622,7 @@ async def make(
 
     async def run(job: JobHandle) -> dict[str, Any]:
         job.step("Reading the server's files")
-        items = _items(ctx)
+        items = await asyncio.to_thread(_items, ctx)
 
         def hash_all() -> None:
             for item in items:

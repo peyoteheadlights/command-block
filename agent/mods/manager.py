@@ -24,11 +24,12 @@ import asyncio
 import hashlib
 import logging
 import shutil
+import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from .. import notes
 from ..events import Event, EventBus
@@ -74,6 +75,8 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("msc.mods")
 
+T = TypeVar("T")
+
 
 class ModManager:
     """One server's mods folder: what is in it, where each mod came from, and
@@ -101,6 +104,8 @@ class ModManager:
         # One copy of each jar, shared by every server (agent/mods/store.py).
         self.store = store.for_config(db, config)
         self._cache: tuple[float, list[ModInfo]] | None = None
+        self._changes = 0  # goes up each time the folder changes
+        self._changing = threading.Lock()
         self.installer = ModInstaller(self)
         self.updates = ModUpdates(self)
 
@@ -280,6 +285,7 @@ class ModManager:
         if not self.server_type.has_content:
             return []
         mods: list[ModInfo] = []
+        before = self._changes
         for entry in sorted(self.mods_dir.iterdir()):
             if not entry.is_file() or entry.is_symlink():
                 continue
@@ -287,7 +293,8 @@ class ModManager:
             if not (name.endswith(".jar") or name.endswith(".jar" + DISABLED_SUFFIX)):
                 continue
             mods.append(read_mod_jar(entry))
-        self._cache = (time.time(), mods)
+        if before == self._changes:  # else a change came in while the jars were read
+            self._cache = (time.time(), mods)
         return mods
 
     def provided(self, mods: list[ModInfo]) -> tuple[dict[str, ModInfo], bool]:
@@ -352,6 +359,7 @@ class ModManager:
 
     def forget_scan(self) -> None:
         """The folder changed, so the next scan reads it again."""
+        self._changes += 1
         self._cache = None
 
     def find(self, filename: str) -> ModInfo:
@@ -674,7 +682,28 @@ class ModManager:
             else None,
         }
 
+    async def change(self, work: Callable[..., T], *args: Any) -> T:
+        """Run a change to this server's add-ons in a worker thread. One at a
+        time, so two of them never take the same file name. ``work`` checks
+        that the server is stopped itself: it may have started meanwhile."""
+
+        def alone() -> T:
+            with self._changing:
+                try:
+                    return work(*args)
+                finally:
+                    self.forget_scan()
+
+        return await asyncio.to_thread(alone)
+
     async def remove(self, filename: str, user: str, backup: bool = True) -> dict[str, Any]:
+        mod, archived, trash = await self.change(self._to_trash, filename, user, backup)
+        await self.emit(
+            "mod_removed", f"Removed {mod.name} {mod.version}", level="warn", mod=mod.to_dict()
+        )
+        return {"removed": mod.to_dict(), "archived": archived, "trash": str(trash)}
+
+    def _to_trash(self, filename: str, user: str, backup: bool) -> tuple[ModInfo, str | None, Path]:
         self.require_server_offline(f"remove a {self.word}")
         mod = self.find(filename)
         path = Path(mod.path)
@@ -696,21 +725,22 @@ class ModManager:
             source="local",
             detail=f"Moved to {trash_target.name}",
         )
-        self.forget_scan()
-        await self.emit(
-            "mod_removed", f"Removed {mod.name} {mod.version}", level="warn", mod=mod.to_dict()
-        )
-        return {"removed": mod.to_dict(), "archived": archived, "trash": str(trash_target)}
+        return mod, archived, trash_target
 
     async def set_enabled(self, filename: str, enabled: bool, user: str) -> dict[str, Any]:
+        mod, changed = await self.change(self._switch, filename, enabled, user)
+        if changed:
+            word = "Enabled" if enabled else "Disabled"
+            await self.emit(f"mod_{word.lower()}", f"{word} {mod.name}", mod=mod.to_dict())
+        return {"mod": mod.to_dict(), "changed": changed}
+
+    def _switch(self, filename: str, enabled: bool, user: str) -> tuple[ModInfo, bool]:
         self.require_server_offline(f"turn a {self.word} on or off")
         mod = self.find(filename)
         path = Path(mod.path)
         assert_not_symlink(path)
-        if enabled and mod.enabled:
-            return {"mod": mod.to_dict(), "changed": False}
-        if not enabled and not mod.enabled:
-            return {"mod": mod.to_dict(), "changed": False}
+        if enabled == mod.enabled:
+            return mod, False
         if enabled:
             new_name = path.name[: -len(DISABLED_SUFFIX)]
         else:
@@ -724,16 +754,10 @@ class ModManager:
             raise ModError(f"{new_name} is already in the {self.server_type.content} folder.")
         with self.letting_go(path):
             path.rename(target)
-        self.forget_scan()
         updated = read_mod_jar(target)
         action = "enable" if enabled else "disable"
         self.record(action, user, updated, detail=f"{path.name} -> {new_name}")
-        await self.emit(
-            f"mod_{action}d",
-            f"{'Enabled' if enabled else 'Disabled'} {updated.name}",
-            mod=updated.to_dict(),
-        )
-        return {"mod": updated.to_dict(), "changed": True}
+        return updated, True
 
     async def close(self) -> None:
         await self.modrinth.close()

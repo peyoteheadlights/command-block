@@ -372,7 +372,7 @@ async def preflight(
         )
     content = []
     if current.has_content:
-        for mod in ctx.mods.scan():
+        for mod in await asyncio.to_thread(ctx.mods.scan):
             loaders = mod.loaders or [mod.loader]
             fits = any(name in target.accepts for name in loaders)
             declared = mod.minecraft_range or ""
@@ -745,7 +745,7 @@ async def roll_back(ctx: ServerContext, user: str = "system") -> dict[str, Any]:
         raise InstallError("There's no previous version to go back to.")
     previous = record["previous"]
     folder = Path(previous.get("folder", ""))
-    if not folder.is_dir():
+    if not await asyncio.to_thread(folder.is_dir):
         raise InstallError("The copy of the previous version is no longer there.")
     previous_type = servertypes.get(record.get("previous_type") or previous.get("type"))
     target_type = servertypes.get(record.get("type"))

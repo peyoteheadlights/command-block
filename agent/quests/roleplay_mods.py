@@ -27,6 +27,7 @@ and Required to join. Their data folders are kept.
 
 from __future__ import annotations
 
+import asyncio
 import secrets
 import time
 from dataclasses import dataclass
@@ -473,7 +474,7 @@ async def card(ctx: ServerContext, key: str, option: str | None = None) -> dict[
             info = await ctx.mods.modrinth.project(plain)
             ids |= {str(info.get("slug") or ""), str(info.get("project_id") or "")} - {""}
         seen |= ids
-        jar = _jar(ctx, ids)
+        jar = await asyncio.to_thread(_jar, ctx, ids)
         name = (
             want.name
             if isinstance(want, Needed)
@@ -701,8 +702,10 @@ async def turn_off(ctx: ServerContext, key: str, user: str) -> None:
     if added:
         ctx.mods.require_server_offline(f"turn off {feature.name}")
     for mod_id in sorted(added):
-        mod = ctx.mods.find_by_id(mod_id)
-        if mod is None or not mod.enabled or _needed_elsewhere(ctx, mod_id, added):
+        mod = await asyncio.to_thread(ctx.mods.find_by_id, mod_id)
+        if mod is None or not mod.enabled:
+            continue
+        if await asyncio.to_thread(_needed_elsewhere, ctx, mod_id, added):
             continue
         await ctx.mods.set_enabled(mod.filename, False, user)
     roleplay.turn(ctx, key, False, user)

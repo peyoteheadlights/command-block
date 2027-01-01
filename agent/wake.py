@@ -158,6 +158,7 @@ def read_adapter() -> dict[str, Any] | None:
     try:
         adapters = psutil.net_if_addrs()
     except Exception:  # pragma: no cover - psutil reads the OS
+        log.warning("Could not read this PC's network adapters", exc_info=True)
         return None
     for name, entries in adapters.items():
         ipv4 = next(

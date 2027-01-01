@@ -266,17 +266,29 @@ async def plan(minecraft: str) -> Plan:
     )
 
 
+def _put_old_back(directory: Path, keep: Path, moved: list[str], new: dict[str, list[str]]) -> None:
+    """Put the old program back, so a failed update leaves the server as it
+    was (blocking)."""
+    for relative in {*new["top"], *new["packs"], *moved}:
+        path = directory / relative
+        if path.exists():
+            shutil.rmtree(path) if path.is_dir() else path.unlink()
+    for relative in moved:
+        shutil.move(str(keep / relative), str(directory / relative))
+
+
 async def fetch(plan: Plan, job: JobHandle | None = None) -> dict[str, Any]:
     """The zip for this plan, downloaded and kept, or the kept one. Returns
     what to record about it, including its SHA-256 and whether an earlier
     download of the same version matched."""
     root = kept_root()
-    root.mkdir(parents=True, exist_ok=True)
+    await asyncio.to_thread(root.mkdir, parents=True, exist_ok=True)
     archive = Path(plan.archive or "")
     if not plan.downloads:
         entry = _index(root).get(plan.minecraft) or {}
-        if not archive.is_file():
+        if not await asyncio.to_thread(archive.is_file):
             raise BedrockError(f"The kept copy of Bedrock {plan.minecraft} is no longer there.")
+        size = (await asyncio.to_thread(archive.stat)).st_size
         sha256 = await asyncio.to_thread(file_hash, archive)
         if entry.get("sha256") and entry["sha256"] != sha256:
             raise BedrockError(
@@ -285,7 +297,7 @@ async def fetch(plan: Plan, job: JobHandle | None = None) -> dict[str, Any]:
             )
         return {
             "file": archive.name,
-            "size": archive.stat().st_size,
+            "size": size,
             "sha256": sha256,
             "verified": False,
             "checked_with": None,
@@ -419,7 +431,7 @@ async def install(
     moved: list[str] = []
     if keep is not None:
         old = shipped_record(ctx) or shipped(infos)
-        keep.mkdir(parents=True, exist_ok=True)
+        await asyncio.to_thread(keep.mkdir, parents=True, exist_ok=True)
         moved = await asyncio.to_thread(move_aside, directory, keep, old)
     if job:
         job.step("Unpacking the Bedrock server")
@@ -427,17 +439,7 @@ async def install(
         await asyncio.to_thread(unpack, archive, directory, infos)
     except Exception:
         if keep is not None:
-            # Put the old program back, so a failed update leaves the
-            # server as it was.
-            for relative in shipped(infos)["top"] + shipped(infos)["packs"]:
-                path = directory / relative
-                if relative not in moved and path.exists():
-                    shutil.rmtree(path) if path.is_dir() else path.unlink()
-            for relative in moved:
-                target = directory / relative
-                if target.exists():
-                    shutil.rmtree(target) if target.is_dir() else target.unlink()
-                shutil.move(str(keep / relative), str(target))
+            await asyncio.to_thread(_put_old_back, directory, keep, moved, shipped(infos))
         raise
     record = shipped(infos)
     ctx.db.set_setting(SHIPPED_KEY, {**record, "version": plan.minecraft})

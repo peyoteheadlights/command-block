@@ -8,6 +8,7 @@ interfaces, and says which; nothing is assumed.
 from __future__ import annotations
 
 import json
+import logging
 import shutil
 import socket
 import subprocess
@@ -17,6 +18,8 @@ from typing import Any
 import psutil
 
 from .winproc import NO_WINDOW
+
+log = logging.getLogger("msc.tailscale")
 
 
 def tailscale_binary() -> str | None:
@@ -156,6 +159,7 @@ def connection_status() -> dict[str, Any]:
     try:
         addrs = psutil.net_if_addrs()
     except Exception:  # pragma: no cover
+        log.debug("Could not read this PC's addresses", exc_info=True)
         return {
             "connected": None,
             "verified": False,

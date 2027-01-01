@@ -205,8 +205,8 @@ async def prepare(folder: Path) -> Path:
     installer is built (scripts/build_bot.py), never by the app itself."""
     if ready(folder):
         return folder
-    shutil.rmtree(folder, ignore_errors=True)
-    folder.mkdir(parents=True)
+    await asyncio.to_thread(shutil.rmtree, folder, ignore_errors=True)
+    await asyncio.to_thread(folder.mkdir, parents=True)
     try:
         fetched = await download(
             FileSpec(url=NODE_ZIP, name="node.zip", sha256=NODE_ZIP_SHA256), folder

@@ -132,16 +132,20 @@ async def find_broken(
 
 
 # ------------------------------------------------------------ one try
+def _fill(folder: Path, jars: list[Path]) -> None:
+    """Empty ``folder`` and copy ``jars`` into it (blocking)."""
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    for jar in jars:
+        shutil.copy2(jar, safe_join(folder, jar.name))
+
+
 async def attempt(ctx: ServerContext, jars: list[Path], timeout: float) -> Try:
     """Start the game with ``jars`` in its mods folder and join this server."""
     hmc = ctx.core.headlessmc
     offline = online_mode(ctx) is False
     name = None if offline else hmc.name()
-    mods_dir = hmc.game_dir / "mods"
-    shutil.rmtree(mods_dir, ignore_errors=True)
-    mods_dir.mkdir(parents=True)
-    for jar in jars:
-        shutil.copy2(jar, safe_join(mods_dir, jar.name))
+    await asyncio.to_thread(_fill, hmc.game_dir / "mods", jars)
     command = [
         "launch",
         LOADERS[ctx.config.server_type.id],
@@ -223,7 +227,7 @@ def _crash_why(output: list[str]) -> str:
 async def check(out: Run, job: JobHandle) -> None:
     """The join with all mods, then the broken mod and its other versions."""
     ctx = out.ctx
-    mods = players_mods(ctx)
+    mods = await asyncio.to_thread(players_mods, ctx)
     why = _not_checked(ctx)
     if why:
         out.line(GROUP, f"Join with all {len(mods)} mods", None, why)
@@ -310,14 +314,13 @@ async def _other_versions(ctx, out, job, mods, broken, found, run) -> None:
         job.step(f"{what}: {version['version_number']}")
         try:
             data, filename, _sha = await ctx.mods.site(source).download(version)
-            refuse_known_bad(data, filename)
+            await asyncio.to_thread(refuse_known_bad, data, filename)
         except (SourceError, ModError) as exc:
             out.line(GROUP, f"{what}: {version['version_number']}", None, str(exc))
             continue
-        shutil.rmtree(folder, ignore_errors=True)
-        folder.mkdir(parents=True)
         jar = safe_join(folder, filename)
-        jar.write_bytes(data)
+        await asyncio.to_thread(_fill, folder, [])
+        await asyncio.to_thread(jar.write_bytes, data)
         tried = await run([*rest, jar])
         if tried is None:
             out.line(GROUP, what, None, "Not checked: the 20 minutes ran out.")

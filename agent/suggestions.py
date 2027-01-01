@@ -290,7 +290,7 @@ async def check(ctx: ServerContext) -> dict[str, Any]:
     ]
     if not entries:
         return found
-    have, recorded = _here(ctx)
+    have, recorded = await asyncio.to_thread(_here, ctx)
     # An "often used with" entry only counts when one of its add-ons is here.
     # shortcut: a jar copied in by hand is matched by its own id, which for
     # nearly every mod is its Modrinth slug; match by file hash if one is missed.
@@ -352,7 +352,7 @@ def _key(ctx: ServerContext) -> tuple:
 async def checked(ctx: ServerContext) -> dict[str, Any]:
     """The check, from the kept copy while it still fits this server."""
     kept = _checked.get(ctx.server_id)
-    key = _key(ctx)
+    key = await asyncio.to_thread(_key, ctx)
     if kept and kept[1] == key and time.time() - kept[0] < KEEP_FOR:
         return kept[2]
     found = await check(ctx)

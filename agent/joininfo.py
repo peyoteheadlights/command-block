@@ -21,6 +21,7 @@ join from the internet").
 from __future__ import annotations
 
 import ipaddress
+import logging
 import socket
 from typing import TYPE_CHECKING, Any
 
@@ -45,6 +46,8 @@ VIRTUAL_HINTS = (
     "veth",
     "br-",
 )
+log = logging.getLogger("msc.joininfo")
+
 TAILSCALE_NET = ipaddress.ip_network("100.64.0.0/10")
 
 
@@ -55,6 +58,7 @@ def local_addresses() -> list[dict[str, Any]]:
         addresses = psutil.net_if_addrs()
         stats = psutil.net_if_stats()
     except Exception:  # pragma: no cover - psutil reads the OS; reported as none
+        log.debug("Could not read this PC's addresses", exc_info=True)
         return []
     found: list[dict[str, Any]] = []
     for name, entries in addresses.items():

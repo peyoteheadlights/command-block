@@ -16,7 +16,12 @@ from agent.events import EventBus
 from agent.minecraft.crash import CrashReporter
 from agent.minecraft.process import MinecraftServer
 from agent.minecraft.state import ExitReason
+from agent.mods import manager as mod_manager
+from agent.mods.manager import ModManager
+from agent.mods.rules import ModError
 from agent.servertypes import create
+
+from .test_mods import make_jar
 
 
 @pytest.fixture
@@ -29,6 +34,11 @@ def server(config):
 @pytest.fixture
 def backups(config, server):
     return BackupManager(config, server.bus, server.db, server)
+
+
+@pytest.fixture
+def mods(config, server):
+    return ModManager(config, server.bus, server.db, server)
 
 
 @pytest.fixture
@@ -128,3 +138,60 @@ async def test_a_half_made_servers_folder_is_deleted_in_a_worker(tmp_path, watch
     await create._take_off(core, "half", folder, existed=False, user="tester")
     assert deleted == [False]
     assert not folder.exists()
+
+
+async def test_changing_a_servers_mods_reads_them_in_a_worker(mods, config, tmp_path, watch):
+    new = make_jar(tmp_path / "new.jar", "lamps")
+    read = watch(mod_manager, "read_mod_jar")
+    await mods.installer.install_local_file("lamps.jar", new.read_bytes(), user="tester")
+    await mods.set_enabled("lamps.jar", False, user="tester")
+    await mods.remove("lamps.jar.disabled", user="tester")
+    assert read and not any(read)
+    assert not list(config.mods_dir.iterdir())
+
+
+async def test_two_uploads_never_take_the_same_name(mods, config, tmp_path):
+    jars = [make_jar(tmp_path / f"{v}.jar", "lamps", v).read_bytes() for v in ("1.0.0", "2.0.0")]
+    install = mods.installer.install_local_file
+    results = await asyncio.gather(
+        *(install("lamps.jar", jar, user="tester") for jar in jars), return_exceptions=True
+    )
+    assert [isinstance(r, ModError) for r in results].count(True) == 1
+    kept = next(r for r in results if not isinstance(r, Exception))["installed"]["version"]
+    assert mods.find("lamps.jar").version == kept
+
+
+async def test_a_list_read_while_the_folder_changed_is_not_remembered(mods, config, monkeypatch):
+    make_jar(config.mods_dir / "lamps.jar", "lamps")
+    real = mod_manager.read_mod_jar
+
+    def changed_meanwhile(path):
+        mods.forget_scan()
+        return real(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(mod_manager, "read_mod_jar", changed_meanwhile)
+        mods.scan()
+    (config.mods_dir / "lamps.jar").unlink()
+    assert mods.scan(use_cache=True) == []
+
+
+async def test_the_clean_up_spares_a_backup_kept_while_it_was_deleting(backups, monkeypatch):
+    made = [await backups.create(user="tester") for _ in range(4)]
+    backups.db.execute("UPDATE backups SET kind = 'scheduled'")
+    real, deleted = backups._remove, []
+
+    def remove(row):
+        if not deleted:  # the owner keeps every other one during the first delete
+            for other in made:
+                if other["id"] != row["id"]:
+                    backups.set_kept(other["id"], True)
+        deleted.append((row["id"], threading.current_thread() is threading.main_thread()))
+        real(row)
+
+    monkeypatch.setattr(backups, "_remove", remove)
+    await backups.apply_retention()
+    assert len(deleted) == 1
+    assert deleted[0][1] is False
+    left = {b["id"] for b in backups.list_backups()}
+    assert left == {b["id"] for b in made} - {deleted[0][0]}

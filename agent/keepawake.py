@@ -56,6 +56,7 @@ def battery() -> dict[str, Any] | None:
 
         reading = psutil.sensors_battery()
     except Exception:
+        log.debug("Could not read the battery", exc_info=True)
         return None
     if reading is None:
         return {"present": False, "plugged_in": None, "percent": None}
@@ -169,7 +170,7 @@ class KeepAwake:
             try:
                 self._call(ES_CONTINUOUS)
             except Exception:  # pragma: no cover
-                pass
+                log.warning("Could not let the PC sleep again", exc_info=True)
             self.active = False
 
     def status(self) -> dict[str, Any]:

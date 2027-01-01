@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import logging
 import os
 import sys
 import threading
@@ -27,6 +28,8 @@ from typing import Any
 
 from . import appinfo
 from .files import read_json
+
+log = logging.getLogger("msc.startup")
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 # MCSC_STARTUP_LOG_DIR exists so the test suite can write somewhere disposable
@@ -94,7 +97,7 @@ def record(event: str, **fields: Any) -> None:
             _session["last_event_ts"] = entry["ts"]
             _write_last()
     except Exception:
-        pass
+        log.warning("Could not write the startup record", exc_info=True)
 
 
 def _write_last() -> None:
@@ -114,7 +117,7 @@ def append_event(log_name: str, event: str, **fields: Any) -> None:
             with open(STARTUP_LOG_DIR / log_name, "a", encoding="utf-8") as fh:
                 fh.write(json.dumps(entry, default=str) + "\n")
     except Exception:
-        pass
+        log.warning("Could not write the startup record", exc_info=True)
 
 
 def begin(argv: list[str], launched_by: str) -> None:

@@ -17,10 +17,10 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import contextlib
 import datetime as dt
 import hashlib
 import json
+import logging
 import threading
 from typing import Any
 
@@ -29,6 +29,8 @@ from .config import meeting_point_url
 from .databridge import Bridge
 from .meetingpoint import _SOCKET_LOG, MAX_CHANNELS, MAX_MESSAGE, SESSION, SIGNED_AS, _ice_servers
 from .security.auth import direct_proof, meeting_key, token_hash
+
+log = logging.getLogger("msc.meetingclient")
 
 OPEN_SECONDS = 20.0  # the meeting point, the offer, the answer and WebRTC connecting
 CHANNEL_SECONDS = 15.0  # one new data channel opening
@@ -165,8 +167,10 @@ class Tunnel:
         if self._closed:
             return
         self._closed = True
-        with contextlib.suppress(Exception):
+        try:
             asyncio.run_coroutine_threadsafe(self._stop(), self._loop).result(timeout=10)
+        except Exception:
+            log.debug("Closing the connection failed", exc_info=True)
         self._loop.call_soon_threadsafe(self._loop.stop)
 
     async def _start(self) -> int:

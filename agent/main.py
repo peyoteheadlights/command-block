@@ -235,7 +235,7 @@ def create_app(config: Config, data_move: MoveResult | None = None) -> FastAPI:
                 status = response.status_code
                 result = "ok" if status < 400 else "denied" if status in (401, 403) else "failed"
                 if core is not None:
-                    with contextlib.suppress(Exception):
+                    try:
                         core.db.audit(
                             f"{request.method} {getattr(route, 'path', request.url.path)}",
                             user=principal.user,
@@ -245,6 +245,8 @@ def create_app(config: Config, data_move: MoveResult | None = None) -> FastAPI:
                             source_ip=state.get("client_ip"),
                             server_id=(request.scope.get("path_params") or {}).get("server_id"),
                         )
+                    except Exception:
+                        log.warning("Could not write to the audit log", exc_info=True)
         return response
 
     @app.middleware("http")

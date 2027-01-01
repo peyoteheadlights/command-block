@@ -43,10 +43,12 @@ one marked Server only.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import io
 import json
 import logging
+import secrets
 import shutil
 import time
 import zipfile
@@ -244,7 +246,7 @@ async def catch_up(mods: ModManager) -> None:
     them saved yet (all in one call). Nothing is guessed if it can't
     answer: the mark falls back to the file."""
     missing: dict[str, ModInfo] = {}
-    for mod in mods.scan(use_cache=True):
+    for mod in await asyncio.to_thread(mods.scan, use_cache=True):
         if mod.loader in PLUGIN_LOADERS or mods.source_of(mod) != "modrinth":
             continue
         record = mods.record_of(mod)
@@ -436,10 +438,14 @@ async def fetch_again(ctx: ServerContext, filename: str, user: str) -> dict[str,
             url=url, name=target.name, sha512=known["sha512"], allow_unverified=False
         )
     )
-    where.mkdir(parents=True, exist_ok=True)
-    lock(ctx.config)
-    write_file(target, data)
-    _note(ctx, target, "modrinth", known["sha512"])
+
+    def put_back() -> None:
+        where.mkdir(parents=True, exist_ok=True)
+        lock(ctx.config)
+        write_file(target, data)
+        _note(ctx, target, "modrinth", known["sha512"])
+
+    await mods.change(put_back)
     mods.record("players_add", user, mod_name=target.name, source=url, detail="Downloaded again")
     return {"added": target.name, "kind": "mod" if target.suffix == ".jar" else "pack"}
 
@@ -471,7 +477,7 @@ async def add(
         raise ModError("That file is bigger than the 300 MB limit.")
     if not data.startswith(b"PK"):
         raise ModError("That file isn't a .jar or .zip file.")
-    refuse_known_bad(data, filename)
+    await asyncio.to_thread(refuse_known_bad, data, filename)
     kind = _kind(data)
     jar = filename.lower().endswith(".jar")
     if kind is None or (kind == "mod") != jar:
@@ -480,14 +486,19 @@ async def add(
             "so it wasn't added."
         )
     where = folder(ctx)
-    where.mkdir(parents=True, exist_ok=True)
-    lock(ctx.config)
     target = safe_join(where, filename, allowed_extensions=FILE_EXT)
-    if target.exists():
-        raise ModError(f"{filename} is already there, so nothing was changed.")
-    temp = where / f".{filename}.part"
-    temp.write_bytes(data)
-    try:
+    # Its own name for each upload: two of the same file can be checked at once.
+    temp = where / f".{filename}.{secrets.token_hex(4)}.part"
+
+    def name_is_free() -> None:
+        if target.exists():
+            raise ModError(f"{filename} is already there, so nothing was changed.")
+
+    def write_and_read() -> None:
+        where.mkdir(parents=True, exist_ok=True)
+        lock(ctx.config)
+        name_is_free()
+        temp.write_bytes(data)
         if jar:
             info = read_mod_jar(temp)
             if info.loader in PLUGIN_LOADERS:
@@ -496,21 +507,32 @@ async def add(
                 reason = wrong_loader_reason(info, mods.server_type.accepts, mods.server_type.name)
                 if reason:
                     raise ModError(reason + " It wasn't added.")
+
+    def place(site: str | None) -> None:
+        name_is_free()
+        temp.replace(target)
+        _note(ctx, target, site, hashlib.sha512(data).hexdigest())
+
+    try:
+        await asyncio.to_thread(write_and_read)
         listed = await known_source(mods, data)
         if jar and not listed and not own_jar:
             raise AuthError(OWN_JAR_NEEDED, status=403)
         if not confirm and not listed:
             raise FormError({"confirm": UNKNOWN_FILE})
-        temp.replace(target)
+        await mods.change(place, listed[0] if listed else None)
     finally:
         temp.unlink(missing_ok=True)
-    _note(ctx, target, listed[0] if listed else None, hashlib.sha512(data).hexdigest())
     mods.record("players_add", user, mod_name=filename, source="upload", detail=f"Added {filename}")
     return {"added": filename, "kind": kind}
 
 
 async def remove(ctx: ServerContext, filename: str, user: str) -> dict[str, Any]:
     """Move a player-only file to the mods trash (never deleted)."""
+    return await ctx.mods.change(_remove, ctx, filename, user)
+
+
+def _remove(ctx: ServerContext, filename: str, user: str) -> dict[str, Any]:
     mods = ctx.mods
     path = safe_join(folder(ctx), filename, allowed_extensions=FILE_EXT)
     if not path.is_file():
@@ -527,6 +549,10 @@ async def remove(ctx: ServerContext, filename: str, user: str) -> dict[str, Any]
 async def set_side(ctx: ServerContext, filename: str, side: str, user: str) -> dict[str, Any]:
     """Change who needs a mod. To Players moves it out of mods/ (the
     server stops loading it); from Players moves it back in."""
+    return await ctx.mods.change(_set_side, ctx, filename, side, user)
+
+
+def _set_side(ctx: ServerContext, filename: str, side: str, user: str) -> dict[str, Any]:
     mods = ctx.mods
     if side not in SIDES:
         raise SideError("Pick Server, Players or Both.")
@@ -535,7 +561,7 @@ async def set_side(ctx: ServerContext, filename: str, side: str, user: str) -> d
     if player_path.is_file() and is_inside(folder(ctx), player_path):
         if side == "players":
             return {"filename": name, "side": side, "moved": False}
-        return await _bring_in(ctx, player_path, side, user)
+        return _bring_in(ctx, player_path, side, user)
 
     mod = mods.find(name)
     if mod.loader in PLUGIN_LOADERS:
@@ -561,12 +587,11 @@ async def set_side(ctx: ServerContext, filename: str, side: str, user: str) -> d
     _save_mark(mods, mod, None)
     source = mods.source_of(mod)
     _note(ctx, target, source if source in ("modrinth", "curseforge") else None)
-    mods.forget_scan()
     mods.record("side", user, mod, detail=f"Moved {plain} to Players only")
     return {"filename": plain, "side": side, "moved": True}
 
 
-async def _bring_in(ctx: ServerContext, path: Path, side: str, user: str) -> dict[str, Any]:
+def _bring_in(ctx: ServerContext, path: Path, side: str, user: str) -> dict[str, Any]:
     mods = ctx.mods
     if path.suffix.lower() != ".jar":
         raise SideError(f"{path.name} is a pack for players. The server can't load it.")
@@ -584,7 +609,6 @@ async def _bring_in(ctx: ServerContext, path: Path, side: str, user: str) -> dic
         raise ModError(f"{path.name} is already in the {mods.server_type.content} folder.")
     path.rename(target)
     _forget(ctx, path.name)
-    mods.forget_scan()
     _save_mark(mods, read_mod_jar(target), side)
     mods.record("side", user, info, detail=f"Moved {path.name} to {WORDS[side]}")
     return {"filename": path.name, "side": side, "moved": True}

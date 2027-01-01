@@ -174,7 +174,7 @@ def inspect_certificate(
         info.issuer = cert.issuer.rfc4514_string()
         info.self_signed = cert.subject == cert.issuer
     except Exception:  # pragma: no cover
-        pass
+        log.warning("Could not read who the certificate is for", exc_info=True)
 
     try:
         not_before = _utc_timestamp(cert.not_valid_before_utc)
@@ -207,7 +207,7 @@ def inspect_certificate(
             if common:
                 info.names = [str(common[0].value)]
         except Exception:  # pragma: no cover
-            pass
+            log.warning("Could not read the certificate's name", exc_info=True)
 
     if key_path and info.key_present:
         info.key_matches_certificate, info.key_check_error = _key_matches(Path(key_path), cert)
@@ -319,6 +319,7 @@ def local_ca_fingerprint(cert_path: str | Path | None, ca_path: str | Path | Non
         ca = x509.load_pem_x509_certificate(Path(ca_path).read_bytes())
         leaf.verify_directly_issued_by(ca)
     except Exception:  # unreadable, not a certificate, or signed by someone else
+        log.debug("The local CA did not sign the certificate", exc_info=True)
         return None
     return ca.fingerprint(hashes.SHA256()).hex()
 

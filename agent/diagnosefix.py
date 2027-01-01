@@ -30,6 +30,7 @@ by some other program only gets a "Do it yourself" line.
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import re
 import shutil
@@ -55,6 +56,8 @@ from .winproc import run_elevated
 if TYPE_CHECKING:
     from .core import ServerContext
     from .jobs import JobHandle
+
+log = logging.getLogger("msc.diagnosefix")
 
 TITLE = "Diagnose changes"
 
@@ -273,8 +276,9 @@ def _mod(ctx: ServerContext, line: dict[str, Any], by: str) -> Fix | None:
 
     try:
         mod = ctx.mods.find(line["broken"])
-    except Exception:
-        return None  # changed by hand since: nothing to offer
+    except Exception:  # changed by hand since: nothing to offer
+        log.info("No fix offered for %s", line["broken"], exc_info=True)
+        return None
     name = line.get("name") or mod.mod_id
     user = f"Diagnose server ({by})"
     if line.get("version_id"):
@@ -541,7 +545,7 @@ def _java(ctx: ServerContext, result: dict[str, Any]) -> Fix | None:
             code = await asyncio.to_thread(run_elevated, command[0], command[1:], INSTALL_WAIT_MS)
         finally:
             try:
-                msi.unlink(missing_ok=True)
+                await asyncio.to_thread(msi.unlink, missing_ok=True)
             except OSError:
                 pass  # still open in Windows Installer; the next download replaces it
         if code is None:

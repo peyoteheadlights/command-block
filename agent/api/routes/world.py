@@ -160,7 +160,7 @@ class WorldPacked(Open):
 
 @router.get("/world/timeline", response_model=WorldTimeline)
 async def world_timeline(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
-    return worldundo.timeline(ctx)
+    return await asyncio.to_thread(worldundo.timeline, ctx)
 
 
 @router.post("/world/undo", response_model=Restored)
@@ -182,7 +182,7 @@ async def world_undo(
 @router.get("/getting-started", response_model=Checklist)
 async def getting_started(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     """The first-visit checklist, each item ticked from measured state."""
-    return checklist.status(ctx)
+    return await asyncio.to_thread(checklist.status, ctx)
 
 
 @router.post("/getting-started/dismiss", response_model=Checklist)
@@ -190,7 +190,7 @@ async def dismiss_getting_started(
     request: Request, principal: CanChangeServerSettings, ctx: Server
 ) -> dict[str, Any]:
     audit(ctx, request, "getting_started_dismiss")
-    return checklist.dismiss(ctx)
+    return await asyncio.to_thread(checklist.dismiss, ctx)
 
 
 @router.post("/world/import/upload", response_model=WorldRead)

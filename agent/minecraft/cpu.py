@@ -17,9 +17,12 @@ numbers, checked against the cores this PC really has.
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import psutil
+
+log = logging.getLogger("msc.cpu")
 
 JVM_FLAG = "-XX:ActiveProcessorCount="
 
@@ -29,6 +32,7 @@ def logical_cores() -> int | None:
     try:
         return psutil.cpu_count(logical=True)
     except Exception:  # pragma: no cover - reported as unknown
+        log.debug("Could not count the cores", exc_info=True)
         return None
 
 

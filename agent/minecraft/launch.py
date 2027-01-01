@@ -3,6 +3,7 @@ when a start takes too long."""
 
 from __future__ import annotations
 
+import logging
 import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -17,6 +18,8 @@ if TYPE_CHECKING:
     from .process import MinecraftServer
 
 # The only programs a Bedrock server is launched as (house rule 2).
+log = logging.getLogger("msc.launch")
+
 EXE_NAMES = frozenset({"bedrock_server.exe", "bedrock_server"})
 
 
@@ -213,6 +216,7 @@ class Launch:
         try:
             return self.build_command() != self.server.launched_command
         except Exception:  # a broken setting is the start's business, not this check's
+            log.debug("Could not work out the start command", exc_info=True)
             return False
 
     def start_limit(self) -> float:

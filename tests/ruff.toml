@@ -6,7 +6,9 @@ src = [".."]  # so import sorting still sees agent/ and desktop/ as ours
 "time.sleep".msg = "Tests must not sleep a fixed time: it makes them slow on CI and flaky on slow PCs. Fix the root cause: wait for the condition you need, with a deadline (use wait_for from tests/fake_discord.py). Don't add a noqa or add this file to the list in tests/ruff.toml."
 
 [lint.per-file-ignores]
-"*.py" = ["B011", "C901"]  # fake servers answer many commands in one function
+# Fake servers answer many commands in one function (C901), and nothing else waits
+# for the loop while a test reads a file (ASYNC240).
+"*.py" = ["ASYNC240", "B011", "C901"]
 
 # Known exceptions: these files already sleep (some inside their own wait
 # loops). The planned sleep cleanup moves them to one wait helper and empties

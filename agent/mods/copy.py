@@ -68,10 +68,14 @@ async def check(
     if not minecraft:
         raise ModError(f"Start {target.name} once so the app knows its Minecraft version.")
     same_place = source.config.server_type.content == target.config.server_type.content
-    here = {target.mods.origin(m) for m in target.mods.scan() if target.mods.source_of(m)}
+    here = {
+        target.mods.origin(m)
+        for m in await asyncio.to_thread(target.mods.scan)
+        if target.mods.source_of(m)
+    }
     coming, cant = [], []
     for filename in dict.fromkeys(filenames):
-        mod = source.mods.find(filename)
+        mod = await asyncio.to_thread(source.mods.find, filename)
         site_name = source.mods.source_of(mod)
         project = source.mods.origin(mod)[1] if site_name else None
 

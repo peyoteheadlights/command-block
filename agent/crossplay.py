@@ -18,6 +18,7 @@ consoles (Xbox, PlayStation, Switch) cannot join over Tailscale at all.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import shutil
 import time
@@ -240,7 +241,7 @@ async def enable(
             data={"port": chosen, "files": [f["file"] for f in result["downloaded"]]},
         )
     )
-    return {**result, "job_id": job.id, **status(ctx)}
+    return {**result, "job_id": job.id, **await asyncio.to_thread(status, ctx)}
 
 
 async def disable(ctx: ServerContext, user: str = "system") -> dict[str, Any]:
@@ -273,7 +274,7 @@ async def disable(ctx: ServerContext, user: str = "system") -> dict[str, Any]:
             data={"moved_aside": moved},
         )
     )
-    return {"moved_aside": moved, **status(ctx)}
+    return {"moved_aside": moved, **await asyncio.to_thread(status, ctx)}
 
 
 def is_bedrock_name(username: str, prefix: str = USERNAME_PREFIX) -> bool:
@@ -326,6 +327,7 @@ def missing_mod(ctx: ServerContext) -> str | None:
     try:
         mods = ctx.mods.scan()
     except Exception:  # no folder yet: the switch itself reports that
+        log.debug("Could not read the mods Geyser needs", exc_info=True)
         return None
     if any(mod.mod_id == mod_id and mod.enabled for mod in mods):
         return None

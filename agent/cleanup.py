@@ -82,6 +82,7 @@ def _namespaces(ctx: ServerContext, world: Path) -> set[str] | None:
         try:
             mods = ctx.mods.scan()
         except Exception:  # no mods folder yet, or it can't be read
+            log.warning("Could not read the mods to tell their names", exc_info=True)
             return None
         index, known = ctx.mods.provided(mods)
         if not known or any(m.problems and not m.mod_id for m in mods):

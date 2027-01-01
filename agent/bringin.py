@@ -440,7 +440,7 @@ def _new_folder(core: AgentCore, directory: str, size_bytes: int) -> Path:
 
 async def _copy_in(found: Found, folder: Path, job: JobHandle) -> None:
     job.step("Copying files", total=found.size_bytes, unit="bytes")
-    folder.mkdir(parents=True, exist_ok=True)
+    await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
     source = Path(found.path)
     if found.source == "zip":
         files = await asyncio.to_thread(_unzip, source, folder, job.advance)

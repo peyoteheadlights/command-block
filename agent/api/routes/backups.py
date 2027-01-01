@@ -145,7 +145,7 @@ class BackupCopied(Open):
 @router.get("/backups", response_model=BackupList)
 async def list_backups(principal: CanViewServer, ctx: Server) -> dict[str, Any]:
     return {
-        "backups": ctx.backups.list_backups(),
+        "backups": await asyncio.to_thread(ctx.backups.list_backups),
         "directory": str(ctx.config.backup_dir),
         "retention": {
             "daily": ctx.config.backups.keep_daily,

@@ -23,6 +23,7 @@ Each add is one change: one backup of the folder it writes to, one Undo.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 from typing import TYPE_CHECKING, Any
 
@@ -132,7 +133,9 @@ async def add_file(
         return await place()
 
     top = ctx.config.server_dir / (folder or "")
-    if folder is None or not any(p.is_file() for p in top.rglob("*")):
+    if folder is None or not await asyncio.to_thread(
+        lambda: any(p.is_file() for p in top.rglob("*"))
+    ):
         # A backup holds only what is inside the server folder, and an empty
         # folder has nothing to put back: no Undo then (Remove takes it out).
         if running_datapack:  # nothing waits for a restart: /reload reads it

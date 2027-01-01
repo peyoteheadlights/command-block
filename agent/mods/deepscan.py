@@ -363,7 +363,7 @@ class DeepScanner:
             "at": time.time(),
         }
         await asyncio.to_thread(self._unpack_forge, fetched.path, info)
-        shutil.rmtree(temp, ignore_errors=True)
+        await asyncio.to_thread(shutil.rmtree, temp, ignore_errors=True)
         return info
 
     def _unpack_forge(self, archive: Path, info: dict[str, Any]) -> None:
@@ -401,10 +401,12 @@ class DeepScanner:
 
     # ------------------------------------------------------------ run
     def status(self) -> dict[str, Any]:
+        from ..jobs import JobNotFound
+
         saved = self.store()
         job = None
         if self.job_id:
-            with contextlib.suppress(Exception):
+            with contextlib.suppress(JobNotFound):
                 job = self.ctx.core.jobs.get(self.job_id).to_dict()
         forge = self.forge_info()
         programs = self.programs

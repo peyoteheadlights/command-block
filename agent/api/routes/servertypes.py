@@ -464,7 +464,7 @@ async def crossplay_status(principal: CanViewServer, ctx: Server) -> dict[str, A
 
 
 async def _crossplay(ctx: ServerContext, principal: Principal) -> dict:
-    status = crossplay_module.status(ctx)
+    status = await asyncio.to_thread(crossplay_module.status, ctx)
     port = ctx.core.ports.bedrock_port_of(ctx)
     return {
         **status,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -86,7 +87,51 @@ class ModInstaller:
         except Blocked as exc:
             self.mods.need_you(exc.need)
             raise
+        installed, replaced = await self.mods.change(
+            self._place_download, target, filename, data, sha256, version["file"]["url"], depth
+        )
+        self.mods.record(
+            "install",
+            user,
+            installed,
+            new_version=installed.version,
+            source=version["file"]["url"],
+            sha256=sha256,
+            detail=f"{LABELS[source]} {version['version_number']} ({version['release_type']})",
+        )
+        self.mods.remember(
+            installed.mod_id,
+            source,
+            {**version, "project_id": version.get("project_id") or plain},
+            sha256=installed.sha256,
+        )
+        self.mods.done_needing(version.get("project_id") or plain)
+        await self.mods.emit(
+            "mod_installed",
+            f"Installed {installed.name} {installed.version}",
+            level="success",
+            mod=installed.to_dict(),
+            source=source,
+        )
+        return {
+            "installed": installed.to_dict(),
+            **self._not_loaded_yet(),
+            "compatibility": self.mods.compatibility_verdict(version, installed),
+            "replaced": replaced,
+            "sha256": sha256,
+            "source": version["file"]["url"],
+            "release_type": version["release_type"],
+            **checked(source),
+            **await self._needs_report(source, version, user, install_dependencies, depth),
+        }
+
+    def _place_download(
+        self, target: Path, filename: str, data: bytes, sha256: str, url: str, depth: int
+    ) -> tuple[ModInfo, dict[str, Any] | None]:
+        """Check a downloaded jar and put it in the folder. Returns it, and
+        the one it replaced."""
         refuse_known_bad(data, filename)
+        self.mods.require_server_offline(f"install a {self.mods.word}")
         twin = next(
             (m for m in self.mods.scan() if m.sha256 == sha256 and m.path != str(target)), None
         )
@@ -106,45 +151,10 @@ class ModInstaller:
                 assert_not_symlink(target)
                 replaced = self._take_out(target, source="replaced-on-install").to_dict()
             self.mods.place_jar(temp, target)
-
         installed = read_mod_jar(target)
         installed.sha256 = sha256
-        self.mods.archive(target, installed, source=version["file"]["url"])
-        self.mods.record(
-            "install",
-            user,
-            installed,
-            new_version=installed.version,
-            source=version["file"]["url"],
-            sha256=sha256,
-            detail=f"{LABELS[source]} {version['version_number']} ({version['release_type']})",
-        )
-        self.mods.remember(
-            installed.mod_id,
-            source,
-            {**version, "project_id": version.get("project_id") or plain},
-            sha256=installed.sha256,
-        )
-        self.mods.done_needing(version.get("project_id") or plain)
-        self.mods.forget_scan()
-        await self.mods.emit(
-            "mod_installed",
-            f"Installed {installed.name} {installed.version}",
-            level="success",
-            mod=installed.to_dict(),
-            source=source,
-        )
-        return {
-            "installed": installed.to_dict(),
-            **self._not_loaded_yet(),
-            "compatibility": self.mods.compatibility_verdict(version, installed),
-            "replaced": replaced,
-            "sha256": sha256,
-            "source": version["file"]["url"],
-            "release_type": version["release_type"],
-            **checked(source),
-            **await self._needs_report(source, version, user, install_dependencies, depth),
-        }
+        self.mods.archive(target, installed, source=url)
+        return installed, replaced
 
     async def _pick_version(
         self, site: Any, project: str, version_id: str | None, minecraft_version: str | None
@@ -232,14 +242,16 @@ class ModInstaller:
             needs = [
                 d
                 for d in listed
-                if d["type"] == "required" and d.get("project_id") and not self._has(d)
+                if d["type"] == "required"
+                and d.get("project_id")
+                and not await asyncio.to_thread(self._has, d)
             ]
             if install:
                 done = await self._add_needs(needs, user, depth)
                 report["dependencies_installed"] = [r for r in done if r["result"] == "installed"]
                 report["dependencies_failed"] = [r for r in done if r["result"] == "failed"]
                 report["needs_you"] = [r["need"] for r in done if r["result"] == "needs_you"]
-                needs = [d for d in needs if not self._has(d)]
+                needs = [d for d in needs if not await asyncio.to_thread(self._has, d)]
             report["dependencies_required"] = [
                 {"mod_id": d["project_id"], "title": d.get("name"), "installed": False}
                 for d in needs
@@ -263,7 +275,7 @@ class ModInstaller:
                     "installed": False,
                     "range_text": g["range_text"],
                 }
-                for g in self.mods.deps.analyse()["items"]
+                for g in (await asyncio.to_thread(self.mods.deps.analyse))["items"]
                 if g["status"] == "missing" and g["kind"] == "required"
             ]
         return report
@@ -288,7 +300,7 @@ class ModInstaller:
         results: list[dict[str, Any]] = []
         for need in needs:
             title = need.get("name") or need["project_id"]
-            if self._has(need):  # added for another one just now
+            if await asyncio.to_thread(self._has, need):  # added for another one just now
                 continue
             if depth >= MAX_NEEDS_DEPTH:
                 results.append(
@@ -346,7 +358,7 @@ class ModInstaller:
             raise ModError("That file isn't a .jar or .zip file.")
         if len(data) > MAX_FILE_BYTES:
             raise ModError("That file is bigger than the 300 MB limit.")
-        refuse_known_bad(data, filename)
+        await asyncio.to_thread(refuse_known_bad, data, filename)
         if is_datapack(data):
             return await self._install_datapack(filename, data, user, allow_replace, source)
         self.mods.require_content()
@@ -362,23 +374,19 @@ class ModInstaller:
         if target.exists() and not allow_replace:
             raise ModError(f"{filename} is already there, so nothing was changed.")
         await refuse_flagged(data, filename)
-        with self._part_file(filename, data) as temp:
-            self.mods.check_loader(read_mod_jar(temp, compute_hash=True))
-            if ask_first:
-                raise FormError(
-                    {"confirm": UNKNOWN_FILE, "sha512": hashlib.sha512(data).hexdigest()}
-                )
-            if target.exists():
-                self._take_out(target, source="replaced-on-upload")
-            self.mods.place_jar(temp, target)
-        installed = read_mod_jar(target)
         where = (version or {}).get("file", {}).get("url") or "upload"
-        self.mods.archive(target, installed, source="uploaded" if source == "file" else where)
+        installed = await self.mods.change(
+            self._place_upload,
+            target,
+            data,
+            allow_replace,
+            ask_first,
+            "uploaded" if source == "file" else where,
+        )
         self.mods.record("install", user, installed, source=where, detail=f"Added {filename}")
         self.mods.remember(installed.mod_id, source, version, sha256=installed.sha256)
         if source == "curseforge" and version:
             self.mods.done_needing(version["project_id"])
-        self.mods.forget_scan()
         await self.mods.emit(
             "mod_installed",
             f"Installed {installed.name} {installed.version} from {LABELS[source]}",
@@ -392,6 +400,26 @@ class ModInstaller:
             **checked(source),
             **self._not_loaded_yet(),
         }
+
+    def _place_upload(
+        self, target: Path, data: bytes, allow_replace: bool, ask_first: bool, source: str
+    ) -> ModInfo:
+        """Check a jar from the PC and put it in the folder."""
+        self.mods.require_server_offline(f"install a {self.mods.word}")
+        if target.exists() and not allow_replace:
+            raise ModError(f"{target.name} is already there, so nothing was changed.")
+        with self._part_file(target.name, data) as temp:
+            self.mods.check_loader(read_mod_jar(temp, compute_hash=True))
+            if ask_first:
+                raise FormError(
+                    {"confirm": UNKNOWN_FILE, "sha512": hashlib.sha512(data).hexdigest()}
+                )
+            if target.exists():
+                self._take_out(target, source="replaced-on-upload")
+            self.mods.place_jar(temp, target)
+        installed = read_mod_jar(target)
+        self.mods.archive(target, installed, source=source)
+        return installed
 
     @property
     def datapacks_dir(self) -> Path:
